@@ -1,0 +1,41 @@
+<?php
+// EXCLUSIVO nº 274: compra AVULSA por item (LivePix), libera só aquele item
+// pra aquela conta — mesmo pra quem já é assinante. Compra duplicada não
+// cobra duas vezes: compra pendente é reusada.
+require __DIR__ . '/lib.php';
+if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
+$user = current_user();
+if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
+$id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
+$st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$id]);
+$p = $st->fetch(PDO::FETCH_ASSOC);
+if (!$p) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
+if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('') . '#exclusivo'); exit; }
+$livepix = trim(setting('livepix_url', ''));
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
+    $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
+    $st->execute([$user['id'], $id]); $buy = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$buy) {
+        $uniq = 'dx' . $user['id'] . 'x' . $id . 't' . time() . bin2hex(random_bytes(3));
+        db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
+            ->execute([$uniq, $user['id'], $id, (int)$p['price_cents'], time()]);
+        $buy = ['uniq' => $uniq];
+    }
+    if ($livepix) {
+        $sep = str_contains($livepix, '?') ? '&' : '?';
+        header('Location: ' . $livepix . $sep . 'ref=' . urlencode($buy['uniq']));
+    } else {
+        header('Location: ' . site_url('confirmar-exclusivo.php?o=' . urlencode($buy['uniq'])));
+    }
+    exit;
+}
+head('Conteúdo exclusivo — Débora Lins', 'Conteúdo exclusivo vendido separadamente, por item.');
+echo '<main class="plans"><h1>Conteúdo exclusivo</h1>'
+   . '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo" width="400" height="400" loading="lazy"><span class="lock">&#128274; Exclusivo</span></div>'
+   . ($p['caption'] ? '<p>' . e($p['caption']) . '</p>' : '')
+   . '<p class="price-big">' . money((int)$p['price_cents']) . '</p>'
+   . '<p>Pagamento avulso só deste item. Ele libera só pra sua conta e fica seu — a assinatura não inclui este conteúdo.</p>'
+   . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="id" value="' . $id . '">'
+   . '<button class="btn-main">Pagar e liberar este item</button></form>'
+   . '<p class="hint">Depois de pagar, a confirmação é automática e o item libera sozinho aqui — sem comprovante e sem espera.</p></main>';
+foot();

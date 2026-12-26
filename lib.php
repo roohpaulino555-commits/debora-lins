@@ -64,6 +64,16 @@ function db(): PDO {
         body TEXT NOT NULL, created_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
+    $pcols = $pdo->query("PRAGMA table_info(posts)")->fetchAll(PDO::FETCH_ASSOC);
+    $pnames = array_column($pcols, 'name');
+    if (!in_array('exclusive', $pnames, true)) $pdo->exec("ALTER TABLE posts ADD COLUMN exclusive INTEGER DEFAULT 0");
+    if (!in_array('price_cents', $pnames, true)) $pdo->exec("ALTER TABLE posts ADD COLUMN price_cents INTEGER DEFAULT 0");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS exclusive_purchases (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, uniq TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL, post_id INTEGER NOT NULL,
+        amount_cents INTEGER NOT NULL, status TEXT DEFAULT 'pending',
+        provider_ref TEXT DEFAULT '', created_at INTEGER NOT NULL, paid_at INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS reminders (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         kind TEXT NOT NULL, sub_until INTEGER NOT NULL, status TEXT DEFAULT '',
@@ -206,6 +216,14 @@ function avulso_plan(): ?array {
     if ($p) return $p;
     $st = db()->prepare("SELECT * FROM plans WHERE active=1 ORDER BY days LIMIT 1");
     $st->execute(); return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+function has_exclusive_access(?array $u, array $p): bool {
+    if (!$u) return false;
+    if (is_owner($u) || is_owner_test($u)) return true;
+    if ((int)($p['exclusive'] ?? 0) !== 1) return has_active_sub($u);
+    $st = db()->prepare("SELECT id FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='paid'");
+    $st->execute([$u['id'], (int)$p['id']]);
+    return (bool)$st->fetchColumn();
 }
 function sub_days_left(array $u): int {
     return (int)ceil(((int)$u['sub_until'] - time()) / 86400);

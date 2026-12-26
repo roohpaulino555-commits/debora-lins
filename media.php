@@ -11,7 +11,14 @@ $p = $st->fetch(PDO::FETCH_ASSOC);
 if (!$p) { http_response_code(404); exit; }
 $user = current_user();
 $thumb = !empty($_GET['thumb']);
-if ((int)$p['locked'] === 1 && !has_active_sub($user) && !$thumb && !is_owner($user)) {
+if ((int)($p['exclusive'] ?? 0) === 1) {
+    // Exclusivo (nº 274): só quem COMPROU o item vê aberto — nem assinante sem a compra.
+    if (!has_exclusive_access($user, $p) && !$thumb) { http_response_code(403); exit('Conteúdo exclusivo: libera só com a compra deste item.'); }
+} elseif ((int)$p['locked'] === 1 && !has_active_sub($user) && !$thumb && !is_owner($user)) {
+    http_response_code(403); exit('Conteúdo exclusivo para assinantes.');
+}
+// Visitante (nº 274): grade TODA borrada — sem assinatura, só a miniatura borrada, nunca o original.
+if ((int)($p['exclusive'] ?? 0) !== 1 && !has_active_sub($user) && !$thumb && !is_owner($user)) {
     http_response_code(403); exit('Conteúdo exclusivo para assinantes.');
 }
 $file = $thumb && $p['thumb'] ? $p['thumb'] : $p['file'];

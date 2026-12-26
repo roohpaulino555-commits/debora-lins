@@ -50,6 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     } elseif ($a === 'post') {
         $kind = $_POST['kind'] === 'video' ? 'video' : 'photo';
         $locked = !empty($_POST['locked']) ? 1 : 0;
+        $isExclusive = !empty($_POST['exclusive']) ? 1 : 0;
+        $exPrice = (int)round(((float)str_replace(',', '.', $_POST['ex_price'] ?? '0')) * 100);
+        if ($isExclusive) $locked = 1;
         $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
         if (!empty($_FILES['file']['tmp_name']) && is_uploaded_file($_FILES['file']['tmp_name'])) {
             $mediaDir = __DIR__ . '/../data/media';
@@ -57,14 +60,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             if ($kind === 'photo') {
                 $saved = optimize_image($_FILES['file']['tmp_name'], $mediaDir . '/post-' . time(), 1200, 1200);
                 if ($saved) {
-                    // miniatura BORRADA servida a quem não assina (forte: reduz e amplia)
+                    // miniatura com borrado LEVE (nº 274: deixa entrever, sem abrir)
                     $src = imagecreatefromwebp($mediaDir . '/' . $saved);
                     $w = imagesx($src); $h = imagesy($src);
-                    $tiny = imagecreatetruecolor(12, 12); imagecopyresampled($tiny, $src, 0, 0, 0, 0, 12, 12, $w, $h);
-                    $blur = imagecreatetruecolor($w, $h); imagecopyresampled($blur, $tiny, 0, 0, 0, 0, $w, $h, 12, 12);
+                    $tiny = imagecreatetruecolor(36, 36); imagecopyresampled($tiny, $src, 0, 0, 0, 0, 36, 36, $w, $h);
+                    $blur = imagecreatetruecolor($w, $h); imagecopyresampled($blur, $tiny, 0, 0, 0, 0, $w, $h, 36, 36);
                     $thumbName = 'blur-' . $saved; imagewebp($blur, $mediaDir . '/' . $thumbName, 70);
-                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('photo',?,?,?,?,?)")
-                        ->execute([$saved, $thumbName, $caption, $locked, time()]);
+                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at, exclusive, price_cents) VALUES ('photo',?,?,?,?,?,?,?)")
+                        ->execute([$saved, $thumbName, $caption, $locked, time(), $isExclusive, $exPrice]);
                     $msg = 'Foto publicada.';
                 } else $msg = 'Arquivo de imagem inválido.';
             } else {
@@ -78,8 +81,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                     $pink = imagecolorallocate($canvas, 120, 60, 90); imagefill($canvas, 0, 0, $pink);
                     $thumbName = 'blur-' . pathinfo($name, PATHINFO_FILENAME) . '.webp';
                     imagewebp($canvas, $mediaDir . '/' . $thumbName, 70);
-                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('video',?,?,?,?,?)")
-                        ->execute([$name, $thumbName, $caption, $locked, time()]);
+                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at, exclusive, price_cents) VALUES ('video',?,?,?,?,?,?,?)")
+                        ->execute([$name, $thumbName, $caption, $locked, time(), $isExclusive, $exPrice]);
                     $msg = 'Vídeo publicado.';
                 }
             }
@@ -138,9 +141,11 @@ echo '<section><h2>Nova publicação</h2><form method="post" enctype="multipart/
    . '<label>Arquivo<input type="file" name="file" required></label>'
    . '<label>Legenda<input type="text" name="caption" maxlength="300"></label>'
    . '<label class="chk"><input type="checkbox" name="locked" value="1" checked> Bloqueado (só assinantes veem)</label>'
+   . '<label class="chk"><input type="checkbox" name="exclusive" value="1"> Exclusivo (pago à parte, por item — nem assinante vê sem comprar)</label>'
+   . '<label>Preço do item exclusivo (R$)<input type="text" name="ex_price" placeholder="ex.: 19,90"></label>'
    . '<button class="btn-main">Publicar</button></form>'
    . '<h3>Publicações</h3>';
-foreach ($posts as $p) echo '<p>#' . (int)$p['id'] . ' ' . e($p['kind']) . ' — ' . ((int)$p['locked'] ? 'bloqueado' : 'livre') . ' — ' . e($p['caption']) . ' <form method="post" class="inline"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="delpost"><input type="hidden" name="id" value="' . (int)$p['id'] . '"><button>Apagar</button></form></p>';
+foreach ($posts as $p) echo '<p>#' . (int)$p['id'] . ' ' . e($p['kind']) . ' — ' . ((int)($p['exclusive'] ?? 0) ? 'EXCLUSIVO ' . money((int)($p['price_cents'] ?? 0)) : ((int)$p['locked'] ? 'bloqueado' : 'livre')) . ' — ' . e($p['caption']) . ' <form method="post" class="inline"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="delpost"><input type="hidden" name="id" value="' . (int)$p['id'] . '"><button>Apagar</button></form></p>';
 echo '</section>';
 
 echo '<section><h2>Pacotes de assinatura</h2>';

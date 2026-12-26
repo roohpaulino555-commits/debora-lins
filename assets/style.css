@@ -59,3 +59,34 @@ body.cb-open{padding-bottom:96px}
 .cb-config label input{width:auto}
 .faq details{background:#fff;border:1px solid #f0e4e8;border-radius:12px;padding:12px 16px;margin:10px 0}
 .faq summary{font-weight:700;cursor:pointer}
+/* nº 274: perfil centralizado, abas, rodapé e Exclusivo */
+.cta-stack{max-width:420px;margin:0 auto}
+.btn-wide{display:block;width:100%;text-align:center}
+.cta-note{margin:2px 0 6px;color:#8a6b76;font-size:14px}
+.tabs{display:flex;justify-content:center;gap:8px;margin:18px 0 4px}
+.tabs a{padding:9px 22px;border-radius:999px;border:2px solid #b03060;color:#b03060;text-decoration:none;font-weight:700}
+.tabs a.on{background:#b03060;color:#fff}
+.blur-light img{filter:blur(3px)}
+.exclusive{margin-top:28px;text-align:center}
+.ex-price{font-size:20px;font-weight:800;color:#b03060;margin:8px 10px 4px}
+.price-big{font-size:30px;font-weight:800;color:#b03060}
+.bottomtabs{display:flex;justify-content:space-around;gap:8px;margin-top:28px;padding:12px 4px;border-top:1px solid #f0e4e8;background:#fff;border-radius:14px}
+.bottomtabs a{color:#b03060;font-weight:800;text-decoration:none}
+/* nº 274: conversa estilo WhatsApp */
+.wa{max-width:640px;margin:0 auto;display:flex;flex-direction:column;min-height:70vh}
+.wa-head{background:#008069;color:#fff;display:flex;align-items:center;gap:10px;padding:10px 12px;position:sticky;top:0;z-index:6}
+.wa-back{color:#fff;text-decoration:none;font-size:22px;line-height:1}
+.wa-avatar{width:40px;height:40px;border-radius:50%;background:#b03060;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;flex:none}
+.wa-who{display:flex;flex-direction:column;line-height:1.2}.wa-who small{opacity:.9;font-size:13px}
+.wa-body{flex:1;padding:16px 12px 8px;display:flex;flex-direction:column;gap:8px;background-color:#ece5dd;background-image:radial-gradient(rgba(0,0,0,.06) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.04) 1px,transparent 1px);background-size:22px 22px,34px 34px;background-position:0 0,11px 17px}
+.wa-bubble{max-width:82%;padding:8px 10px 6px;border-radius:8px;line-height:1.45;box-shadow:0 1px 1px rgba(0,0,0,.12);font-size:15px}
+.wa-bubble.her{align-self:flex-start;background:#fff;border-top-left-radius:0}
+.wa-bubble.mine{align-self:flex-end;background:#d9fdd3;border-top-right-radius:0}
+.wa-teaser{border:1px dashed #008069}
+.wa-time{display:block;text-align:right;font-size:11px;color:#667781;margin-top:2px}
+.wa-tick{color:#53bdeb;font-weight:800;letter-spacing:-3px}
+.wa-cta{text-align:center;background:#fff3cd;border:1px solid #eec27a;border-radius:10px;padding:8px;margin:10px 12px}
+.wa-form{display:flex;gap:8px;align-items:center;padding:8px;background:#f0f0f0;position:sticky;bottom:0}
+.wa-form input{flex:1;padding:12px 16px;border:0;border-radius:999px;font-size:16px;background:#fff}
+.wa-send{background:#00a884;color:#fff;border:0;width:46px;height:46px;border-radius:50%;font-size:18px;cursor:pointer;flex:none}
+.wa-login{display:block;text-align:center;background:#00a884;color:#fff;border-radius:999px;padding:13px;font-weight:700;text-decoration:none;flex:1}

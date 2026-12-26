@@ -1,8 +1,6 @@
 <?php
 require __DIR__ . '/lib.php';
 start_session();
-
-// Confirmação de idade 18+ ANTES de ver o perfil
 if (isset($_POST['confirm_age'])) {
     if (!csrf_ok()) { http_response_code(400); exit('Requisição inválida.'); }
     $_SESSION['age18'] = 1;
@@ -13,8 +11,7 @@ if (isset($_POST['confirm_age'])) {
 if (!age_confirmed()) {
     head('Débora Lins — Conteúdo exclusivo', 'Perfil oficial da Débora Lins. Conteúdo exclusivo para assinantes, maiores de 18 anos.');
     echo '<main class="agegate"><div class="age-card">'
-        . '<div class="age-badge">18+</div>'
-        . '<h1>Débora Lins</h1>'
+        . '<div class="age-badge">18+</div><h1>Débora Lins</h1>'
         . '<p>Este perfil tem conteúdo exclusivo para <strong>maiores de 18 anos</strong>.</p>'
         . '<p>Você confirma que tem 18 anos ou mais?</p>'
         . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
@@ -23,18 +20,24 @@ if (!age_confirmed()) {
         . '</div></main>';
     foot(); exit;
 }
-
 $user = current_user();
 $sub = has_active_sub($user);
 $cover = setting('cover_file');
 $avatar = setting('avatar_file');
 $bio = setting('bio', 'Bem-vindo ao meu perfil oficial. Aqui você acompanha minhas fotos e vídeos exclusivos, só para assinantes.');
-$posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
+$plan = avulso_plan();
+$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
+$allPosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
+$exclusivePosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
 $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fetchColumn();
 $nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time() . " AND COALESCE(is_test,0)=0 AND phone<>'85991886568'")->fetchColumn();
+$aba = $sub ? (($_GET['aba'] ?? '') === 'videos' ? 'videos' : 'fotos') : '';
+$posts = $allPosts;
+if ($sub && $aba === 'fotos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'photo'));
+if ($sub && $aba === 'videos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'video'));
 
-head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos curtos exclusivos para assinantes. Plano único de R$ 29,90 por 30 dias.');
+head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos exclusivos para assinantes. Acesso de 30 dias por R$ 29,90.');
 echo '<header class="topbar"><span class="brand">Débora Lins</span><nav>';
 if ($user) {
     echo '<a href="' . e(site_url('conta.php')) . '">Minha conta</a>';
@@ -43,55 +46,82 @@ if ($user) {
     echo '<a href="' . e(site_url('entrar.php')) . '">Entrar</a>';
 }
 echo '</nav></header>';
-
 echo '<main class="profile">';
 echo '<div class="cover" style="' . ($cover ? 'background-image:url(' . e(site_url('uploads/' . $cover)) . ')' : '') . '" role="img" aria-label="Capa do perfil"></div>';
 echo '<div class="avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div>';
 echo '<h1>Débora Lins</h1><p class="handle">@deboralins</p>';
 echo '<p class="bio">' . e($bio) . '</p>';
-echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>fotos</span></div>'
-   . '<div><strong>' . $nVideos . '</strong><span>vídeos</span></div>'
-   . '<div><strong>' . $nSubs . '</strong><span>assinantes</span></div></div>';
-
-if (is_owner_test($user)) {
-    echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
-} elseif ($sub) {
-    $daysLeft = sub_days_left($user);
-    if ($daysLeft <= 5) {
-        echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $daysLeft . ($daysLeft === 1 ? ' dia' : ' dias') . '</strong> (' . date('d/m/Y', (int)$user['sub_until']) . '). Renove agora e os 30 dias somam a partir do vencimento — você não perde nenhum dia pago.</p>'
-           . '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Renovar por mais 30 dias</a>';
-    } else {
-        echo '<p class="sub-ok">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
+if (!$sub) {
+    // VISITANTE: contadores Fotos, Vídeos e Assinantes
+    echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>Fotos</span></div>'
+       . '<div><strong>' . $nVideos . '</strong><span>Vídeos</span></div>'
+       . '<div><strong>' . $nSubs . '</strong><span>Assinantes</span></div></div>';
+    if (is_owner_test($user)) {
+        echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
+    } elseif ($user && (int)$user['sub_until'] > 0) {
+        echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
     }
-} elseif ($user && (int)$user['sub_until'] > 0) {
-    echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '. Pague de novo para voltar a ver tudo desbloqueado.</p>'
-       . '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Pagar e liberar de novo</a>';
+    echo '<div class="cta-stack"><a class="btn-main btn-wide" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
+       . '<p class="cta-note">Acesso a 30 dias de conteúdos diários</p>'
+       . '<a class="btn-ghost btn-wide" href="' . e(site_url('chat.php')) . '">Conversar comigo</a></div>';
 } else {
-    echo '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Liberar acesso por 30 dias</a>';
+    // ASSINANTE: sem botão de assinar e sem número de assinantes
+    echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>Fotos</span></div>'
+       . '<div><strong>' . $nVideos . '</strong><span>Vídeos</span></div></div>';
+    if (is_owner_test($user)) {
+        echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
+    } else {
+        $daysLeft = sub_days_left($user);
+        echo '<p class="sub-ok">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($daysLeft <= 5 ? ' — acaba em ' . $daysLeft . ($daysLeft === 1 ? ' dia' : ' dias') . ', renove na página de assinar para somar mais 30 dias sem perder nenhum dia pago.' : '') . '.</p>';
+    }
+    echo '<div class="cta-stack"><a class="btn-ghost btn-wide" href="' . e(site_url('chat.php')) . '">Conversar comigo</a></div>';
+    echo '<nav class="tabs" id="midias"><a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>'
+       . '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a></nav>';
 }
-echo '<a class="btn-ghost" href="' . e(site_url('chat.php')) . '">Conversar comigo</a>';
-
-echo '<section class="feed">';
+if (!$sub) echo '<span id="midias"></span>';
+echo '<section class="feed" id="postagens">';
 if (!$posts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($posts as $p) {
-    $locked = (int)$p['locked'] === 1 && !$sub;
+    // Visitante: grade TODA borrada, sem nenhuma foto aberta.
+    $locked = !$sub;
     echo '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
-            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lock">Assinantes</span></div>';
+            echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lock">&#128274; Assinantes</span></div>';
         } else {
             echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
         }
     } else {
         if ($locked) {
-            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lock">Vídeo — Assinantes</span></div>';
+            echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lock">&#128274; Vídeo — Assinantes</span></div>';
         } else {
             echo '<div class="media"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="400"></video></div>';
         }
     }
-    if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
-    if ($locked) echo '<a class="btn-small" href="' . e(site_url('assinar.php')) . '">Liberar para ver</a>';
+    if ($p['caption'] && $sub) echo '<p class="caption">' . e($p['caption']) . '</p>';
     echo '</article>';
 }
-echo '</section></main>';
+echo '</section>';
+// EXCLUSIVO: pago à parte, por item, mesmo para assinante
+echo '<section class="exclusive" id="exclusivo"><h2>Exclusivo</h2><p class="hint">Conteúdos especiais vendidos separadamente: você paga só pelo item e ele libera só pra você, mesmo já sendo assinante.</p>';
+if (!$exclusivePosts) echo '<p class="empty">Nenhum conteúdo exclusivo à venda agora.</p>';
+echo '<div class="feed">';
+foreach ($exclusivePosts as $p) {
+    $unlocked = has_exclusive_access($user, $p);
+    echo '<article class="post">';
+    if ($unlocked) {
+        if ($p['kind'] === 'photo') echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Conteúdo exclusivo da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
+        else echo '<div class="media"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="400"></video></div>';
+        if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
+    } else {
+        echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo à venda" width="400" height="400" loading="lazy"><span class="lock">&#128274; Exclusivo</span></div>';
+        if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
+        echo '<p class="ex-price">' . money((int)($p['price_cents'] ?? 0)) . '</p>'
+           . '<a class="btn-small" href="' . e(site_url('exclusivo.php?id=' . (int)$p['id'])) . '">Liberar por ' . money((int)($p['price_cents'] ?? 0)) . '</a>';
+    }
+    echo '</article>';
+}
+echo '</div></section>';
+echo '<nav class="bottomtabs"><a href="#postagens">Postagens</a><a href="#midias">Mídias</a><a href="#exclusivo">Exclusivo</a></nav>';
+echo '</main>';
 foot();

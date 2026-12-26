@@ -46,6 +46,25 @@ if ($providerRef !== '') {
     if ($st->fetchColumn()) { http_response_code(200); exit('already processed'); }
 }
 
+// EXCLUSIVO nº 274: compra avulsa por item (uniq dx...) libera SÓ aquele item.
+if (preg_match('/dx\d+x\d+t\d+[a-f0-9]{6}/', $flat, $mx)) {
+    $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$mx[0]]);
+    $buy = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($buy) {
+        $amt = null;
+        foreach (['amount', 'value', 'price'] as $k) if (isset($data[$k]) && is_numeric($data[$k])) { $amt = (int)round(((float)$data[$k]) * (abs((float)$data[$k]) < 10000 ? 100 : 1)); break; }
+        if ($amt !== null && $amt !== (int)$buy['amount_cents']) { pay_log('webhook exclusivo recusado: valor difere ' . $buy['uniq']); http_response_code(422); exit('amount mismatch'); }
+        if ($providerRef !== '') {
+            $st2 = db()->prepare("SELECT id FROM exclusive_purchases WHERE status='paid' AND provider_ref=?"); $st2->execute([$providerRef]);
+            if ($st2->fetchColumn()) { http_response_code(200); exit('already processed'); }
+        }
+        if ($buy['status'] !== 'paid') {
+            db()->prepare("UPDATE exclusive_purchases SET status='paid', paid_at=?, provider_ref=? WHERE id=?")->execute([time(), $providerRef !== '' ? $providerRef : substr($flat, 0, 200), $buy['id']]);
+            pay_log('exclusivo liberado: item ' . $buy['post_id'] . ' compra ' . $buy['uniq']);
+        }
+        http_response_code(200); exit('ok');
+    }
+}
 // Localiza o pedido: pela referência (uniq) no payload; reserva (polling de
 // reserva do nº 270): valor igual + pedido pendente mais recente.
 $order = null;
