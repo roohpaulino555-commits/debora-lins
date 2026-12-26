@@ -235,3 +235,13 @@ body:has(.checkout){background:#fff7fa}
 .ck-trust>div+div{border-left:1px solid #eef0f2}
 .ck-login{margin:20px 0 0;color:#8a6b76;font-size:14px}
 @media (max-width:420px){.ck-title{font-size:39px}.ck-price{font-size:44px}.ck-benefits li{font-size:17.5px}.ck-pay{font-size:23px}.ck-discreet{font-size:15.5px}}
+/* nº 288: selo de verificado INTEIRO (o desenho original passava do viewBox 24: ponta de baixo em 24,2 era cortada pelo SVG). viewBox ampliado nos PHPs + overflow visivel e sem encolhimento aqui. */
+svg.verified,svg.ck-verified{overflow:visible;flex:none;flex-shrink:0;display:inline-block;vertical-align:middle}
+.profile-name{overflow:visible}
+.profile-name .verified{flex:none;flex-shrink:0}
+.ck-avatar-wrap{overflow:visible}
+.ck-avatar-seal{width:26px;height:26px;display:flex;align-items:center;justify-content:center;overflow:visible;right:-4px;bottom:-2px}
+.ck-avatar-seal svg{overflow:visible;display:block;flex:none;flex-shrink:0}
+.wa-name{display:flex;align-items:center;gap:5px;line-height:1.2;overflow:visible;white-space:nowrap}
+.wa-verified{overflow:visible;flex:none;flex-shrink:0;display:inline-block;vertical-align:middle}
+.wa-head,.wa-who{overflow:visible}
