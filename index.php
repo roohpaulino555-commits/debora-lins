@@ -32,6 +32,8 @@ $exclusivePosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
 $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fetchColumn();
 $nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time() . " AND COALESCE(is_test,0)=0 AND phone<>'85991886568'")->fetchColumn();
+// Nº 275: exibição pública = base 190 + reais. $nSubs (real) não muda; admin usa o real.
+$nSubsPublic = public_subscribers_count($nSubs);
 $aba = $sub ? (($_GET['aba'] ?? '') === 'videos' ? 'videos' : 'fotos') : '';
 $posts = $allPosts;
 if ($sub && $aba === 'fotos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'photo'));
@@ -55,7 +57,7 @@ if (!$sub) {
     // VISITANTE: contadores Fotos, Vídeos e Assinantes
     echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>Fotos</span></div>'
        . '<div><strong>' . $nVideos . '</strong><span>Vídeos</span></div>'
-       . '<div><strong>' . $nSubs . '</strong><span>Assinantes</span></div></div>';
+       . '<div><strong>' . $nSubsPublic . '</strong><span>Assinantes</span></div></div>';
     if (is_owner_test($user)) {
         echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
     } elseif ($user && (int)$user['sub_until'] > 0) {
