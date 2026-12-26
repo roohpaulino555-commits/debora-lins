@@ -62,6 +62,13 @@ function db(): PDO {
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         sender TEXT NOT NULL, -- user|debora
         body TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    // Pedido nº 277 (dono, 26/12): chat SEM cadastro — visitante conversa
+    // livre identificado só por uma chave de sessão (guest_key, user_id=0);
+    // cadastro só acontece dentro da conversa, na hora de pagar.
+    $ccols = $pdo->query("PRAGMA table_info(chat_messages)")->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('guest_key', array_column($ccols, 'name'), true)) {
+        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN guest_key TEXT DEFAULT ''");
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
@@ -193,6 +200,41 @@ function has_active_sub(?array $u): bool {
     if (!$u) return false;
     if (is_owner_test($u)) return true; // grátis permanente, sem vencimento
     return (int)$u['sub_until'] > time();
+}
+// ---------- Nº 277: chat livre + cadastro dentro da conversa ----------
+function chat_guest_key(): string {
+    start_session();
+    if (empty($_SESSION['guest_chat_key'])) $_SESSION['guest_chat_key'] = bin2hex(random_bytes(16));
+    return (string)$_SESSION['guest_chat_key'];
+}
+// Cria a conta a partir da conversa (celular/WhatsApp + senha NOVA do site).
+// Retorna [array $user, ''] em sucesso ou [null, 'codigo'] em erro:
+// fone_invalido | senha_curta | ja_tem_conta. Senha só vira hash forte.
+function create_account_from_chat(string $phoneRaw, string $pass): array {
+    $phone = preg_replace('/\D/', '', $phoneRaw);
+    if (strlen($phone) < 10 || strlen($phone) > 13) return [null, 'fone_invalido'];
+    if (strlen($pass) < 6) return [null, 'senha_curta'];
+    $st = db()->prepare("SELECT id FROM users WHERE phone=?"); $st->execute([$phone]);
+    if ($st->fetchColumn()) return [null, 'ja_tem_conta'];
+    $isTest = ($phone === '85991886568') ? 1 : 0;
+    db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
+        ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
+    $uid = (int)db()->lastInsertId();
+    // O histórico da conversa de visitante passa pra conta recém-criada.
+    db()->prepare("UPDATE chat_messages SET user_id=?, guest_key='' WHERE guest_key=?")
+        ->execute([$uid, chat_guest_key()]);
+    login_user($uid);
+    $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$uid]);
+    return [$st->fetch(PDO::FETCH_ASSOC), ''];
+}
+function chat_buy_link(array $buy): string {
+    if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
+        return site_url('exclusivo.php?id=' . (int)$buy['id']);
+    }
+    return site_url('assinar.php');
+}
+function chat_buy_label(array $buy): string {
+    return (($buy['type'] ?? 'sub') === 'exclusive') ? 'Pagar e liberar este item exclusivo' : 'Pagar e liberar meus 30 dias';
 }
 function csrf(): string {
     start_session();

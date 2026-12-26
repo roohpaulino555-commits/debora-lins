@@ -44,10 +44,11 @@ if ($user && has_active_sub($user)) {
 } elseif ($user && $isRenew) {
     echo '<p class="err">Seu acesso venceu. Pague de novo para voltar a ver tudo desbloqueado.</p>';
 }
-if (!$user) echo '<p>Para pagar, primeiro <a href="' . e(site_url('entrar.php')) . '">entre ou crie sua conta</a> com seu celular. Leva menos de um minuto.</p>';
+if (!$user) echo '<p>Você não precisa de cadastro pra conversar comigo. O cadastro só acontece na hora de pagar, dentro da nossa conversa: <a href="' . e(site_url('chat.php?buy=sub')) . '">toque aqui pra conversar com a Débora</a> e ela pede seu número de WhatsApp e a criação da sua senha ali mesmo — depois é só pagar. Já tem conta? <a href="' . e(site_url('entrar.php')) . '">Entre aqui</a>.</p>';
 if ($plan) {
     echo '<div class="plan"><h2>Plano único — ' . (int)$plan['days'] . ' dias de acesso</h2><p class="price">' . money((int)$plan['price_cents']) . '</p><p>Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.</p><p class="hint">Pagamento único via Pix. Sem assinatura automática.</p>';
     if ($user) echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button class="btn-main">' . ($isRenew ? 'Pagar e renovar por mais 30 dias' : 'Pagar e liberar meu acesso') . '</button></form>';
+    else echo '<a class="btn-main" href="' . e(site_url('chat.php?buy=sub')) . '">Conversar com a Débora e liberar meu acesso</a>';
     echo '</div>';
 }
 if ($user) echo '<p class="hint">Depois de pagar, a confirmação é automática e seu acesso libera sozinho aqui no site — sem comprovante e sem espera.</p>';

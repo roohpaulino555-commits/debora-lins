@@ -5,8 +5,11 @@
 require __DIR__ . '/lib.php';
 if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
 $user = current_user();
-if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
 $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
+// Nº 277: sem cadastro prévio — quem ainda não tem conta vai pra CONVERSA,
+// onde a Débora pede o WhatsApp e a criação da senha só na hora de pagar
+// este item; com a conta pronta, a pessoa volta pra cá já logada e paga.
+if (!$user) { header('Location: ' . site_url('chat.php?buy=exclusive&id=' . $id)); exit; }
 $st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$id]);
 $p = $st->fetch(PDO::FETCH_ASSOC);
 if (!$p) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
