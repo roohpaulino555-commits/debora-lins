@@ -300,12 +300,13 @@ function age_confirmed(): bool {
 }
 function money(int $cents): string { return 'R$ ' . number_format($cents / 100, 2, ',', '.'); }
 
-// Pedido nº 275 (dono, 26/12): contador PÚBLICO de assinantes com base de
-// exibição de 190 — decisão expressa do dono. SÓ exibição na página pública
-// (versão visitante): mostra 190 + assinantes reais, crescendo com as vendas.
+// Pedido nº 275 (dono, 26/12), ajustado pelo nº 292 (dono, 26/12): contador
+// PÚBLICO de assinantes com base de exibição de 192 — decisão expressa do dono.
+// SÓ exibição na página pública (versão visitante): mostra 192 + assinantes
+// reais, crescendo com as vendas.
 // O ADMIN e as estatísticas internas NÃO usam esta função: lá os números
 // continuam os reais (assinantes reais e receita real), sem inflar nada.
-const PUBLIC_SUBSCRIBER_BASE = 190;
+const PUBLIC_SUBSCRIBER_BASE = 192;
 function public_subscribers_count(int $real): int {
     return PUBLIC_SUBSCRIBER_BASE + max(0, $real);
 }

@@ -39,7 +39,7 @@ $exclusivePosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
 $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fetchColumn();
 $nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time() . " AND COALESCE(is_test,0)=0 AND phone<>'85991886568'")->fetchColumn();
-// Nº 275: exibição pública = base 190 + reais. $nSubs (real) não muda; admin usa o real.
+// Nº 275, ajustado pelo nº 292: exibição pública = base 192 + reais. $nSubs (real) não muda; admin usa o real.
 $nSubsPublic = public_subscribers_count($nSubs);
 // Nº 285: formato desmarcado no admin some de tudo que é público na hora
 // (feed, abas, Exclusivo e contadores); nada é apagado do banco.
