@@ -30,27 +30,81 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
     }
     exit;
 }
+// Nº 287 (dono, 26/12): checkout com o DESIGN APROVADO
+// (files/design-mockups/debora-design-checkout.webp) — layout, textos e
+// tamanhos padronizados do template. No topo, 3 miniaturas das fotos REAIS
+// da galeria do próprio site, todas do mesmo tamanho, com desfoque leve
+// (quase visível) e cadeado no centro.
+$thumbs = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER BY created_at DESC LIMIT 12")->fetchAll(PDO::FETCH_ASSOC);
+$thumbs = array_values(array_filter($thumbs, fn($p) => format_enabled((string)$p['kind'])));
+$thumbs = array_slice($thumbs, 0, 3);
+$avatar = setting('avatar_file');
+$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
+$days = $plan ? (int)$plan['days'] : 30;
 $isRenew = $user && (int)$user['sub_until'] > 0;
-head($isRenew ? 'Renovar acesso — Débora Lins' : 'Liberar acesso — Débora Lins', 'Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.');
-echo '<main class="plans"><h1>' . ($isRenew ? 'Renove seu acesso' : 'Libere seu acesso por 30 dias') . '</h1>';
-echo '<p class="plan-desc">Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.</p>';
-echo '<ul class="benefits"><li>Todas as fotos e vídeos curtos, sem borrão e sem cadeado</li>'
-   . '<li>Publicações novas direto no seu feed durante os 30 dias</li>'
-   . '<li>Pagamento único, sem mensalidade automática: você renova só se quiser</li>'
-   . '<li>Renovou antes de vencer? Os 30 dias somam a partir do seu vencimento atual — você nunca perde dia pago</li></ul>';
+
+$icoBadge = '<svg class="ck-verified" viewBox="0 0 24 24" width="26" height="26" aria-label="Perfil verificado"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
+$icoCrown = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#e3006a" d="M3 8.2l4.6 3L12 5l4.4 6.2L21 8.2l-1.7 9.3a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3L3 8.2z"/></svg>';
+$icoLock = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#e3006a" d="M12 2.8a5 5 0 0 1 5 5V10h.6A2.4 2.4 0 0 1 20 12.4v7A2.6 2.6 0 0 1 17.4 22H6.6A2.6 2.6 0 0 1 4 19.4v-7A2.4 2.4 0 0 1 6.4 10H7V7.8a5 5 0 0 1 5-5zm0 2.4a2.6 2.6 0 0 0-2.6 2.6V10h5.2V7.8A2.6 2.6 0 0 0 12 5.2zm0 7.1a1.9 1.9 0 0 0-1 3.3v1.6a1 1 0 1 0 2 0v-1.6a1.9 1.9 0 0 0-1-3.3z"/></svg>';
+$icoCheck = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>';
+$icoHeart = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#e3006a" d="M12 20.7C6.4 16.9 3 13.6 3 9.9 3 7.2 5.1 5 7.7 5c1.7 0 3.3.9 4.3 2.3C13 5.9 14.6 5 16.3 5 18.9 5 21 7.2 21 9.9c0 3.7-3.4 7-9 10.8z"/></svg>';
+$icoShield = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 2.6v5.2c0 4.6-3 8.4-7 10.2-4-1.8-7-5.6-7-10.2V5.6L12 3z"/><path d="M9 11.8l2.2 2.2 3.8-4.2"/></svg>';
+$icoPix = '<svg viewBox="0 0 24 24" width="29" height="29" aria-hidden="true"><path fill="#fff" d="M12 2.6c.6 0 1.2.2 1.6.7l1.9 1.9a2.3 2.3 0 0 1-3.2 3.2L12 8.1l-.3.3a2.3 2.3 0 0 1-3.2-3.2l1.9-1.9c.4-.5 1-.7 1.6-.7zM2.6 12c0-.6.2-1.2.7-1.6l1.9-1.9a2.3 2.3 0 0 1 3.2 3.2L8.1 12l.3.3a2.3 2.3 0 0 1-3.2 3.2l-1.9-1.9a2.3 2.3 0 0 1-.7-1.6zM12 21.4c-.6 0-1.2-.2-1.6-.7l-1.9-1.9a2.3 2.3 0 0 1 3.2-3.2l.3-.3.3.3a2.3 2.3 0 0 1 3.2 3.2l-1.9 1.9c-.4.5-1 .7-1.6.7zM21.4 12c0 .6-.2 1.2-.7 1.6l-1.9 1.9a2.3 2.3 0 0 1-3.2-3.2l.3-.3-.3-.3a2.3 2.3 0 0 1 3.2-3.2l1.9 1.9c.5.4.7 1 .7 1.6z"/></svg>';
+$icoBolt = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#8a8f98" d="M13.2 2L4.5 13.2h5L8.8 22l8.7-11.2h-5L13.2 2z"/></svg>';
+$icoCal = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#8a8f98" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+$icoLockSm = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="#6f757d" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+$icoCard = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6f757d" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/></svg>';
+$icoEyeOff = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6f757d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.3 9.7 6a13.6 13.6 0 0 1-3 3.5M6.6 8A13.4 13.4 0 0 0 2.3 12c1.2 1.7 4.7 6 9.7 6 1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
+head($isRenew ? 'Renovar acesso — Débora Lins' : 'Desbloqueie tudo agora — Débora Lins', 'Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins por R$ 29,90 durante 30 dias.', 'assinar.php');
+echo '<main class="checkout">';
+// TOPO do template: avatar com selo, nome, @ e selo de conteúdo exclusivo
+echo '<div class="ck-avatar-wrap"><div class="ck-avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div><span class="ck-avatar-seal">' . $icoBadge . '</span></div>';
+echo '<h2 class="ck-name">Débora Lins</h2><p class="ck-handle">@deboralins</p>';
+echo '<p class="ck-pill">' . $icoCrown . '<span>Conteúdo exclusivo</span></p>';
+echo '<h1 class="ck-title">Desbloqueie tudo<br><span class="ck-agora">agora</span></h1>';
+echo '<p class="ck-sub">Assinatura mensal com acesso total</p>';
 if ($user && has_active_sub($user)) {
     $d = sub_days_left($user);
-    echo '<p class="sub-ok">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($d <= 5 ? ' — <strong>acaba em ' . $d . ($d === 1 ? ' dia' : ' dias') . '</strong>' : '') . '. Pagando agora, ganha mais 30 dias a partir dessa data.</p>';
+    echo '<p class="sub-ok ck-note">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($d <= 5 ? ' — <strong>acaba em ' . $d . ($d === 1 ? ' dia' : ' dias') . '</strong>' : '') . '. Pagando agora, ganha mais 30 dias a partir dessa data.</p>';
 } elseif ($user && $isRenew) {
-    echo '<p class="err">Seu acesso venceu. Pague de novo para voltar a ver tudo desbloqueado.</p>';
+    echo '<p class="err ck-note">Seu acesso venceu. Pague de novo para voltar a ver tudo desbloqueado.</p>';
 }
-if (!$user) echo '<p>Você não precisa de cadastro pra conversar comigo. O cadastro só acontece na hora de pagar, dentro da nossa conversa: <a href="' . e(site_url('chat.php?buy=sub')) . '">toque aqui pra conversar com a Débora</a> e ela pede seu número de WhatsApp e a criação da sua senha ali mesmo — depois é só pagar. Já tem conta? <a href="' . e(site_url('entrar.php')) . '">Entre aqui</a>.</p>';
+// 3 miniaturas REAIS da galeria, mesmo tamanho, desfoque leve + cadeado
+echo '<div class="ck-thumbs">';
+for ($i = 0; $i < 3; $i++) {
+    $p = $thumbs[$i] ?? ($thumbs ? $thumbs[$i % count($thumbs)] : null);
+    echo '<div class="ck-thumb">';
+    if ($p) echo '<img src="' . e(site_url('media.php?id=' . (int)$p['id'] . '&thumb=1')) . '" alt="Prévia exclusiva da Débora Lins" width="300" height="300" loading="lazy">';
+    echo '<span class="ck-thumb-lock">' . $icoLock . '</span></div>';
+}
+echo '</div>';
+// Benefícios: SÓ os 3 do template (sem chat — o plano não inclui conversa)
+echo '<ul class="ck-benefits">'
+   . '<li><span class="ck-check">' . $icoCheck . '</span>Todas as fotos liberadas</li>'
+   . '<li><span class="ck-check">' . $icoCheck . '</span>Vídeos curtos exclusivos</li>'
+   . '<li><span class="ck-check">' . $icoCheck . '</span>Conteúdo novo todo dia</li>'
+   . '</ul>';
+// Preço do template
+echo '<div class="ck-pricebox"><p class="ck-price">' . e($priceTxt) . ' <span class="ck-per">por<br>' . $days . ' dias</span></p>'
+   . '<p class="ck-perday">' . $icoHeart . '<span>menos de R$ 1 por dia</span></p></div>';
+echo '<p class="ck-discreet">' . $icoShield . '<span>Pagamento discreto via Pix, ninguém fica sabendo</span></p>';
+// Botão verde do template — pagamento único do LivePix (modelo nº 270):
+// logado, o POST cria/reusa o pedido pendente e leva ao LivePix com ref;
+// sem conta, a conversa faz o cadastro na hora de pagar e leva ao mesmo botão.
 if ($plan) {
-    echo '<div class="plan"><h2>Plano único — ' . (int)$plan['days'] . ' dias de acesso</h2><p class="price">' . money((int)$plan['price_cents']) . '</p><p>Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.</p><p class="hint">Pagamento único via Pix. Sem assinatura automática.</p>';
-    if ($user) echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button class="btn-main">' . ($isRenew ? 'Pagar e renovar por mais 30 dias' : 'Pagar e liberar meu acesso') . '</button></form>';
-    else echo '<a class="btn-main" href="' . e(site_url('chat.php?buy=sub')) . '">Conversar com a Débora e liberar meu acesso</a>';
-    echo '</div>';
+    if ($user) echo '<form method="post" class="ck-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button type="submit" class="ck-pay">' . $icoPix . '<span>Pagar com Pix</span></button></form>';
+    else echo '<a class="ck-pay" href="' . e(site_url('chat.php?buy=sub')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
 }
-if ($user) echo '<p class="hint">Depois de pagar, a confirmação é automática e seu acesso libera sozinho aqui no site — sem comprovante e sem espera.</p>';
+echo '<div class="ck-notes">'
+   . '<p>' . $icoBolt . '<span>Acesso liberado na hora que o Pix confirma</span></p>'
+   . '<p>' . $icoCal . '<span>Sem cobrança automática: acabou os 30 dias,<br>você decide se renova</span></p>'
+   . '</div>';
+echo '<div class="ck-trust">'
+   . '<div>' . $icoLockSm . '<span>Compra segura</span></div>'
+   . '<div>' . $icoCard . '<span>Via Pix</span></div>'
+   . '<div>' . $icoEyeOff . '<span>100% discreto</span></div>'
+   . '</div>';
+if (!$user) echo '<p class="ck-login">Já tem conta? <a href="' . e(site_url('entrar.php')) . '">Entre aqui</a></p>';
 echo '</main>';
 foot();
