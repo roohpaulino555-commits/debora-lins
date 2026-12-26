@@ -90,10 +90,11 @@ if (!$sub) {
        . '<p class="cta-note">Acesso a 30 dias de conteúdos diários</p>'
        . '<a class="btn-chat" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 } else {
-    // ASSINANTE (mockup): abas Fotos / Vídeos desenhadas + Conversar em pílula central
+    // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão
+    // 'Conversar comigo' nesta página (a regra falada do dono vale mais que
+    // a imagem 2 aprovada, que tinha o botão). Só as abas Fotos / Vídeos.
     echo '<nav class="tabs" id="midias"><a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>'
        . '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a></nav>';
-    echo '<div class="cta-stack cta-center"><a class="btn-chat btn-chat-pill" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 }
 if (!$sub) echo '<span id="midias"></span>';
 echo '<section class="feed' . ($sub ? ' feed-unlocked' : ' feed-locked') . '" id="postagens">';
