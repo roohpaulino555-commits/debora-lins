@@ -17,13 +17,14 @@ if (!age_confirmed()) {
         . '<span class="age-seal" aria-label="Maiores de 18 anos">18+</span></div>'
         . '<h1 class="age-name">Débora Lins</h1><p class="age-handle">@deboralins</p></div>'
         . '<div class="age-card">'
+        . '<div class="age-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.2" r="1.5" fill="#e3006a" stroke="none"/></svg></div>'
         . '<h2>Conteúdo exclusivo</h2>'
         . '<p>Este perfil é destinado a maiores de 18 anos. Você confirma que tem 18 anos ou mais?</p>'
         . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
-        . '<button class="btn-main age-yes" name="confirm_age" value="1">Sim, tenho 18 anos ou mais</button></form>'
+        . '<button class="btn-main age-yes" name="confirm_age" value="1"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Sim, tenho 18 anos ou mais</button></form>'
         . '<a class="age-no" href="https://www.google.com">Não, sair</a>'
         . '</div>'
-        . '<p class="age-terms">Ao entrar, você concorda com os termos do site.</p>'
+        . '<p class="age-terms">Ao entrar, você concorda com os <a href="' . e(site_url('termos.php')) . '">termos do site</a>.</p>'
         . '</main>';
     foot(); exit;
 }

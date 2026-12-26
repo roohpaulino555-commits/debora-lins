@@ -164,9 +164,13 @@ function chat_buy_intent(string $msg): ?array {
 
 head('Conversar com a Débora — Débora Lins', 'Conversa com a Débora Lins no estilo WhatsApp.');
 echo '<main class="wa">';
+$icoVideo = '<svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>';
+$icoPhone = '<svg viewBox="0 0 24 24" width="21" height="21" fill="#fff" aria-hidden="true"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>';
+$icoDotsWa = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fff" aria-hidden="true"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg>';
 echo '<div class="wa-head"><a class="wa-back" href="' . e(site_url('')) . '" aria-label="Voltar">&#8592;</a>'
    . '<span class="wa-avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</span>'
-   . '<span class="wa-who"><strong>Débora Lins</strong><small>online</small></span></div>';
+   . '<span class="wa-who"><strong>Débora Lins</strong><small>online</small></span>'
+   . '<span class="wa-head-icos" aria-hidden="true"><span>' . $icoVideo . '</span><span>' . $icoPhone . '</span><span>' . $icoDotsWa . '</span></span></div>';
 if (setting('chat_enabled', '1') !== '1') {
     echo '<div class="wa-body"><div class="wa-bubble her">O bate-papo está pausado agora, amor. Volte em breve.</div></div></main>'; foot(); exit;
 }
@@ -270,6 +274,7 @@ if ($user) {
 }
 $msgs = $st->fetchAll(PDO::FETCH_ASSOC);
 echo '<div class="wa-body">';
+echo '<div class="wa-day">Hoje</div>';
 if (!$msgs) {
     if ($step === 'ask_phone' && !$user) {
         echo '<div class="wa-bubble her">Oi, amor… eu sou a Débora. Pra liberar seu acesso, me manda seu número de WhatsApp aqui na conversa que eu preparo sua conta — sem formulário, tá?<span class="wa-time">agora</span></div>';
@@ -285,8 +290,13 @@ foreach ($msgs as $mm) {
     $time = date('H:i', (int)$mm['created_at']);
     if ($mm['sender'] === 'user') echo '<div class="wa-bubble mine">' . e($mm['body']) . '<span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
     elseif ($mm['sender'] === 'teaser') {
+        // Nº 282 (imagem oficial): teaser como FOTO borrada com cadeado no
+        // centro e a frase "Assine pra desbloquear" embaixo, igual ao desenho.
         $tlink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
-        echo '<div class="wa-bubble her wa-teaser">&#128274; ' . e($mm['body']) . ' — <a href="' . e($tlink) . '">Assinar · R$ 29,90</a><span class="wa-time">' . $time . '</span></div>';
+        $icoLockWa = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+        echo '<div class="wa-bubble her wa-photo"><a class="wa-photo-blur" href="' . e($tlink) . '" aria-label="Assine pra desbloquear">' . $icoLockWa . '</a>'
+           . '<p class="wa-photo-cap"><a href="' . e($tlink) . '">Assine pra desbloquear</a></p>'
+           . '<span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
@@ -306,8 +316,13 @@ if (!$user && ($step === 'ask_phone' || $step === 'ask_password')) {
         : 'Agora cria sua senha nova, só pra entrar aqui no meu site, e me manda aqui embaixo.') . '</p>';
 }
 $ph = ($step === 'ask_password' && !$user) ? 'Crie sua senha nova do site' : 'Mensagem';
+$icoSmile = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/><circle cx="9" cy="9.8" r=".6" fill="#8696a0"/><circle cx="15" cy="9.8" r=".6" fill="#8696a0"/></svg>';
+$icoClip = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12.2l-8.6 8.1a5.2 5.2 0 0 1-7.3-7.4l8.3-7.8a3.5 3.5 0 0 1 4.9 4.9l-8.2 7.7a1.8 1.8 0 0 1-2.5-2.6l7.5-7"/></svg>';
+$icoCam = '<svg viewBox="0 0 24 24" width="23" height="23" fill="#8696a0" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 3L7.2 5.2H4.5A2.5 2.5 0 0 0 2 7.7v10.6A2.5 2.5 0 0 0 4.5 20.8h15a2.5 2.5 0 0 0 2.5-2.5V7.7a2.5 2.5 0 0 0-2.5-2.5h-2.7L15 3H9zm3 14.7a5.7 5.7 0 1 1 0-11.4 5.7 5.7 0 0 1 0 11.4z"/></svg>';
 echo '<form method="post" class="wa-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
+   . '<span class="wa-inputwrap"><span class="wa-inico">' . $icoSmile . '</span>'
    . '<input type="' . (($step === 'ask_password' && !$user) ? 'password' : 'text') . '" name="msg" maxlength="1000" placeholder="' . e($ph) . '" required autocomplete="off" aria-label="Mensagem">'
+   . '<span class="wa-inico">' . $icoClip . '</span><span class="wa-inico">' . $icoCam . '</span></span>'
    . '<button class="wa-send" aria-label="Enviar">&#10148;</button></form>';
 echo '</main>';
 foot();

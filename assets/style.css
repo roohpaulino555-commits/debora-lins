@@ -166,3 +166,24 @@ body:has(.agegate) .foot{display:none}
 body:has(.bottomtabs){padding-bottom:70px}
 body:has(.bottomtabs) .cookiebar{bottom:70px}
 @media (max-width:420px){.profile .cover{height:188px}.profile .avatar{width:132px;height:132px;margin-top:-66px}.profile-name{font-size:28px}.profile .tabs{gap:52px}}
+/* nº 282: fidelidade fina às 4 imagens oficiais (vale a imagem) */
+/* Tela +18: nome em serifa, anel no avatar, cadeado no cartão, botão em degradê com check */
+.age-name{font-family:Georgia,'Playfair Display','Times New Roman',serif;font-weight:600;font-size:36px;letter-spacing:.3px}
+.age-avatar{box-shadow:0 0 0 7px rgba(255,255,255,.16),0 0 0 8.5px rgba(255,255,255,.35),0 10px 28px rgba(0,0,0,.28)}
+.age-lock{width:64px;height:64px;margin:0 auto 14px;border:1.5px solid #f6c3d9;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#fff7fa;line-height:0}
+.agegate .age-yes{background:linear-gradient(92deg,#fb2b7c 0%,#e3006a 100%);box-shadow:0 10px 22px rgba(227,0,106,.35);display:flex;align-items:center;justify-content:center;gap:9px}
+.age-terms a{color:#fff;text-decoration:underline;text-underline-offset:3px}
+/* Conversa WhatsApp: ícones do topo, selo Hoje, teaser-foto e barra de mensagem do desenho */
+.wa-head-icos{margin-left:auto;display:flex;align-items:center;gap:20px;padding-right:4px;line-height:0}
+.wa-day{align-self:center;background:#fdf3c6;color:#54656f;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(0,0,0,.1);margin-bottom:2px}
+.wa-photo{width:min(78%,320px);padding:5px 5px 6px}
+.wa-photo-blur{display:flex;align-items:center;justify-content:center;height:190px;border-radius:7px;background:radial-gradient(80% 90% at 30% 20%,#d9d9d9 0,#a9a9a9 45%,#8f8f8f 100%);filter:none;position:relative;text-decoration:none}
+.wa-photo-blur::before{content:'';position:absolute;inset:0;border-radius:7px;background:linear-gradient(115deg,rgba(255,255,255,.35),rgba(0,0,0,.12) 55%,rgba(255,255,255,.18));backdrop-filter:blur(1px)}
+.wa-photo-blur svg{position:relative;z-index:1;background:rgba(35,22,28,.55);border-radius:50%;padding:13px;box-sizing:content-box}
+.wa-photo-cap{margin:7px 4px 1px;font-size:15.5px}
+.wa-photo-cap a{color:#241a1e;text-decoration:none;font-weight:500}
+.wa-form{background:#f0f2f5}
+.wa-inputwrap{flex:1;display:flex;align-items:center;gap:9px;background:#fff;border-radius:999px;padding:0 13px;min-width:0}
+.wa-inputwrap input{flex:1;border:0;outline:0;padding:12px 0;font-size:16px;background:transparent;min-width:0}
+.wa-inico{display:flex;line-height:0;flex:none}
+.wa-send{background:#00a884}
