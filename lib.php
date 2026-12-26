@@ -247,6 +247,44 @@ function chat_buy_link(array $buy): string {
 function chat_buy_label(array $buy): string {
     return (($buy['type'] ?? 'sub') === 'exclusive') ? 'Pagar e liberar este item exclusivo' : 'Pagar e liberar meus 30 dias';
 }
+// Nº 289 (dono, 26/12): FINALIZAÇÃO dentro da conversa — depois de celular
+// + senha (conta criada na hora), o pagamento Pix daquele pedido é GERADO
+// na hora, na própria conversa (pagamento único LivePix, modelo nº 270),
+// sem mandar a pessoa pra outra página clicar de novo e sem pedir mais
+// nada. Pedido pendente é REUSADO (compra duplicada não cobra duas vezes).
+// Retorna o link direto do Pix (LivePix com a referência do pedido) ou,
+// sem LivePix configurado, a página de confirmação daquele pedido.
+function chat_pix_link(array $user, array $buy): string {
+    $livepix = trim(setting('livepix_url', ''));
+    if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
+        $pid = (int)$buy['id'];
+        $st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$pid]);
+        $p = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$p) return site_url('exclusivo.php?id=' . $pid);
+        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
+        $st->execute([$user['id'], $pid]); $b = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$b) {
+            $uniq = 'dx' . $user['id'] . 'x' . $pid . 't' . time() . bin2hex(random_bytes(3));
+            db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
+                ->execute([$uniq, $user['id'], $pid, (int)$p['price_cents'], time()]);
+            $b = ['uniq' => $uniq];
+        }
+        if ($livepix) return $livepix . (str_contains($livepix, '?') ? '&' : '?') . 'ref=' . urlencode((string)$b['uniq']);
+        return site_url('confirmar-exclusivo.php?o=' . urlencode((string)$b['uniq']));
+    }
+    $plan = avulso_plan();
+    if (!$plan) return site_url('assinar.php');
+    $st = db()->prepare("SELECT * FROM orders WHERE user_id=? AND plan_id=? AND status='pending' ORDER BY created_at DESC");
+    $st->execute([$user['id'], (int)$plan['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$o) {
+        $uniq = 'dl' . $user['id'] . 'p' . (int)$plan['id'] . 't' . time() . bin2hex(random_bytes(3));
+        db()->prepare("INSERT INTO orders (uniq, user_id, plan_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
+            ->execute([$uniq, $user['id'], (int)$plan['id'], (int)$plan['price_cents'], time()]);
+        $o = ['uniq' => $uniq];
+    }
+    if ($livepix) return $livepix . (str_contains($livepix, '?') ? '&' : '?') . 'ref=' . urlencode((string)$o['uniq']);
+    return site_url('confirmar.php?o=' . urlencode((string)$o['uniq']));
+}
 function csrf(): string {
     start_session();
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));

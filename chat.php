@@ -38,6 +38,28 @@ if ($sub) { header('Location: ' . site_url('')); exit; }
 $avatar = setting('avatar_file');
 start_session();
 
+// Nº 289 (dono, 26/12): LIMPEZA — a conversa abre LIMPA, como o começo de
+// verdade de uma conversa: tela vazia, sem a pilha de mensagens antigas.
+// Abertura nova (GET que não é a continuação de um envio desta mesma
+// conversa) marca a fronteira: só aparece o que vier DEPOIS dela — ela
+// começa com o 'digitando...' (nº 284) e manda uma abertura curta. O
+// histórico antigo NÃO é apagado do banco (continua guardado na conta);
+// ele só não é reexibido na abertura. Etapa de cadastro esquecida de uma
+// visita anterior também não prende a conversa nova.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && empty($_SESSION['chat_continue'])) {
+    if ($user) {
+        $st = db()->prepare("SELECT COALESCE(MAX(id),0) FROM chat_messages WHERE user_id=?");
+        $st->execute([$user['id']]);
+    } else {
+        $st = db()->prepare("SELECT COALESCE(MAX(id),0) FROM chat_messages WHERE user_id=0 AND guest_key=?");
+        $st->execute([chat_guest_key()]);
+    }
+    $_SESSION['chat_from_id'] = (int)$st->fetchColumn();
+    unset($_SESSION['chat_step'], $_SESSION['chat_phone'], $_SESSION['chat_buy']);
+    $_SESSION['chat_show_typing'] = 1;
+}
+unset($_SESSION['chat_continue']);
+
 // Intenção de compra vinda de fora (assinar.php / exclusivo.php / perfil).
 if (isset($_GET['buy'])) {
     if ($_GET['buy'] === 'exclusive' && (int)($_GET['id'] ?? 0) > 0) {
@@ -169,6 +191,9 @@ if (setting('chat_enabled', '1') !== '1') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['msg'] ?? '')) !== '') {
+    // Nº 289: o GET seguinte a um envio é CONTINUAÇÃO desta conversa (não
+    // é abertura nova) — a limpeza da abertura não corta o fio no meio.
+    $_SESSION['chat_continue'] = 1;
     $raw = trim((string)$_POST['msg']);
     $msg = mb_substr($raw, 0, 1000);
     $now = time();
@@ -200,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         }
         chat_store(null, 'user', $msg, $now);
         if (strlen($phone) < 10 || strlen($phone) > 13) {
-            chat_store(null, 'debora', 'Amor, me manda seu número de WhatsApp com DDD, só os números assim: 85 99999-9999. É nele que seu acesso fica guardado.', $now + 1);
+            chat_store(null, 'debora', 'Amor, me manda seu número de celular com DDD, só os números assim: 85 99999-9999. É nele que seu acesso fica guardado.', $now + 1);
         } else {
             $_SESSION['chat_phone'] = $phone;
             $_SESSION['chat_step'] = 'ask_password';
@@ -219,8 +244,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         [$newUser, $errCode] = create_account_from_chat((string)($_SESSION['chat_phone'] ?? ''), $raw);
         if ($newUser) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
-            $link = chat_buy_link($buy); $label = chat_buy_label($buy);
-            chat_store($newUser, 'debora', 'Pronto, amor! Sua conta já está criada e você já entrou nela. Agora é só pagar pra liberar: toca no botão aqui embaixo, paga no Pix e seu acesso libera sozinho assim que o pagamento cair — os 30 dias ficam nessa sua conta.', $now + 1);
+            // Nº 289: SÓ celular + senha — e em seguida o Pix DESTE pedido
+            // já é gerado aqui na conversa (pagamento único LivePix, nº
+            // 270), sem pedir mais nada e sem outra página no meio.
+            $link = chat_pix_link($newUser, $buy); $label = chat_buy_label($buy);
+            chat_store($newUser, 'debora', 'Pronto, amor! Sua conta já está criada e seu Pix já está gerado: toca no botão aqui embaixo, paga e seu acesso libera sozinho assim que o pagamento cair.', $now + 1);
             chat_store($newUser, 'pay', $label . '|' . $link, $now + 2);
         } elseif ($errCode === 'ja_tem_conta') {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
@@ -230,7 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
             chat_store(null, 'debora', 'Essa ficou curtinha, amor. Cria uma senha nova com pelo menos 6 caracteres, só pra entrar aqui no meu site, e me manda de novo.', $now + 1);
         } else {
             $_SESSION['chat_step'] = 'ask_phone';
-            chat_store(null, 'debora', 'Acho que seu número veio incompleto, amor. Me manda seu número de WhatsApp com DDD de novo, por favor.', $now + 1);
+            chat_store(null, 'debora', 'Acho que seu número veio incompleto, amor. Me manda seu número de celular com DDD de novo, por favor.', $now + 1);
         }
         header('Location: ' . site_url('chat.php')); exit;
     }
@@ -242,10 +270,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     if ($intent && !$user) {
         $_SESSION['chat_buy'] = $intent;
         $_SESSION['chat_step'] = 'ask_phone';
-        chat_store(null, 'debora', 'Que delícia, amor… eu te libero agora mesmo. Pra deixar tudo pronto na sua conta, me manda seu número de WhatsApp? É rapidinho e é aqui na nossa conversa mesmo, sem formulário chato.', $now + 1);
+        chat_store(null, 'debora', 'Que delícia, amor… eu te libero agora mesmo. Me manda seu número de celular? É só ele e uma senha, aqui na nossa conversa mesmo.', $now + 1);
     } elseif ($intent && $user) {
-        chat_store($user, 'debora', 'Que delícia, amor… sua conta já está pronta, é só pagar pra liberar. Toca no botão aqui embaixo:', $now + 1);
-        chat_store($user, 'pay', chat_buy_label($intent) . '|' . chat_buy_link($intent), $now + 2);
+        // Nº 289: quem já tem conta também finaliza direto — o Pix deste
+        // pedido é gerado na hora, aqui na conversa, sem pedir mais nada.
+        chat_store($user, 'debora', 'Que delícia, amor… sua conta já está pronta e seu Pix já está gerado. Toca no botão aqui embaixo pra pagar:', $now + 1);
+        chat_store($user, 'pay', chat_buy_label($intent) . '|' . chat_pix_link($user, $intent), $now + 2);
     } else {
         // Nº 284: a resposta NUNCA pode sumir — se algo falhar na geração,
         // entra uma resposta de reserva e a conversa continua respondendo.
@@ -275,17 +305,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     header('Location: ' . site_url('chat.php')); exit;
 }
 
+// Nº 289: só as mensagens DESTA conversa (depois da fronteira da abertura
+// limpa) entram na tela — abertura nova começa com a tela vazia.
+$chatFromId = (int)($_SESSION['chat_from_id'] ?? 0);
 if ($user) {
     // Nº 284: ordem SÓ pelo id (ordem real de entrada). Antes era por
     // created_at primeiro: as falas do mesmo envio usam +1/+2/+3s e uma
     // mensagem nova rápida entrava com horário MENOR que a resposta
     // anterior — e subia pra cima dela na tela. Agora mensagem nova
     // entra sempre EMBAIXO, na ordem da conversa.
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY id ASC");
-    $st->execute([$user['id']]);
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? AND id>? ORDER BY id ASC");
+    $st->execute([$user['id'], $chatFromId]);
 } else {
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC");
-    $st->execute([chat_guest_key()]);
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? AND id>? ORDER BY id ASC");
+    $st->execute([chat_guest_key(), $chatFromId]);
 }
 $msgs = $st->fetchAll(PDO::FETCH_ASSOC);
 // Nº 284: 'digitando...' — ao abrir, as bolinhas aparecem e só depois
@@ -302,11 +335,11 @@ echo '<div class="wa-day">Hoje</div>';
 if (!$msgs) {
     echo $typingHtml;
     if ($step === 'ask_phone' && !$user) {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Pra liberar seu acesso, me manda seu número de WhatsApp aqui na conversa que eu preparo sua conta — sem formulário, tá?<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Pra finalizar, me manda seu número de celular aqui na conversa.<span class="wa-time">agora</span></div>';
     } elseif ($user) {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Aqui fora é só o gostinho, bem rapidinho. Por R$ 29,90 você fica 30 dias comigo, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo.<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Me diz "quero" que eu te libero aqui mesmo.<span class="wa-time">agora</span></div>';
     } else {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Sem enrolação: aqui fora é só um gostinho. São 30 dias comigo por R$ 29,90, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo, na nossa conversa.<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Aqui fora é só um gostinho. Me diz "quero" que eu te libero.<span class="wa-time">agora</span></div>';
     }
 }
 foreach ($msgs as $mi => $mm) {
@@ -331,13 +364,15 @@ foreach ($msgs as $mi => $mm) {
     else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
 echo '</div>';
-if ($step !== 'ask_phone' && $step !== 'ask_password') {
+// Nº 289: na abertura limpa (nenhuma mensagem ainda) NÃO entra faixa
+// nenhuma embaixo — a tela fica só com a abertura curta dela.
+if ($msgs && $step !== 'ask_phone' && $step !== 'ask_password') {
     $ctaLink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
     echo '<p class="wa-cta"><a href="' . e($ctaLink) . '">Assinar · R$ 29,90</a> — 30 dias comigo, sem borrão e sem cadeado. Aqui fora é só o gostinho.</p>';
 }
 if (!$user && ($step === 'ask_phone' || $step === 'ask_password')) {
     echo '<p class="wa-cta">' . ($step === 'ask_phone'
-        ? 'Me manda seu número de WhatsApp aqui embaixo pra eu preparar sua conta.'
+        ? 'Me manda seu número de celular aqui embaixo pra eu preparar sua conta.'
         : 'Agora cria sua senha nova, só pra entrar aqui no meu site, e me manda aqui embaixo.') . '</p>';
 }
 $ph = ($step === 'ask_password' && !$user) ? 'Crie sua senha nova do site' : 'Mensagem';
