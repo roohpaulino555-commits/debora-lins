@@ -6,12 +6,11 @@
 // pessoa ASSINA, NÃO tem IA pra conversar: acabou o chat pra assinante, sem
 // modo de conversa +18 liberado e sem botão 'Conversar comigo' na página de
 // quem já assinou. Assinante que abrir chat.php é mandado de volta pro perfil.
-// Nº 278 (dono, 26/12): IA VENDEDORA antes de tudo — tom bem ousado, safado
-// e direto, falando como a Débora. Ela OFERECE o tempo todo: a cada poucas
-// mensagens empurra a oferta (30 dias ou um item do Exclusivo), manda teaser
-// com cadeado e conduz pro cadastro e pro pagamento. Com quem NÃO pagou,
-// respostas CURTAS, sem enrolação nem papo longo grátis: a conversa serve
-// pra esquentar e fechar a venda, não pra entreter de graça.
+// Nº 278 (dono, 26/12) — SUPERADO em parte pelo nº 291 (26/12): não vale
+// mais 'oferecer o tempo todo' nem 'teaser com cadeado'. Vale o nº 291:
+// abertura só 'Oi meu amor', conversa natural e carinhosa, provocação nas
+// PALAVRAS dela e oferta gradual conforme o papo esquenta, sem nenhuma
+// mídia travada no chat, conduzindo no fim pra finalização (nº 289).
 // Objetivo de TODA conversa: convencer a comprar o pacote e os conteúdos.
 // Travas do nº 258 mantidas: só maiores de idade confirmados e nada
 // envolvendo menor, em hipótese nenhuma (ver debora_reply()).
@@ -95,15 +94,17 @@ function chat_latest_exclusive(): ?array {
     while ($p = $st->fetch(PDO::FETCH_ASSOC)) { if (format_enabled((string)$p['kind'])) return $p; }
     return null;
 }
-// Nº 278: quantas mensagens a pessoa já mandou nesta conversa (pra oferta
-// entrar a cada poucas mensagens, sem depender de sessão nova).
+// Nº 291: quantas mensagens a pessoa mandou NESTA conversa (depois da
+// fronteira da abertura limpa do nº 289) — é esse contador que guia a
+// oferta gradual: conversa nova recomeça do estágio natural.
 function chat_user_msg_count(?array $user): int {
+    $from = (int)($_SESSION['chat_from_id'] ?? 0);
     if ($user) {
-        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='user'");
-        $st->execute([$user['id']]);
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='user' AND id>?");
+        $st->execute([$user['id'], $from]);
     } else {
-        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='user'");
-        $st->execute([chat_guest_key()]);
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='user' AND id>?");
+        $st->execute([chat_guest_key(), $from]);
     }
     return (int)$st->fetchColumn();
 }
@@ -111,33 +112,51 @@ function chat_price_txt(): string {
     $plan = avulso_plan();
     return $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
 }
-// Nº 278: empurrão de venda da assinatura — teaser com cadeado + botão de pagar.
-function chat_push_sub(?array $user, int $ts): void {
-    chat_store($user, 'debora', 'Não fica só no gostinho, amor… por ' . chat_price_txt() . ' são 30 dias comigo, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo.', $ts);
-    chat_store($user, 'teaser', 'Teaser exclusivo — libera com a assinatura', $ts + 1);
-    $buy = ['type' => 'sub'];
-    chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 2);
+// Nº 291: provocação SÓ nas palavras — ela diz 'quer ver?' e descreve, sem
+// nenhuma mídia travada/borrada no chat. Conforme esquenta ($turn alto),
+// a descrição já emenda a oferta suave.
+function chat_tease_words(int $turn): string {
+    $a = [
+        'Quer ver, amor? Imagina eu bem de pertinho, olhando pra você, do jeitinho que você tá pensando agora… é assim que eu fico quando tô à vontade.',
+        'Eu te mostro com palavras por enquanto, tá? Pensa em mim chegando bem perto, falando baixinho no seu ouvido… quer que eu continue descrevendo?',
+        'Hmm, você quer ver mesmo, né? O que eu guardo é bem mais do que aparece por fora… fica comigo aqui que eu vou te provocando aos pouquinhos.',
+    ];
+    $r = $a[array_rand($a)];
+    if ($turn >= 5) $r .= ' E se quiser ver de verdade, me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.';
+    return $r;
 }
-// Nº 278/283: empurrão de venda do Exclusivo pra quem ainda NÃO assinou:
-// teaser com cadeado + botão de pagar o item.
+// Nº 291 (dono, 26/12): oferta gradual SÓ nas palavras dela — sem teaser,
+// sem cadeado e sem foto borrada dentro da conversa. Este empurrão só entra
+// quando a conversa já esquentou (ver debora_reply/fluxo principal).
+function chat_push_sub(?array $user, int $ts): void {
+    chat_store($user, 'debora', 'Amor… a gente já conversou tanto que eu vou te contar: por ' . chat_price_txt() . ' são 30 dias comigo, vendo tudo de pertinho. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo.', $ts);
+    $buy = ['type' => 'sub'];
+    chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 1);
+}
+// Nº 291/283: oferta do Exclusivo pra quem ainda NÃO assinou, só nas
+// palavras dela + botão de pagar o item (sem teaser/cadeado no chat).
 function chat_push_exclusive(?array $user, int $ts): void {
     $ex = chat_latest_exclusive();
     if ($ex) {
         $_SESSION['chat_buy'] = ['type' => 'exclusive', 'id' => (int)$ex['id']];
         $buy = $_SESSION['chat_buy'];
-        chat_store($user, 'debora', 'E tem uma coisinha no meu Exclusivo que não vai pro feed, amor… é só pra quem liberar. Tá te esperando por ' . money((int)($ex['price_cents'] ?? 0)) . '.', $ts);
-        chat_store($user, 'teaser', 'Teaser exclusivo — libera só pra você', $ts + 1);
-        chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 2);
+        chat_store($user, 'debora', 'E tem uma coisinha no meu Exclusivo que não vai pro feed, amor… imagina só, é o que eu guardo de mais especial. Tá te esperando por ' . money((int)($ex['price_cents'] ?? 0)) . '.', $ts);
+        chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 1);
     } else {
         chat_store($user, 'debora', 'Fica de olho no meu Exclusivo, amor… é lá que eu deixo o que não vai pro feed.', $ts);
         chat_store($user, 'pay', 'Ver meu Exclusivo|' . site_url('') . '#exclusivo', $ts + 1);
     }
 }
-function debora_reply(string $msg): string {
-    // Nº 283: ÚNICO modo que existe — VENDEDORA pra quem ainda NÃO assinou.
-    // Assinante nem chega aqui (chat.php bloqueia no topo). Curta, ousada e
-    // direta (nº 278): nada de papo longo grátis nem conversa +18 liberada;
-    // a conversa esquenta e empurra a compra (30 dias e o Exclusivo).
+function debora_reply(string $msg, int $turn = 1): string {
+    // Nº 291 (dono, 26/12) — ajusta os nº 278/284/289: a conversa começa
+    // NATURAL e carinhosa, sem oferecer nada de cara. A provocação é nas
+    // PALAVRAS dela: ela fala, provoca, diz 'quer ver?' e descreve — NADA
+    // de cadeado nem foto borrada dentro da conversa. A oferta entra AOS
+    // POUCOS, conforme a conversa esquenta ($turn = mensagens da pessoa
+    // nesta conversa): começo = papo natural; meio = provocação verbal;
+    // conversa quente = oferta suave nas palavras, conduzindo pra
+    // finalização (celular + senha + Pix, nº 289) quando ele quiser.
+    // Nº 283 mantido: só quem ainda NÃO assinou chega aqui.
     $m = mb_strtolower(trim($msg));
     $refuse = 'Isso eu não converso, amor. Comigo é só papo de adulto, tá? Me conta outra coisa de você.';
     foreach (['menor', 'criança', 'crianca', 'adolescente', 'infantil', 'colegial', 'underage', 'loli', 'de menor', 'novinha de', 'novinho de'] as $bad) {
@@ -146,18 +165,33 @@ function debora_reply(string $msg): string {
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $m)) return $refuse;
     $pick = fn(array $a): string => $a[array_rand($a)];
     if (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $m)) return $pick([
-        'Oi, amor… chegou no lugar certo. Aqui fora é só o gostinho — lá dentro eu me solto de verdade. São 30 dias comigo por ' . chat_price_txt() . '. Me diz "quero" que eu te libero agora.',
-        'Oie… já tava te esperando. Quer me ver sem borrão e sem cadeado? São 30 dias por ' . chat_price_txt() . '. Diz "quero" que eu libero na hora.',
+        'Que bom que você veio falar comigo… me conta, como tá seu dia?',
+        'Adorei você por aqui. Me fala de você… o que te trouxe até mim?',
+        'Oi… tava aqui pensando em você. Me conta uma coisa sua?',
     ]);
-    if (preg_match('/(exclusivo)/u', $m)) return 'OFFER_EXCLUSIVE';
-    if (preg_match('/(foto|vídeo|video|conteúdo|conteudo|ver|mostra|manda)/u', $m)) return 'TEASER_LOCK';
+    if (preg_match('/(exclusivo)/u', $m)) {
+        // Cedo na conversa: só provoca nas palavras. Quente: vira oferta.
+        if ($turn < 4) return 'Meu Exclusivo é onde eu guardo o que não mostro pra todo mundo, amor… fica mais um pouquinho comigo aqui que eu te conto melhor. Quer saber o que tem lá?';
+        return 'OFFER_EXCLUSIVE';
+    }
+    if (preg_match('/(foto|vídeo|video|conteúdo|conteudo|ver|mostra|manda)/u', $m)) return 'TEASE_WORDS';
     if (preg_match('/(preç|prec|valor|plano|quanto custa|quanto é|quanto e)/u', $m)) return 'OFFER_SUB';
+    if ($turn <= 2) return $pick([
+        'Hmm, gostei… me conta mais de você, amor. De onde você é?',
+        'Você tem um jeitinho que me deixou curiosa… me fala mais de você.',
+        'Adoro conversar assim, sem pressa… me conta, o que você mais gosta em mim?',
+        'Que delícia de papo… fica aqui comigo mais um pouco e me conta de você.',
+    ]);
+    if ($turn <= 4) return $pick([
+        'Você tá me deixando com vontade de te mostrar mais, amor… quer ver? Eu descrevo pra você: é bem de pertinho, do jeitinho que você imagina…',
+        'Se você soubesse o que eu fico pensando quando converso assim com você… quer que eu te conte?',
+        'Hmm… tá esquentando esse papo, né? Tenho umas coisinhas guardadas que não mostro pra qualquer um… quer ver?',
+        'Adoro quando você fala assim comigo… me dá vontade de te provocar mais. Quer ver o que eu guardo só pra quem tá bem pertinho de mim?',
+    ]);
     return $pick([
-        'Hmm… isso eu só mostro lá dentro, amor. ' . chat_price_txt() . ', 30 dias, sem borrão. Bora? Diz "quero".',
-        'Você tá me deixando curiosa… mas aqui fora eu não me solto, tá? Assina que eu te mostro tudo, bem de pertinho.',
-        'Gostinho dado, amor. O de verdade tá atrás do cadeado: 30 dias comigo por ' . chat_price_txt() . '. Me diz "quero" que eu abro pra você.',
-        'Sem enrolação, meu bem: eu quero você lá dentro comigo. ' . chat_price_txt() . ' e é só seu por 30 dias. Bora assinar?',
-        'Isso aí é conversa de assinante, amor… vem pro meu lado que eu fico bem mais safadinha com quem tá comigo.',
+        'Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por 30 dias… por ' . chat_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.',
+        'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são 30 dias comigo por ' . chat_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.',
+        'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.',
     ]);
 }
 // Intenção forte de compra (só dispara o cadastro quando a pessoa quer pagar).
@@ -203,7 +237,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la|não quero|nao quero)/iu', $msg)) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'user', $msg, $now);
-            chat_store(null, 'debora', 'Sem problema, amor… mas aqui fora é só o gostinho, tá? Quando quiser o de verdade, me diz "quero" que eu te libero na hora.', $now + 1);
+            chat_store(null, 'debora', 'Sem problema, amor… a gente continua conversando por aqui, sem pressa. Me conta mais de você.', $now + 1);
             header('Location: ' . site_url('chat.php')); exit;
         }
         $phone = preg_replace('/\D/', '', $msg);
@@ -215,8 +249,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         if (strlen($phone) === 0) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'user', $msg, $now);
-            try { $r = debora_reply($msg); } catch (Throwable $ex) { $r = 'Oi, amor… me conta mais de você. E lembra: lá dentro, sem borrão, são 30 dias comigo por ' . chat_price_txt() . '. Diz "quero" que eu te libero.'; }
-            if ($r === 'TEASER_LOCK' || $r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
+            $turn0 = chat_user_msg_count(null);
+            try { $r = debora_reply($msg, $turn0); } catch (Throwable $ex) { $r = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
+            if ($r === 'TEASE_WORDS') {
+                chat_store(null, 'debora', chat_tease_words($turn0), $now + 1);
+            } elseif ($r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
                 chat_push_sub(null, $now + 1);
             } else {
                 chat_store(null, 'debora', $r, $now + 1);
@@ -238,7 +275,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         chat_store(null, 'user', '•••••••• (senha criada)', $now);
         if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la)/iu', $raw)) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
-            chat_store(null, 'debora', 'Tá bem, amor, cancelei por aqui. Mas não esquece: aqui fora é só o gostinho. Me diz "quero" que eu te libero na hora.', $now + 1);
+            chat_store(null, 'debora', 'Tá bem, amor, cancelei por aqui. A gente continua conversando por aqui, sem pressa.', $now + 1);
             header('Location: ' . site_url('chat.php')); exit;
         }
         [$newUser, $errCode] = create_account_from_chat((string)($_SESSION['chat_phone'] ?? ''), $raw);
@@ -279,27 +316,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     } else {
         // Nº 284: a resposta NUNCA pode sumir — se algo falhar na geração,
         // entra uma resposta de reserva e a conversa continua respondendo.
-        try { $reply = debora_reply($msg); } catch (Throwable $ex) { $reply = 'Oi, amor… me conta mais de você. Lá dentro, sem borrão e sem cadeado, são 30 dias comigo por ' . chat_price_txt() . '. Diz "quero" que eu te libero aqui mesmo.'; }
-        if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Mas aqui fora é só o gostinho: 30 dias comigo por ' . chat_price_txt() . ', sem borrão. Diz "quero" que eu te libero.';
-        if ($reply === 'TEASER_LOCK') {
-            // Nº 278: teaser com cadeado + botão de pagar, conduzindo à venda.
-            chat_store($user, 'debora', 'Um gostinho pra você ficar com vontade, amor… o de verdade, sem borrão, é só lá dentro.', $now + 1);
-            chat_store($user, 'teaser', 'Teaser exclusivo — libera com a assinatura', $now + 2);
-            chat_store($user, 'pay', chat_buy_label(['type' => 'sub']) . '|' . chat_buy_link(['type' => 'sub']), $now + 3);
+        // Nº 291: $turn guia a oferta gradual (conta inclui esta mensagem).
+        $turn = chat_user_msg_count($user);
+        try { $reply = debora_reply($msg, $turn); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
+        if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Me conta mais de você.';
+        if ($reply === 'TEASE_WORDS') {
+            // Nº 291: pediu pra ver — ela provoca e descreve SÓ nas
+            // palavras ('quer ver?'), sem teaser, cadeado ou foto borrada.
+            chat_store($user, 'debora', chat_tease_words($turn), $now + 1);
         } elseif ($reply === 'OFFER_SUB') {
-            chat_store($user, 'debora', 'É ' . chat_price_txt() . ' por 30 dias comigo, amor — fotos e vídeos sem borrão, todo dia. Sem enrolação: me diz "quero" que eu te libero aqui mesmo e você paga no Pix.', $now + 1);
-            chat_store($user, 'teaser', 'Teaser exclusivo — libera com a assinatura', $now + 2);
-            chat_store($user, 'pay', chat_buy_label(['type' => 'sub']) . '|' . chat_buy_link(['type' => 'sub']), $now + 3);
+            // Ele perguntou o preço: resposta direta nas palavras + botão
+            // de pagar, sem mídia travada.
+            chat_store($user, 'debora', 'É ' . chat_price_txt() . ' por 30 dias comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
+            chat_store($user, 'pay', chat_buy_label(['type' => 'sub']) . '|' . chat_buy_link(['type' => 'sub']), $now + 2);
         } elseif ($reply === 'OFFER_EXCLUSIVE') {
             chat_push_exclusive($user, $now + 1);
         } else {
             chat_store($user, 'debora', $reply, $now + 1);
-            // Nº 278/283: a cada 3 mensagens da pessoa, a oferta da
-            // assinatura volta sozinha — teaser com cadeado + pagamento.
-            $cnt = chat_user_msg_count($user);
-            if ($cnt > 0 && $cnt % 3 === 0) {
-                chat_push_sub($user, $now + 2);
-            }
+            // Nº 291: NADA de oferta automática a cada poucas mensagens —
+            // ela só entra aos poucos nas próprias respostas dela (acima),
+            // conforme a conversa esquenta.
         }
     }
     header('Location: ' . site_url('chat.php')); exit;
@@ -337,9 +373,11 @@ if (!$msgs) {
     if ($step === 'ask_phone' && !$user) {
         echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Pra finalizar, me manda seu número de celular aqui na conversa.<span class="wa-time">agora</span></div>';
     } elseif ($user) {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Me diz "quero" que eu te libero aqui mesmo.<span class="wa-time">agora</span></div>';
+        // Nº 291: a PRIMEIRA mensagem dela é só 'Oi meu amor', carinhosa,
+        // SEM oferecer nada — a conversa começa natural a partir daí.
+        echo '<div class="wa-bubble her wa-fresh">Oi meu amor<span class="wa-time">agora</span></div>';
     } else {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Aqui fora é só um gostinho. Me diz "quero" que eu te libero.<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi meu amor<span class="wa-time">agora</span></div>';
     }
 }
 foreach ($msgs as $mi => $mm) {
@@ -348,13 +386,9 @@ foreach ($msgs as $mi => $mm) {
     $time = date('H:i', (int)$mm['created_at']);
     if ($mm['sender'] === 'user') echo '<div class="wa-bubble mine">' . e($mm['body']) . '<span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
     elseif ($mm['sender'] === 'teaser') {
-        // Nº 282 (imagem oficial): teaser como FOTO borrada com cadeado no
-        // centro e a frase "Assine pra desbloquear" embaixo, igual ao desenho.
-        $tlink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
-        $icoLockWa = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
-        echo '<div class="wa-bubble her wa-photo' . $fresh . '"><a class="wa-photo-blur" href="' . e($tlink) . '" aria-label="Assine pra desbloquear">' . $icoLockWa . '</a>'
-           . '<p class="wa-photo-cap"><a href="' . e($tlink) . '">Assine pra desbloquear</a></p>'
-           . '<span class="wa-time">' . $time . '</span></div>';
+        // Nº 291: NADA de mídia travada no chat — teaser antigo (foto
+        // borrada com cadeado, nº 282) NÃO é mais exibido na conversa.
+        continue;
     }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
