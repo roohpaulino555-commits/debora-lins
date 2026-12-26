@@ -102,6 +102,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $msg = 'Pacote salvo. Vale na hora no site e no checkout; quem já pagou não perde nada.';
     } elseif ($a === 'settings') {
         set_setting('livepix_url', trim((string)($_POST['livepix_url'] ?? '')));
+        set_setting('wa_reminders', !empty($_POST['wa_reminders']) ? '1' : '0');
+        set_setting('wa_api_url', trim((string)($_POST['wa_api_url'] ?? '')));
+        set_setting('wa_api_token', trim((string)($_POST['wa_api_token'] ?? '')));
+        set_setting('wa_chip', preg_replace('/\D/', '', (string)($_POST['wa_chip'] ?? '')));
+        if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
         set_setting('chat_enabled', !empty($_POST['chat_enabled']) ? '1' : '0');
         set_setting('chat_tone', in_array($_POST['chat_tone'] ?? '', ['provocante', 'carinhosa', 'direta'], true) ? $_POST['chat_tone'] : 'provocante');
         $msg = 'Configurações salvas.';
@@ -149,12 +154,26 @@ if (!$subs) echo '<p>Nenhum assinante ainda.</p>';
 foreach ($subs as $s) echo '<p>' . e($s['phone']) . ' — ' . e($s['plan_label']) . ' — válido até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . ((int)$s['sub_until'] > time() ? ' (ativo)' : ' (vencido)') . '</p>';
 echo '</section>';
 
+if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
+$reminders = db()->query("SELECT r.*, u.phone FROM reminders r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
 echo '<section><h2>Configurações e pagamento</h2><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
-   . '<label>Link da página de pagamento (LivePix da Débora)<input type="url" name="livepix_url" value="' . e(setting('livepix_url', '')) . '" placeholder="https://livepix.gg/..."></label>'
+   . '<label>Link da página de PAGAMENTO ÚNICO (LivePix, R$ 29,90 — NÃO é link de assinatura)<input type="url" name="livepix_url" value="' . e(setting('livepix_url', '')) . '" placeholder="https://livepix.gg/..."></label>'
+   . '<p class="hint">Modelo avulso (nº 270): o botão Pagar/Renovar abre essa página de pagamento único; só o pagamento confirmado libera +30 dias. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
+   . '<h3>Lembrete de vencimento no WhatsApp (3 dias antes e no dia)</h3>'
+   . '<label class="chk"><input type="checkbox" name="wa_reminders" value="1" ' . (setting('wa_reminders', '1') === '1' ? 'checked' : '') . '> Lembretes ligados</label>'
+   . '<label>Número do chip WhatsApp (o que o dono vai providenciar)<input type="tel" name="wa_chip" value="' . e(setting('wa_chip', '')) . '" placeholder="85 99999-9999"></label>'
+   . '<label>Endereço (URL) da API desse chip<input type="url" name="wa_api_url" value="' . e(setting('wa_api_url', '')) . '" placeholder="https://.../send"></label>'
+   . '<label>Token da API do chip<input type="password" name="wa_api_token" value="' . e(setting('wa_api_token', '')) . '" autocomplete="off"></label>'
+   . '<p class="hint">Sem a URL da API preenchida, os lembretes ficam registrados como “na fila” abaixo — nada é fingido como enviado. Endereço do cron dos lembretes: <code>' . e(site_url('lembretes.php?key=' . setting('reminder_key', ''))) . '</code> (rodar 1x ao dia).</p>'
    . '<label class="chk"><input type="checkbox" name="chat_enabled" value="1" ' . (setting('chat_enabled', '1') === '1' ? 'checked' : '') . '> Bate-papo com a Débora ligado</label>'
    . '<label>Tom do bate-papo<select name="chat_tone"><option value="provocante">Provocante</option><option value="carinhosa">Carinhosa</option><option value="direta">Direta</option></select></label>'
    . '<button class="btn-main">Salvar configurações</button></form></section>';
+
+echo '<section><h2>Lembretes de vencimento (WhatsApp)</h2>';
+if (!$reminders) echo '<p>Nenhum lembrete gerado ainda.</p>';
+foreach ($reminders as $r) echo '<p>' . e($r['phone']) . ' — ' . ($r['kind'] === 'd3' ? '3 dias antes' : 'dia do vencimento') . ' — vence ' . date('d/m/Y', (int)$r['sub_until']) . ' — <strong>' . e($r['status']) . '</strong> <small>' . date('d/m H:i', (int)$r['created_at']) . '</small></p>';
+echo '</section>';
 
 echo '<section><h2>Conversas do bate-papo</h2>';
 if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';

@@ -53,6 +53,25 @@ function db(): PDO {
         body TEXT NOT NULL, created_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS reminders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        kind TEXT NOT NULL, sub_until INTEGER NOT NULL, status TEXT DEFAULT '',
+        created_at INTEGER NOT NULL, UNIQUE(user_id, kind, sub_until))");
+    // MODELO NOVO nº 270 (dono, 26/12): Pix AVULSO de 30 dias por R$ 29,90.
+    // Migração única: garante o plano avulso e desativa os pacotes antigos de
+    // assinatura. Quem já pagou NÃO perde nada: sub_until de ninguém muda aqui.
+    if ((string)$pdo->query("SELECT v FROM settings WHERE k='avulso270'")->fetchColumn() !== '1') {
+        $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
+        $st->execute(); $pid = $st->fetchColumn();
+        if ($pid) {
+            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
+        } else {
+            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 2990, 1)")->execute();
+            $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
+        }
+        $pdo->prepare("INSERT INTO settings (k,v) VALUES ('avulso270','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
+    }
     // Planos iniciais editáveis no admin (período e preço livres)
     if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
@@ -104,9 +123,9 @@ function login_user(int $uid, bool $remember = true): void {
     if ($remember) {
         $token = bin2hex(random_bytes(32));
         db()->prepare("INSERT INTO remember_tokens (user_id, token_hash, expires) VALUES (?,?,?)")
-            ->execute([$uid, hash('sha256', $token), time() + 60*60*24*90]);
+            ->execute([$uid, hash('sha256', $token), time() + 60*60*24*120]);
         $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-        setcookie('remember', $token, ['expires' => time() + 60*60*24*90, 'path' => '/',
+        setcookie('remember', $token, ['expires' => time() + 60*60*24*120, 'path' => '/',
             'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
     }
 }
@@ -143,6 +162,34 @@ function age_confirmed(): bool {
     return !empty($_SESSION['age18']) || !empty($_COOKIE['age18']);
 }
 function money(int $cents): string { return 'R$ ' . number_format($cents / 100, 2, ',', '.'); }
+
+// ---------- Modelo avulso nº 270: 30 dias por pagamento único ----------
+function avulso_plan(): ?array {
+    $st = db()->prepare("SELECT * FROM plans WHERE active=1 AND days=30 ORDER BY id LIMIT 1");
+    $st->execute(); $p = $st->fetch(PDO::FETCH_ASSOC);
+    if ($p) return $p;
+    $st = db()->prepare("SELECT * FROM plans WHERE active=1 ORDER BY days LIMIT 1");
+    $st->execute(); return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+function sub_days_left(array $u): int {
+    return (int)ceil(((int)$u['sub_until'] - time()) / 86400);
+}
+// Envia o lembrete de vencimento pelo WhatsApp usando a API do chip que o dono
+// configurar no admin (URL + token). Sem config, registra como 'na_fila' e o
+// admin enxerga a pendência — nunca finge que enviou.
+function send_whatsapp_reminder(array $u, string $msg): string {
+    $url = trim(setting('wa_api_url', ''));
+    if ($url === '') return 'na_fila';
+    $payload = json_encode(['phone' => preg_replace('/\D/', '', (string)$u['phone']), 'number' => preg_replace('/\D/', '', (string)$u['phone']), 'message' => $msg, 'text' => $msg]);
+    $headers = "Content-Type: application/json\r\n";
+    $token = trim(setting('wa_api_token', ''));
+    if ($token !== '') $headers .= "Authorization: Bearer " . $token . "\r\n";
+    $ctx = stream_context_create(['http' => ['method' => 'POST', 'header' => $headers, 'content' => $payload, 'timeout' => 10, 'ignore_errors' => true]]);
+    $res = @file_get_contents($url, false, $ctx);
+    $code = 0;
+    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $mm)) $code = (int)$mm[1];
+    return ($res !== false && $code >= 200 && $code < 300) ? 'enviado' : 'erro';
+}
 
 // ---------- Otimizador de imagens (WebP no tamanho real de exibição) ----------
 function optimize_image(string $tmp, string $destNoExt, int $maxW, int $maxH): ?string {

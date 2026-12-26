@@ -14,6 +14,7 @@ a{color:#b03060}
 .btn-ghost{display:inline-block;background:#fff;color:#b03060;border:2px solid #b03060;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer;text-decoration:none;margin:8px 4px}
 .btn-small{display:inline-block;background:#b03060;color:#fff;border-radius:999px;padding:8px 18px;font-weight:700;text-decoration:none}
 .sub-ok{background:#e7f7ec;border:1px solid #9fd8ae;border-radius:12px;padding:10px}
+.sub-warn{background:#fff4e0;border:1px solid #eec27a;border-radius:12px;padding:10px}
 .feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:24px;text-align:left}
 .post{background:#fff;border-radius:14px;overflow:hidden;border:1px solid #f0e4e8}
 .media img,.media video{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;display:block}

@@ -54,9 +54,18 @@ echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>fotos</s
    . '<div><strong>' . $nSubs . '</strong><span>assinantes</span></div></div>';
 
 if ($sub) {
-    echo '<p class="sub-ok">Sua assinatura está ativa até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
+    $daysLeft = sub_days_left($user);
+    if ($daysLeft <= 5) {
+        echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $daysLeft . ($daysLeft === 1 ? ' dia' : ' dias') . '</strong> (' . date('d/m/Y', (int)$user['sub_until']) . '). Renove agora e os 30 dias somam a partir do vencimento — você não perde nenhum dia pago.</p>'
+           . '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Renovar por mais 30 dias</a>';
+    } else {
+        echo '<p class="sub-ok">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
+    }
+} elseif ($user && (int)$user['sub_until'] > 0) {
+    echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '. Pague de novo para voltar a ver tudo desbloqueado.</p>'
+       . '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Pagar e liberar de novo</a>';
 } else {
-    echo '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Assinar para desbloquear tudo</a>';
+    echo '<a class="btn-main" href="' . e(site_url('assinar.php')) . '">Liberar acesso por 30 dias</a>';
 }
 echo '<a class="btn-ghost" href="' . e(site_url('chat.php')) . '">Conversar comigo</a>';
 
@@ -79,7 +88,7 @@ foreach ($posts as $p) {
         }
     }
     if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
-    if ($locked) echo '<a class="btn-small" href="' . e(site_url('assinar.php')) . '">Assinar para ver</a>';
+    if ($locked) echo '<a class="btn-small" href="' . e(site_url('assinar.php')) . '">Liberar para ver</a>';
     echo '</article>';
 }
 echo '</section></main>';

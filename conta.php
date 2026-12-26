@@ -16,8 +16,13 @@ $orders->execute([$user['id']]); $orders = $orders->fetchAll(PDO::FETCH_ASSOC);
 head('Minha conta — Débora Lins', 'Sua conta: assinatura, validade e compras.');
 echo '<main class="auth"><h1>Minha conta</h1>';
 echo '<p>Celular: ' . e($user['phone']) . '</p>';
-if (has_active_sub($user)) echo '<p class="sub-ok">Assinatura ativa até ' . date('d/m/Y', (int)$user['sub_until']) . ' (' . e($user['plan_label']) . ').</p><a class="btn-ghost" href="' . e(site_url('assinar.php')) . '">Prolongar assinatura</a>';
-else echo '<p>Você ainda não é assinante.</p><a class="btn-main" href="' . e(site_url('assinar.php')) . '">Assinar agora</a>';
+if (has_active_sub($user)) {
+    $dl = sub_days_left($user);
+    if ($dl <= 5) echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $dl . ($dl === 1 ? ' dia' : ' dias') . '</strong> — ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '. Renove agora e os 30 dias somam a partir do vencimento.</p>';
+    else echo '<p class="sub-ok">Acesso ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
+    echo '<a class="btn-ghost" href="' . e(site_url('assinar.php')) . '">Renovar por mais 30 dias</a>';
+} elseif ((int)$user['sub_until'] > 0) echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '.</p><a class="btn-main" href="' . e(site_url('assinar.php')) . '">Pagar e liberar de novo</a>';
+else echo '<p>Você ainda não liberou seu acesso.</p><a class="btn-main" href="' . e(site_url('assinar.php')) . '">Liberar por 30 dias</a>';
 if (!empty($msg)) echo '<p class="ok">' . e($msg) . '</p>';
 echo '<h2>Minhas compras</h2>';
 if (!$orders) echo '<p>Nenhuma compra ainda.</p>';

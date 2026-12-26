@@ -7,7 +7,9 @@ return [
     'owner_email'      => 'roohpaulino555@gmail.com', // conta do dono / admin (mesmo e-mail, sem grafia diferente)
     'from_email'       => 'no-reply@debora-lins.hostingersite.com',
     'gsc_verification' => '', // tag de verificacao do Google Search Console (espaco reservado)
-    // Pagamento: modelo LivePix (decisao do dono nº 262/263, 2026-12-26).
+    // Pagamento: modelo AVULSO LivePix (decisao do dono nº 270, 2026-12-26,
+    // substitui a assinatura recorrente do nº 262/263): pagamento UNICO de
+    // R$ 29,90 libera +30 dias; evento de assinatura NAO libera acesso.
     // Mercado Pago PROIBIDO neste site (termos proíbem conteúdo adulto).
     // O link da pagina de pagamento e o segredo do webhook tambem podem ser
     // ajustados pelo admin (Configuracoes); o segredo fica SO no servidor.
