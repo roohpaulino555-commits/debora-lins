@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /data/
+Disallow: /uploads/
+Disallow: /media.php
+Sitemap: https://voyaging-blueviolet-mink-01.hostingersite.com/sitemap.xml
