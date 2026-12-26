@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli') {
 if (setting('wa_reminders', '1') !== '1') { exit("lembretes desligados no admin\n"); }
 $now = time();
 $sent = 0;
-$users = db()->query("SELECT * FROM users WHERE is_owner=0 AND sub_until > 0")->fetchAll(PDO::FETCH_ASSOC);
+$users = db()->query("SELECT * FROM users WHERE is_owner=0 AND COALESCE(is_test,0)=0 AND phone<>'85991886568' AND sub_until > 0")->fetchAll(PDO::FETCH_ASSOC);
 foreach ($users as $u) {
     $until = (int)$u['sub_until'];
     $expDay = date('Y-m-d', $until);

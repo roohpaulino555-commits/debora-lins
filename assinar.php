@@ -6,6 +6,11 @@ $user = current_user();
 $plan = avulso_plan();
 $livepix = trim(setting('livepix_url', ''));
 
+if (is_owner_test($user)) {
+    head('Acesso liberado — Débora Lins', 'Conta do dono com acesso permanente.');
+    echo '<main class="plans"><h1>Acesso liberado</h1><p class="sub-ok">Conta do dono (teste): acesso grátis permanente a todo o conteúdo, sem vencimento e sem pagamento.</p><a class="btn-main" href="' . e(site_url('')) . '">Voltar ao perfil</a></main>';
+    foot(); exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
     // Compra duplicada não cobra duas vezes: pedido pendente é REUSADO (reserva)
     // e reaberto no polling de confirmação, em vez de gerar outro pagamento.

@@ -113,8 +113,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     }
     $user = current_user();
 }
-$subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
-$revenue = (int)db()->query("SELECT COALESCE(SUM(amount_cents),0) FROM orders WHERE status='paid'")->fetchColumn();
+$subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND COALESCE(is_test,0)=0 AND phone<>'85991886568' AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
+$testAccounts = db()->query("SELECT * FROM users WHERE COALESCE(is_test,0)=1 OR phone='85991886568' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+$revenue = (int)db()->query("SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'")->fetchColumn();
 $plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_ASSOC);
 $posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
@@ -148,6 +149,11 @@ foreach ($plans as $pl) echo '<form method="post" class="plan-edit"><input type=
    . '<label class="chk"><input type="checkbox" name="active" value="1" ' . ($pl['active'] ? 'checked' : '') . '> ativo</label><button>Salvar</button></form>';
 echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="plan">'
    . '<input name="label" placeholder="Novo pacote"><input name="days" type="number" placeholder="dias"><input name="price" placeholder="preço R$"><button>Criar pacote</button></form></section>';
+
+echo '<section><h2>Conta do dono/teste</h2>';
+if (!$testAccounts) echo '<p>Conta do dono/teste (celular 85991886568) ainda não cadastrada — ao ser criada com esse celular, ela é marcada automaticamente.</p>';
+foreach ($testAccounts as $t) echo '<p>' . e($t['phone']) . ' — <strong>conta do dono/teste</strong> — acesso grátis permanente, sem vencimento — <em>não conta como assinante pagante, não entra na receita nem nas estatísticas de vendas</em></p>';
+echo '</section>';
 
 echo '<section><h2>Assinantes</h2>';
 if (!$subs) echo '<p>Nenhum assinante ainda.</p>';

@@ -32,7 +32,7 @@ $bio = setting('bio', 'Bem-vindo ao meu perfil oficial. Aqui você acompanha min
 $posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
 $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fetchColumn();
-$nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time())->fetchColumn();
+$nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time() . " AND COALESCE(is_test,0)=0 AND phone<>'85991886568'")->fetchColumn();
 
 head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos curtos exclusivos para assinantes. Plano único de R$ 29,90 por 30 dias.');
 echo '<header class="topbar"><span class="brand">Débora Lins</span><nav>';
@@ -53,7 +53,9 @@ echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>fotos</s
    . '<div><strong>' . $nVideos . '</strong><span>vídeos</span></div>'
    . '<div><strong>' . $nSubs . '</strong><span>assinantes</span></div></div>';
 
-if ($sub) {
+if (is_owner_test($user)) {
+    echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
+} elseif ($sub) {
     $daysLeft = sub_days_left($user);
     if ($daysLeft <= 5) {
         echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $daysLeft . ($daysLeft === 1 ? ' dia' : ' dias') . '</strong> (' . date('d/m/Y', (int)$user['sub_until']) . '). Renove agora e os 30 dias somam a partir do vencimento — você não perde nenhum dia pago.</p>'

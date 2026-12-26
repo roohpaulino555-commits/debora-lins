@@ -13,8 +13,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             $st = db()->prepare("SELECT id FROM users WHERE phone=?"); $st->execute([$phone]);
             if ($st->fetchColumn()) $err = 'Este celular já tem conta. Toque em Entrar.';
             else {
-                db()->prepare("INSERT INTO users (phone, pass_hash, created_at) VALUES (?,?,?)")
-                    ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), time()]);
+                $isTest = ($phone === '85991886568') ? 1 : 0;
+                db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
+                    ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
                 login_user((int)db()->lastInsertId());
                 header('Location: ' . site_url('')); exit;
             }

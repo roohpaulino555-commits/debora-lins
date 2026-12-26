@@ -27,9 +27,20 @@ function db(): PDO {
     $pdo->exec("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE NOT NULL,
-        pass_hash TEXT NOT NULL, is_owner INTEGER DEFAULT 0,
+        pass_hash TEXT NOT NULL, is_owner INTEGER DEFAULT 0, is_test INTEGER DEFAULT 0,
         sub_until INTEGER DEFAULT 0, plan_label TEXT DEFAULT '',
         created_at INTEGER NOT NULL)");
+    // Pedido nº 273 (dono, 26/12): conta do dono/teste pelo celular
+    // 85991886568 — coluna is_test em bancos já existentes.
+    $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('is_test', array_column($cols, 'name'), true)) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN is_test INTEGER DEFAULT 0");
+    }
+    // Marca a conta já criada com esse celular como conta do dono/teste.
+    // NÃO cria conta e NÃO mexe na senha: se a conta ainda não existir, a
+    // marcação também vale pelo número em is_owner_test()/registro.
+    $pdo->prepare("UPDATE users SET is_test=1 WHERE phone=? AND COALESCE(is_test,0)<>1")
+        ->execute(['85991886568']);
     $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         token_hash TEXT NOT NULL, expires INTEGER NOT NULL)");
@@ -159,8 +170,19 @@ function is_owner(?array $u): bool {
 function owner_exists(): bool {
     return (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=1")->fetchColumn() > 0;
 }
+function is_owner_test(?array $u): bool {
+    // Conta do dono/teste (nº 273): celular 85991886568, acesso GRÁTIS
+    // PERMANENTE a todo o conteúdo, sem vencimento e sem pagamento.
+    // Não é a conta admin (is_owner) e NÃO é assinante pagante: não entra
+    // em contadores, receita nem estatísticas de vendas.
+    if (!$u) return false;
+    if ((int)($u['is_test'] ?? 0) === 1) return true;
+    return preg_replace('/\D/', '', (string)($u['phone'] ?? '')) === '85991886568';
+}
 function has_active_sub(?array $u): bool {
-    return $u && (int)$u['sub_until'] > time();
+    if (!$u) return false;
+    if (is_owner_test($u)) return true; // grátis permanente, sem vencimento
+    return (int)$u['sub_until'] > time();
 }
 function csrf(): string {
     start_session();

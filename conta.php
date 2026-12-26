@@ -16,7 +16,9 @@ $orders->execute([$user['id']]); $orders = $orders->fetchAll(PDO::FETCH_ASSOC);
 head('Minha conta — Débora Lins', 'Sua conta: assinatura, validade e compras.');
 echo '<main class="auth"><h1>Minha conta</h1>';
 echo '<p>Celular: ' . e($user['phone']) . '</p>';
-if (has_active_sub($user)) {
+if (is_owner_test($user)) {
+    echo '<p class="sub-ok">Conta do dono (teste): acesso grátis permanente a todo o conteúdo, sem vencimento.</p>';
+} elseif (has_active_sub($user)) {
     $dl = sub_days_left($user);
     if ($dl <= 5) echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $dl . ($dl === 1 ? ' dia' : ' dias') . '</strong> — ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '. Renove agora e os 30 dias somam a partir do vencimento.</p>';
     else echo '<p class="sub-ok">Acesso ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
