@@ -24,6 +24,10 @@
 // avulso LivePix) — vale pros 30 dias e pros itens do Exclusivo.
 // A senha digitada na conversa NUNCA é gravada no histórico (entra mascarada).
 require __DIR__ . '/lib.php';
+// Nº 284 (dono, 26/12): buffer de saída desde o topo — garante que os
+// redirecionamentos depois do envio da mensagem funcionem sempre (sem
+// 'headers already sent'), pra resposta da Débora nunca se perder.
+if (!ob_get_level()) ob_start();
 if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
 $user = current_user();
 $sub = has_active_sub($user);
@@ -49,6 +53,9 @@ $buy = (isset($_SESSION['chat_buy']) && is_array($_SESSION['chat_buy'])) ? $_SES
 $step = (string)($_SESSION['chat_step'] ?? '');
 
 function chat_store(?array $user, string $sender, string $body, int $ts): void {
+    // Nº 284: toda fala dela marca a próxima abertura da conversa pra
+    // mostrar o 'digitando...' antes de revelar a resposta.
+    if ($sender !== 'user') $_SESSION['chat_show_typing'] = 1;
     if ($user) {
         db()->prepare("INSERT INTO chat_messages (user_id, sender, body, created_at) VALUES (?, ?, ?, ?)")
             ->execute([$user['id'], $sender, $body, $ts]);
@@ -172,6 +179,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
             header('Location: ' . site_url('chat.php')); exit;
         }
         $phone = preg_replace('/\D/', '', $msg);
+        // Nº 284: se a pessoa NÃO mandou número nenhum (mandou conversa:
+        // 'oi', pergunta etc.), a conversa NÃO fica presa pedindo o
+        // WhatsApp — sai da etapa de cadastro e a Débora RESPONDE a
+        // conversa normalmente. Era isso que parecia 'a IA não responde':
+        // toda mensagem caía no pedido de número, igual pra tudo.
+        if (strlen($phone) === 0) {
+            unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
+            chat_store(null, 'user', $msg, $now);
+            try { $r = debora_reply($msg); } catch (Throwable $ex) { $r = 'Oi, amor… me conta mais de você. E lembra: lá dentro, sem borrão, são 30 dias comigo por ' . chat_price_txt() . '. Diz "quero" que eu te libero.'; }
+            if ($r === 'TEASER_LOCK' || $r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
+                chat_push_sub(null, $now + 1);
+            } else {
+                chat_store(null, 'debora', $r, $now + 1);
+            }
+            header('Location: ' . site_url('chat.php')); exit;
+        }
         chat_store(null, 'user', $msg, $now);
         if (strlen($phone) < 10 || strlen($phone) > 13) {
             chat_store(null, 'debora', 'Amor, me manda seu número de WhatsApp com DDD, só os números assim: 85 99999-9999. É nele que seu acesso fica guardado.', $now + 1);
@@ -221,7 +244,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         chat_store($user, 'debora', 'Que delícia, amor… sua conta já está pronta, é só pagar pra liberar. Toca no botão aqui embaixo:', $now + 1);
         chat_store($user, 'pay', chat_buy_label($intent) . '|' . chat_buy_link($intent), $now + 2);
     } else {
-        $reply = debora_reply($msg);
+        // Nº 284: a resposta NUNCA pode sumir — se algo falhar na geração,
+        // entra uma resposta de reserva e a conversa continua respondendo.
+        try { $reply = debora_reply($msg); } catch (Throwable $ex) { $reply = 'Oi, amor… me conta mais de você. Lá dentro, sem borrão e sem cadeado, são 30 dias comigo por ' . chat_price_txt() . '. Diz "quero" que eu te libero aqui mesmo.'; }
+        if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Mas aqui fora é só o gostinho: 30 dias comigo por ' . chat_price_txt() . ', sem borrão. Diz "quero" que eu te libero.';
         if ($reply === 'TEASER_LOCK') {
             // Nº 278: teaser com cadeado + botão de pagar, conduzindo à venda.
             chat_store($user, 'debora', 'Um gostinho pra você ficar com vontade, amor… o de verdade, sem borrão, é só lá dentro.', $now + 1);
@@ -247,25 +273,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
 }
 
 if ($user) {
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY created_at, id");
+    // Nº 284: ordem SÓ pelo id (ordem real de entrada). Antes era por
+    // created_at primeiro: as falas do mesmo envio usam +1/+2/+3s e uma
+    // mensagem nova rápida entrava com horário MENOR que a resposta
+    // anterior — e subia pra cima dela na tela. Agora mensagem nova
+    // entra sempre EMBAIXO, na ordem da conversa.
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY id ASC");
     $st->execute([$user['id']]);
 } else {
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY created_at, id");
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC");
     $st->execute([chat_guest_key()]);
 }
 $msgs = $st->fetchAll(PDO::FETCH_ASSOC);
-echo '<div class="wa-body">';
+// Nº 284: 'digitando...' — ao abrir, as bolinhas aparecem e só depois
+// chega a fala dela: na abertura (sem mensagens) e antes de cada resposta
+// nova (falas dela depois da última mensagem da pessoa, marcadas com a
+// classe wa-fresh e reveladas pelo script no fim da página).
+$showTyping = !empty($_SESSION['chat_show_typing']);
+unset($_SESSION['chat_show_typing']);
+$lastUserPos = -1;
+foreach ($msgs as $mi => $mm0) { if (($mm0['sender'] ?? '') === 'user') $lastUserPos = $mi; }
+$typingHtml = '<div class="wa-bubble her wa-typing" id="waTyping" aria-label="digitando"><span></span><span></span><span></span></div>';
+echo '<div class="wa-body" id="waBody">';
 echo '<div class="wa-day">Hoje</div>';
 if (!$msgs) {
+    echo $typingHtml;
     if ($step === 'ask_phone' && !$user) {
-        echo '<div class="wa-bubble her">Oi, amor… eu sou a Débora. Pra liberar seu acesso, me manda seu número de WhatsApp aqui na conversa que eu preparo sua conta — sem formulário, tá?<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Pra liberar seu acesso, me manda seu número de WhatsApp aqui na conversa que eu preparo sua conta — sem formulário, tá?<span class="wa-time">agora</span></div>';
     } elseif ($user) {
-        echo '<div class="wa-bubble her">Oi, amor… eu sou a Débora. Aqui fora é só o gostinho, bem rapidinho. Por R$ 29,90 você fica 30 dias comigo, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo.<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Aqui fora é só o gostinho, bem rapidinho. Por R$ 29,90 você fica 30 dias comigo, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo.<span class="wa-time">agora</span></div>';
     } else {
-        echo '<div class="wa-bubble her">Oi, amor… eu sou a Débora. Sem enrolação: aqui fora é só um gostinho. São 30 dias comigo por R$ 29,90, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo, na nossa conversa.<span class="wa-time">agora</span></div>';
+        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Sem enrolação: aqui fora é só um gostinho. São 30 dias comigo por R$ 29,90, sem borrão e sem cadeado. Me diz "quero" que eu te libero aqui mesmo, na nossa conversa.<span class="wa-time">agora</span></div>';
     }
 }
-foreach ($msgs as $mm) {
+foreach ($msgs as $mi => $mm) {
+    $fresh = ($showTyping && $mi > $lastUserPos && $mm['sender'] !== 'user') ? ' wa-fresh' : '';
+    if ($fresh !== '' && $mi === $lastUserPos + 1) echo $typingHtml;
     $time = date('H:i', (int)$mm['created_at']);
     if ($mm['sender'] === 'user') echo '<div class="wa-bubble mine">' . e($mm['body']) . '<span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
     elseif ($mm['sender'] === 'teaser') {
@@ -273,16 +316,16 @@ foreach ($msgs as $mm) {
         // centro e a frase "Assine pra desbloquear" embaixo, igual ao desenho.
         $tlink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
         $icoLockWa = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
-        echo '<div class="wa-bubble her wa-photo"><a class="wa-photo-blur" href="' . e($tlink) . '" aria-label="Assine pra desbloquear">' . $icoLockWa . '</a>'
+        echo '<div class="wa-bubble her wa-photo' . $fresh . '"><a class="wa-photo-blur" href="' . e($tlink) . '" aria-label="Assine pra desbloquear">' . $icoLockWa . '</a>'
            . '<p class="wa-photo-cap"><a href="' . e($tlink) . '">Assine pra desbloquear</a></p>'
            . '<span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
-        echo '<div class="wa-bubble her wa-teaser"><a href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
+        echo '<div class="wa-bubble her wa-teaser' . $fresh . '"><a href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
     }
-    else echo '<div class="wa-bubble her">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
+    else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
 echo '</div>';
 if ($step !== 'ask_phone' && $step !== 'ask_password') {
@@ -303,5 +346,20 @@ echo '<form method="post" class="wa-form"><input type="hidden" name="csrf" value
    . '<input type="' . (($step === 'ask_password' && !$user) ? 'password' : 'text') . '" name="msg" maxlength="1000" placeholder="' . e($ph) . '" required autocomplete="off" aria-label="Mensagem">'
    . '<span class="wa-inico">' . $icoClip . '</span><span class="wa-inico">' . $icoCam . '</span></span>'
    . '<button class="wa-send" aria-label="Enviar">&#10148;</button></form>';
+// Nº 284: script da conversa — rola sozinho pra última mensagem (embaixo),
+// mostra o 'digitando...' e só depois revela a fala nova dela, e ao enviar
+// mostra o 'digitando...' na hora antes de mandar o formulário.
+echo '<script>(function(){'
+   . 'var body=document.getElementById("waBody");'
+   . 'function down(){if(body){var last=body.lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:"end"});}window.scrollTo(0,document.documentElement.scrollHeight);}'
+   . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh");'
+   . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";down();'
+   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";down();},1400);}'
+   . 'else{if(typing)typing.style.display="none";down();}'
+   . 'var form=document.querySelector(".wa-form");'
+   . 'if(form&&body){var sent=false;form.addEventListener("submit",function(ev){if(sent)return;sent=true;ev.preventDefault();'
+   . 'var t=document.createElement("div");t.className="wa-bubble her wa-typing";t.innerHTML="<span></span><span></span><span></span>";body.appendChild(t);down();'
+   . 'setTimeout(function(){form.submit();},900);});}'
+   . '})();</script>';
 echo '</main>';
 foot();
