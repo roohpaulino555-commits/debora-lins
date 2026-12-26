@@ -1,5 +1,5 @@
 <?php
-// Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283.
+// Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283 + nº 290 (sons de enviar/receber no script do fim da página).
 // Nº 283 (dono, 26/12) — CORREÇÃO que muda os nº 258/274/278/279/280: o chat
 // é SÓ pra quem ainda NÃO comprou/assinou. A conversa serve UNICAMENTE pra
 // convencer a pessoa a comprar (o plano de 30 dias e o Exclusivo). Quando a
@@ -387,15 +387,33 @@ echo '<form method="post" class="wa-form"><input type="hidden" name="csrf" value
 // Nº 284: script da conversa — rola sozinho pra última mensagem (embaixo),
 // mostra o 'digitando...' e só depois revela a fala nova dela, e ao enviar
 // mostra o 'digitando...' na hora antes de mandar o formulário.
+// Nº 290 (dono, 26/12): sons da conversa no estilo WhatsApp — som curto de
+// mensagem ENVIADA ao tocar em enviar e som curto de mensagem RECEBIDA
+// junto com o fim do 'digitando...', quando a fala dela é revelada. Sons
+// sintetizados na hora com WebAudio (nenhum arquivo externo), só dentro
+// desta conversa. Regra dos navegadores de celular respeitada: o contexto
+// de áudio só é criado/retomado depois de uma interação da pessoa com a
+// página (toque/clique/tecla); sem interação, nada toca e nada trava — se
+// o navegador segurar o som da resposta, ele toca no primeiro toque
+// seguinte na conversa.
 echo '<script>(function(){'
+   . 'var AC=window.AudioContext||window.webkitAudioContext,actx=null,pendingRecv=false;'
+   . 'function actxGet(){if(!AC)return null;if(!actx){try{actx=new AC();}catch(e){return null;}}if(actx.state==="suspended"){actx.resume();}return actx;}'
+   . 'function tone(c,f0,f1,delay,dur,type,vol){var t=c.currentTime+delay,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),t+dur*0.7);g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.015);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+dur+0.05);}'
+   . 'function sentTones(c){tone(c,540,1040,0,0.16,"sine",0.22);tone(c,1080,1760,0.02,0.11,"triangle",0.07);}'
+   . 'function recvTones(c){tone(c,1180,760,0,0.13,"sine",0.20);tone(c,880,1320,0.085,0.14,"sine",0.16);}'
+   . 'function playSent(){pendingRecv=false;var c=actxGet();if(!c)return;if(c.state==="running"){sentTones(c);}else if(c.resume){c.resume().then(function(){if(c.state==="running")sentTones(c);}).catch(function(){});}}'
+   . 'function playReceived(){var c=actxGet();if(!c)return;if(c.state==="running"){pendingRecv=false;recvTones(c);}else{pendingRecv=true;if(c.resume){c.resume().then(function(){if(pendingRecv&&c.state==="running"){pendingRecv=false;recvTones(c);}}).catch(function(){});}}}'
+   . 'function unlock(){var c=actxGet();if(c&&pendingRecv){if(c.state==="running"){pendingRecv=false;recvTones(c);}else if(c.resume){c.resume().then(function(){if(pendingRecv&&c.state==="running"){pendingRecv=false;recvTones(c);}}).catch(function(){});}}}'
+   . 'document.addEventListener("pointerdown",unlock);document.addEventListener("keydown",unlock);document.addEventListener("touchstart",unlock,{passive:true});'
    . 'var body=document.getElementById("waBody");'
    . 'function down(){if(body){var last=body.lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:"end"});}window.scrollTo(0,document.documentElement.scrollHeight);}'
    . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh");'
    . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";down();'
-   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";down();},1400);}'
+   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";down();playReceived();},1400);}'
    . 'else{if(typing)typing.style.display="none";down();}'
    . 'var form=document.querySelector(".wa-form");'
-   . 'if(form&&body){var sent=false;form.addEventListener("submit",function(ev){if(sent)return;sent=true;ev.preventDefault();'
+   . 'if(form&&body){var sent=false;form.addEventListener("submit",function(ev){if(sent)return;sent=true;playSent();ev.preventDefault();'
    . 'var t=document.createElement("div");t.className="wa-bubble her wa-typing";t.innerHTML="<span></span><span></span><span></span>";body.appendChild(t);down();'
    . 'setTimeout(function(){form.submit();},900);});}'
    . '})();</script>';
