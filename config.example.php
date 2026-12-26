@@ -1,0 +1,16 @@
+<?php
+// CONFIGURACAO UNICA DO SITE — copie para config.php NO SERVIDOR (nunca no GitHub).
+// O endereco do site vive SO aqui (site_url): links, canonical, sitemap e webhook derivam dele.
+return [
+    'site_url'         => 'https://debora-lins.hostingersite.com', // subdominio gratuito da Hostinger; trocar SO com ordem do dono
+    'site_name'        => 'Débora Lins',
+    'owner_email'      => 'roohpaulino555@gmail.com', // conta do dono / admin (mesmo e-mail, sem grafia diferente)
+    'from_email'       => 'no-reply@debora-lins.hostingersite.com',
+    'gsc_verification' => '', // tag de verificacao do Google Search Console (espaco reservado)
+    // Pagamento: modelo LivePix (decisao do dono nº 262/263, 2026-12-26).
+    // Mercado Pago PROIBIDO neste site (termos proíbem conteúdo adulto).
+    // O link da pagina de pagamento e o segredo do webhook tambem podem ser
+    // ajustados pelo admin (Configuracoes); o segredo fica SO no servidor.
+    'livepix_webhook_secret' => '', // dono cola no config.php do servidor, nunca por chat
+    'db_name' => '', 'db_host' => 'localhost', 'db_user' => '', 'db_pass' => '', // vazio = SQLite em data/ (fora do deploy)
+];

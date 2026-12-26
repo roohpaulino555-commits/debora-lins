@@ -1,0 +1,26 @@
+<?php
+// Mídia paga NUNCA é servida por link público direto:
+// - publicação livre: qualquer visitante com 18+ confirmado
+// - publicação bloqueada: só conta logada com assinatura ativa;
+//   sem assinatura, entrega apenas a versão BORRADA (thumb)
+require __DIR__ . '/lib.php';
+if (!age_confirmed()) { http_response_code(403); exit; }
+$id = (int)($_GET['id'] ?? 0);
+$st = db()->prepare("SELECT * FROM posts WHERE id=?"); $st->execute([$id]);
+$p = $st->fetch(PDO::FETCH_ASSOC);
+if (!$p) { http_response_code(404); exit; }
+$user = current_user();
+$thumb = !empty($_GET['thumb']);
+if ((int)$p['locked'] === 1 && !has_active_sub($user) && !$thumb && !is_owner($user)) {
+    http_response_code(403); exit('Conteúdo exclusivo para assinantes.');
+}
+$file = $thumb && $p['thumb'] ? $p['thumb'] : $p['file'];
+$path = __DIR__ . '/uploads/' . basename($file);
+if (!is_file($path)) { http_response_code(404); exit; }
+$ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+$mime = ['webp' => 'image/webp', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+         'mp4' => 'video/mp4', 'webm' => 'video/webm', 'mov' => 'video/quicktime'][$ext] ?? 'application/octet-stream';
+header('Content-Type: ' . $mime);
+header('Content-Length: ' . filesize($path));
+header('X-Robots-Tag: noindex');
+readfile($path);

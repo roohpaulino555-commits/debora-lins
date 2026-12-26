@@ -1,0 +1,203 @@
+<?php
+// Biblioteca central — Débora Lins (perfil único estilo Privacy)
+// Segurança: senhas com hash forte, consultas preparadas, anti-XSS (e()),
+// login persistente com token guardado SÓ como hash SHA-256, CSRF.
+declare(strict_types=1);
+
+function cfg(): array {
+    static $c = null;
+    if ($c === null) {
+        $f = __DIR__ . '/config.php';
+        $c = file_exists($f) ? require $f : require __DIR__ . '/config.example.php';
+    }
+    return $c;
+}
+function site_url(string $path = ''): string {
+    return rtrim(cfg()['site_url'], '/') . '/' . ltrim($path, '/');
+}
+function e($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
+
+function db(): PDO {
+    static $pdo = null;
+    if ($pdo) return $pdo;
+    $dir = __DIR__ . '/data';
+    if (!is_dir($dir)) mkdir($dir, 0775, true);
+    $pdo = new PDO('sqlite:' . $dir . '/site.db');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->exec("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE NOT NULL,
+        pass_hash TEXT NOT NULL, is_owner INTEGER DEFAULT 0,
+        sub_until INTEGER DEFAULT 0, plan_label TEXT DEFAULT '',
+        created_at INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        token_hash TEXT NOT NULL, expires INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS login_attempts (
+        phone TEXT PRIMARY KEY, tries INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL,
+        days INTEGER NOT NULL, price_cents INTEGER NOT NULL, active INTEGER DEFAULT 1)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, -- photo|video
+        file TEXT NOT NULL, thumb TEXT DEFAULT '', caption TEXT DEFAULT '',
+        locked INTEGER DEFAULT 1, created_at INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, uniq TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL, plan_id INTEGER NOT NULL,
+        amount_cents INTEGER NOT NULL, status TEXT DEFAULT 'pending', -- pending|paid
+        provider_ref TEXT DEFAULT '', created_at INTEGER NOT NULL, paid_at INTEGER DEFAULT 0)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        sender TEXT NOT NULL, -- user|debora
+        body TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    // Planos iniciais editáveis no admin (período e preço livres)
+    if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
+        $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
+        $st->execute(['1 mês', 30, 2490]);
+        $st->execute(['3 meses', 90, 5990]);
+        $st->execute(['1 ano', 365, 19990]);
+    }
+    return $pdo;
+}
+function setting(string $k, string $def = ''): string {
+    $st = db()->prepare("SELECT v FROM settings WHERE k=?"); $st->execute([$k]);
+    $v = $st->fetchColumn(); return $v === false ? $def : (string)$v;
+}
+function set_setting(string $k, string $v): void {
+    db()->prepare("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")->execute([$k, $v]);
+}
+function pay_log(string $msg): void {
+    db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
+}
+
+// ---------- Sessão e login persistente ----------
+function start_session(): void {
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $https,
+        'httponly' => true, 'samesite' => 'Lax']);
+    session_start();
+}
+function current_user(): ?array {
+    start_session();
+    if (!empty($_SESSION['uid'])) {
+        $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$_SESSION['uid']]);
+        if ($u = $st->fetch(PDO::FETCH_ASSOC)) return $u;
+    }
+    if (!empty($_COOKIE['remember'])) {
+        $hash = hash('sha256', $_COOKIE['remember']);
+        $st = db()->prepare("SELECT user_id FROM remember_tokens WHERE token_hash=? AND expires>?");
+        $st->execute([$hash, time()]);
+        if ($uid = $st->fetchColumn()) {
+            $_SESSION['uid'] = (int)$uid;
+            $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$uid]);
+            if ($u = $st->fetch(PDO::FETCH_ASSOC)) return $u;
+        }
+    }
+    return null;
+}
+function login_user(int $uid, bool $remember = true): void {
+    start_session(); session_regenerate_id(true); $_SESSION['uid'] = $uid;
+    if ($remember) {
+        $token = bin2hex(random_bytes(32));
+        db()->prepare("INSERT INTO remember_tokens (user_id, token_hash, expires) VALUES (?,?,?)")
+            ->execute([$uid, hash('sha256', $token), time() + 60*60*24*90]);
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        setcookie('remember', $token, ['expires' => time() + 60*60*24*90, 'path' => '/',
+            'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+    }
+}
+function logout_user(): void {
+    start_session();
+    if (!empty($_COOKIE['remember'])) {
+        db()->prepare("DELETE FROM remember_tokens WHERE token_hash=?")->execute([hash('sha256', $_COOKIE['remember'])]);
+        setcookie('remember', '', ['expires' => time() - 3600, 'path' => '/']);
+    }
+    $_SESSION = []; session_destroy();
+}
+function is_owner(?array $u): bool {
+    // Só a conta do dono (is_owner=1, criada na tela de setup do admin com o
+    // e-mail roohpaulino555@gmail.com) abre o painel. Conta comum nunca.
+    return $u && (int)$u['is_owner'] === 1;
+}
+function owner_exists(): bool {
+    return (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=1")->fetchColumn() > 0;
+}
+function has_active_sub(?array $u): bool {
+    return $u && (int)$u['sub_until'] > time();
+}
+function csrf(): string {
+    start_session();
+    if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
+    return $_SESSION['csrf'];
+}
+function csrf_ok(): bool {
+    start_session();
+    return !empty($_POST['csrf']) && hash_equals($_SESSION['csrf'] ?? '', (string)$_POST['csrf']);
+}
+function age_confirmed(): bool {
+    start_session();
+    return !empty($_SESSION['age18']) || !empty($_COOKIE['age18']);
+}
+function money(int $cents): string { return 'R$ ' . number_format($cents / 100, 2, ',', '.'); }
+
+// ---------- Otimizador de imagens (WebP no tamanho real de exibição) ----------
+function optimize_image(string $tmp, string $destNoExt, int $maxW, int $maxH): ?string {
+    $info = @getimagesize($tmp);
+    if (!$info) return null;
+    $src = null;
+    switch ($info['mime']) {
+        case 'image/jpeg': $src = @imagecreatefromjpeg($tmp); break;
+        case 'image/png':  $src = @imagecreatefrompng($tmp); break;
+        case 'image/webp': $src = @imagecreatefromwebp($tmp); break;
+        default: return null;
+    }
+    if (!$src) return null;
+    $w = imagesx($src); $h = imagesy($src);
+    $scale = min(1, $maxW / max(1,$w), $maxH / max(1,$h));
+    $nw = max(1, (int)round($w * $scale)); $nh = max(1, (int)round($h * $scale));
+    $dst = imagecreatetruecolor($nw, $nh);
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    $dest = $destNoExt . '.webp';
+    imagewebp($dst, $dest, 82);
+    imagedestroy($src); imagedestroy($dst);
+    return basename($dest);
+}
+
+function head(string $title, string $desc, string $path = ''): void {
+    $c = cfg(); $url = site_url($path);
+    echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>' . e($title) . '</title>';
+    echo '<meta name="description" content="' . e($desc) . '">';
+    echo '<link rel="canonical" href="' . e($url) . '">';
+    echo '<meta property="og:title" content="' . e($title) . '">';
+    echo '<meta property="og:description" content="' . e($desc) . '">';
+    echo '<meta property="og:url" content="' . e($url) . '">';
+    echo '<meta name="rating" content="adult">';
+    if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '">';
+    echo '</head><body>';
+}
+function foot(): void {
+    $name = e(cfg()['site_name']);
+    echo '<footer class="foot"><nav>'
+        . '<a href="' . e(site_url('sobre.php')) . '">Sobre</a>'
+        . '<a href="' . e(site_url('contato.php')) . '">Contato</a>'
+        . '<a href="' . e(site_url('privacidade.php')) . '">Privacidade</a>'
+        . '<a href="' . e(site_url('cookies.php')) . '">Cookies</a>'
+        . '<a href="' . e(site_url('termos.php')) . '">Termos de Uso</a></nav>'
+        . '<p>© ' . date('Y') . ' ' . $name . ' — Conteúdo exclusivo para maiores de 18 anos.</p></footer>';
+    echo '<div id="cookiebar" class="cookiebar" hidden><p>Usamos cookies para o site funcionar e melhorar sua experiência.</p>'
+        . '<div class="cb-btns"><button onclick="cookieChoice(\'all\')">Aceitar</button>'
+        . '<button onclick="cookieChoice(\'essential\')">Recusar</button>'
+        . '<a href="' . e(site_url('cookies.php')) . '">Configurar</a></div></div>'
+        . '<script>function cookieChoice(v){try{localStorage.setItem("cookieConsent",v)}catch(e){};'
+        . 'document.cookie="cookieConsent="+v+";max-age=31536000;path=/;SameSite=Lax";'
+        . 'document.getElementById("cookiebar").hidden=true}'
+        . 'if(!localStorage.getItem("cookieConsent")){document.getElementById("cookiebar").hidden=false}</script>';
+    echo '</body></html>';
+}

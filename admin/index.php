@@ -1,0 +1,166 @@
+<?php
+// Admin do dono — SÓ a conta do dono entra. Conta comum e visitante: acesso negado.
+// A senha do dono é criada por ELE nesta tela (setup), nunca por chat/cofre/fila.
+require dirname(__DIR__) . '/lib.php';
+start_session();
+$user = current_user();
+
+// SETUP: primeira vez, o dono cria a senha dele aqui, com o e-mail do admin.
+if (!owner_exists()) {
+    head('Criar acesso do dono — Débora Lins', 'Configuração inicial do admin.');
+    $err = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $pass = (string)($_POST['pass'] ?? '');
+        if ($email !== strtolower(cfg()['owner_email'])) $err = 'Use o e-mail do dono: ' . cfg()['owner_email'];
+        elseif (strlen($pass) < 8) $err = 'A senha do admin precisa de pelo menos 8 caracteres.';
+        else {
+            db()->prepare("INSERT INTO users (phone, pass_hash, is_owner, created_at) VALUES (?,?,1,?)")
+                ->execute([$email, password_hash($pass, PASSWORD_DEFAULT), time()]);
+            login_user((int)db()->lastInsertId());
+            header('Location: ' . site_url('admin/')); exit;
+        }
+    }
+    echo '<main class="auth"><h1>Primeiro acesso do dono</h1><p>Crie aqui a sua senha de administrador. Ela fica só com você.</p>';
+    if ($err) echo '<p class="err">' . e($err) . '</p>';
+    echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
+       . '<label>E-mail do dono<input type="email" name="email" required value="' . e(cfg()['owner_email']) . '"></label>'
+       . '<label>Crie sua senha<input type="password" name="pass" required></label>'
+       . '<button class="btn-main">Criar meu acesso</button></form></main>';
+    foot(); exit;
+}
+if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
+if (!is_owner($user)) { http_response_code(403); head('Acesso negado', 'Área restrita.'); echo '<main class="auth"><h1>Acesso negado</h1><p>Esta área é só do dono do site.</p></main>'; foot(); exit; }
+
+// Ações
+$msg = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
+    $a = $_POST['action'] ?? '';
+    if ($a === 'profile') {
+        set_setting('bio', mb_substr(trim((string)($_POST['bio'] ?? '')), 0, 500));
+        foreach (['cover' => ['cover_file', 1600, 900], 'avatar' => ['avatar_file', 800, 800]] as $field => [$key, $mw, $mh]) {
+            if (!empty($_FILES[$field]['tmp_name']) && is_uploaded_file($_FILES[$field]['tmp_name'])) {
+                $dest = __DIR__ . '/../uploads/' . $field . '-' . time();
+                $saved = optimize_image($_FILES[$field]['tmp_name'], $dest, $mw, $mh);
+                if ($saved) set_setting($key, $saved);
+            }
+        }
+        $msg = 'Perfil atualizado.';
+    } elseif ($a === 'post') {
+        $kind = $_POST['kind'] === 'video' ? 'video' : 'photo';
+        $locked = !empty($_POST['locked']) ? 1 : 0;
+        $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
+        if (!empty($_FILES['file']['tmp_name']) && is_uploaded_file($_FILES['file']['tmp_name'])) {
+            if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
+            if ($kind === 'photo') {
+                $saved = optimize_image($_FILES['file']['tmp_name'], __DIR__ . '/../uploads/post-' . time(), 1200, 1200);
+                if ($saved) {
+                    // miniatura BORRADA servida a quem não assina (forte: reduz e amplia)
+                    $src = imagecreatefromwebp(__DIR__ . '/../uploads/' . $saved);
+                    $w = imagesx($src); $h = imagesy($src);
+                    $tiny = imagecreatetruecolor(12, 12); imagecopyresampled($tiny, $src, 0, 0, 0, 0, 12, 12, $w, $h);
+                    $blur = imagecreatetruecolor($w, $h); imagecopyresampled($blur, $tiny, 0, 0, 0, 0, $w, $h, 12, 12);
+                    $thumbName = 'blur-' . $saved; imagewebp($blur, __DIR__ . '/../uploads/' . $thumbName, 70);
+                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('photo',?,?,?,?,?)")
+                        ->execute([$saved, $thumbName, $caption, $locked, time()]);
+                    $msg = 'Foto publicada.';
+                } else $msg = 'Arquivo de imagem inválido.';
+            } else {
+                $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
+                if (!in_array($ext, ['mp4', 'webm', 'mov'], true) || $_FILES['file']['size'] > 200 * 1024 * 1024) $msg = 'Vídeo inválido (mp4/webm/mov, até 200 MB).';
+                else {
+                    $name = 'video-' . time() . '.' . $ext;
+                    move_uploaded_file($_FILES['file']['tmp_name'], __DIR__ . '/../uploads/' . $name);
+                    // pôster borrado genérico para o feed de quem não assina
+                    $canvas = imagecreatetruecolor(600, 600);
+                    $pink = imagecolorallocate($canvas, 120, 60, 90); imagefill($canvas, 0, 0, $pink);
+                    $thumbName = 'blur-' . pathinfo($name, PATHINFO_FILENAME) . '.webp';
+                    imagewebp($canvas, __DIR__ . '/../uploads/' . $thumbName, 70);
+                    db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('video',?,?,?,?,?)")
+                        ->execute([$name, $thumbName, $caption, $locked, time()]);
+                    $msg = 'Vídeo publicado.';
+                }
+            }
+        }
+    } elseif ($a === 'delpost') {
+        $st = db()->prepare("SELECT * FROM posts WHERE id=?"); $st->execute([(int)$_POST['id']]);
+        if ($p = $st->fetch(PDO::FETCH_ASSOC)) {
+            @unlink(__DIR__ . '/../uploads/' . basename($p['file']));
+            if ($p['thumb']) @unlink(__DIR__ . '/../uploads/' . basename($p['thumb']));
+            db()->prepare("DELETE FROM posts WHERE id=?")->execute([$p['id']]);
+            $msg = 'Publicação apagada.';
+        }
+    } elseif ($a === 'plan') {
+        $label = mb_substr(trim((string)($_POST['label'] ?? '')), 0, 60);
+        $days = max(1, (int)($_POST['days'] ?? 0));
+        $price = (int)round(((float)str_replace(',', '.', $_POST['price'] ?? '0')) * 100);
+        if (!empty($_POST['id'])) db()->prepare("UPDATE plans SET label=?, days=?, price_cents=?, active=? WHERE id=?")
+            ->execute([$label, $days, $price, !empty($_POST['active']) ? 1 : 0, (int)$_POST['id']]);
+        elseif ($label && $price > 0) db()->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)")->execute([$label, $days, $price]);
+        $msg = 'Pacote salvo. Vale na hora no site e no checkout; quem já pagou não perde nada.';
+    } elseif ($a === 'settings') {
+        set_setting('livepix_url', trim((string)($_POST['livepix_url'] ?? '')));
+        set_setting('chat_enabled', !empty($_POST['chat_enabled']) ? '1' : '0');
+        set_setting('chat_tone', in_array($_POST['chat_tone'] ?? '', ['provocante', 'carinhosa', 'direta'], true) ? $_POST['chat_tone'] : 'provocante');
+        $msg = 'Configurações salvas.';
+    }
+    $user = current_user();
+}
+$subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
+$revenue = (int)db()->query("SELECT COALESCE(SUM(amount_cents),0) FROM orders WHERE status='paid'")->fetchColumn();
+$plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_ASSOC);
+$posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
+$logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+$chats = db()->query("SELECT cm.*, u.phone FROM chat_messages cm JOIN users u ON u.id=cm.user_id ORDER BY cm.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+
+head('Admin — Débora Lins', 'Painel do dono do site Débora Lins.');
+echo '<main class="admin"><h1>Admin — Débora Lins</h1>';
+if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
+echo '<section><h2>Visão geral</h2><p>Receita confirmada: <strong>' . money($revenue) . '</strong> · Assinantes ativos: <strong>' . count(array_filter($subs, fn($s) => (int)$s['sub_until'] > time())) . '</strong></p>'
+   . (trim(setting('livepix_url', '')) === '' ? '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) em Configurações — é o único passo pendente para começar a vender.</p>' : '<p class="ok">Pagamento ligado e confirmando sozinho pelo aviso automático.</p>') . '</section>';
+
+echo '<section><h2>Perfil (capa, foto e bio)</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="profile">'
+   . '<label>Bio<textarea name="bio" maxlength="500">' . e(setting('bio', '')) . '</textarea></label>'
+   . '<label>Capa (foto não explícita)<input type="file" name="cover" accept="image/*"></label>'
+   . '<label>Foto de perfil (não explícita)<input type="file" name="avatar" accept="image/*"></label>'
+   . '<button class="btn-main">Salvar perfil</button></form></section>';
+
+echo '<section><h2>Nova publicação</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="post">'
+   . '<label>Tipo<select name="kind"><option value="photo">Foto</option><option value="video">Vídeo</option></select></label>'
+   . '<label>Arquivo<input type="file" name="file" required></label>'
+   . '<label>Legenda<input type="text" name="caption" maxlength="300"></label>'
+   . '<label class="chk"><input type="checkbox" name="locked" value="1" checked> Bloqueado (só assinantes veem)</label>'
+   . '<button class="btn-main">Publicar</button></form>'
+   . '<h3>Publicações</h3>';
+foreach ($posts as $p) echo '<p>#' . (int)$p['id'] . ' ' . e($p['kind']) . ' — ' . ((int)$p['locked'] ? 'bloqueado' : 'livre') . ' — ' . e($p['caption']) . ' <form method="post" class="inline"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="delpost"><input type="hidden" name="id" value="' . (int)$p['id'] . '"><button>Apagar</button></form></p>';
+echo '</section>';
+
+echo '<section><h2>Pacotes de assinatura</h2>';
+foreach ($plans as $pl) echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="plan"><input type="hidden" name="id" value="' . (int)$pl['id'] . '">'
+   . '<input name="label" value="' . e($pl['label']) . '"><input name="days" type="number" value="' . (int)$pl['days'] . '" title="dias"><input name="price" value="' . number_format($pl['price_cents'] / 100, 2, ',', '.') . '" title="preço R$">'
+   . '<label class="chk"><input type="checkbox" name="active" value="1" ' . ($pl['active'] ? 'checked' : '') . '> ativo</label><button>Salvar</button></form>';
+echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="plan">'
+   . '<input name="label" placeholder="Novo pacote"><input name="days" type="number" placeholder="dias"><input name="price" placeholder="preço R$"><button>Criar pacote</button></form></section>';
+
+echo '<section><h2>Assinantes</h2>';
+if (!$subs) echo '<p>Nenhum assinante ainda.</p>';
+foreach ($subs as $s) echo '<p>' . e($s['phone']) . ' — ' . e($s['plan_label']) . ' — válido até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . ((int)$s['sub_until'] > time() ? ' (ativo)' : ' (vencido)') . '</p>';
+echo '</section>';
+
+echo '<section><h2>Configurações e pagamento</h2><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
+   . '<label>Link da página de pagamento (LivePix da Débora)<input type="url" name="livepix_url" value="' . e(setting('livepix_url', '')) . '" placeholder="https://livepix.gg/..."></label>'
+   . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
+   . '<label class="chk"><input type="checkbox" name="chat_enabled" value="1" ' . (setting('chat_enabled', '1') === '1' ? 'checked' : '') . '> Bate-papo com a Débora ligado</label>'
+   . '<label>Tom do bate-papo<select name="chat_tone"><option value="provocante">Provocante</option><option value="carinhosa">Carinhosa</option><option value="direta">Direta</option></select></label>'
+   . '<button class="btn-main">Salvar configurações</button></form></section>';
+
+echo '<section><h2>Conversas do bate-papo</h2>';
+if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';
+foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['body']) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+echo '</section>';
+
+echo '<section><h2>Registro de pagamentos</h2>';
+foreach ($logs as $l) echo '<p>' . e($l['msg']) . ' <small>' . date('d/m H:i', (int)$l['created_at']) . '</small></p>';
+echo '</section></main>';
+echo '<script>document.querySelector("select[name=chat_tone]").value="' . e(setting('chat_tone', 'provocante')) . '";</script>';
+foot();
