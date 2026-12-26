@@ -15,7 +15,9 @@ if ((int)$p['locked'] === 1 && !has_active_sub($user) && !$thumb && !is_owner($u
     http_response_code(403); exit('Conteúdo exclusivo para assinantes.');
 }
 $file = $thumb && $p['thumb'] ? $p['thumb'] : $p['file'];
-$path = __DIR__ . '/uploads/' . basename($file);
+// Mídia das publicações fica em data/media/ (pasta protegida, fora do acesso
+// público direto): só este script serve, depois de conferir a assinatura.
+$path = __DIR__ . '/data/media/' . basename($file);
 if (!is_file($path)) { http_response_code(404); exit; }
 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 $mime = ['webp' => 'image/webp', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',

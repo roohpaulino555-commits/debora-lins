@@ -40,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         set_setting('bio', mb_substr(trim((string)($_POST['bio'] ?? '')), 0, 500));
         foreach (['cover' => ['cover_file', 1600, 900], 'avatar' => ['avatar_file', 800, 800]] as $field => [$key, $mw, $mh]) {
             if (!empty($_FILES[$field]['tmp_name']) && is_uploaded_file($_FILES[$field]['tmp_name'])) {
+                if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
                 $dest = __DIR__ . '/../uploads/' . $field . '-' . time();
                 $saved = optimize_image($_FILES[$field]['tmp_name'], $dest, $mw, $mh);
                 if ($saved) set_setting($key, $saved);
@@ -51,16 +52,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $locked = !empty($_POST['locked']) ? 1 : 0;
         $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
         if (!empty($_FILES['file']['tmp_name']) && is_uploaded_file($_FILES['file']['tmp_name'])) {
-            if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
+            $mediaDir = __DIR__ . '/../data/media';
+            if (!is_dir($mediaDir)) mkdir($mediaDir, 0775, true);
             if ($kind === 'photo') {
-                $saved = optimize_image($_FILES['file']['tmp_name'], __DIR__ . '/../uploads/post-' . time(), 1200, 1200);
+                $saved = optimize_image($_FILES['file']['tmp_name'], $mediaDir . '/post-' . time(), 1200, 1200);
                 if ($saved) {
                     // miniatura BORRADA servida a quem não assina (forte: reduz e amplia)
-                    $src = imagecreatefromwebp(__DIR__ . '/../uploads/' . $saved);
+                    $src = imagecreatefromwebp($mediaDir . '/' . $saved);
                     $w = imagesx($src); $h = imagesy($src);
                     $tiny = imagecreatetruecolor(12, 12); imagecopyresampled($tiny, $src, 0, 0, 0, 0, 12, 12, $w, $h);
                     $blur = imagecreatetruecolor($w, $h); imagecopyresampled($blur, $tiny, 0, 0, 0, 0, $w, $h, 12, 12);
-                    $thumbName = 'blur-' . $saved; imagewebp($blur, __DIR__ . '/../uploads/' . $thumbName, 70);
+                    $thumbName = 'blur-' . $saved; imagewebp($blur, $mediaDir . '/' . $thumbName, 70);
                     db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('photo',?,?,?,?,?)")
                         ->execute([$saved, $thumbName, $caption, $locked, time()]);
                     $msg = 'Foto publicada.';
@@ -70,12 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                 if (!in_array($ext, ['mp4', 'webm', 'mov'], true) || $_FILES['file']['size'] > 200 * 1024 * 1024) $msg = 'Vídeo inválido (mp4/webm/mov, até 200 MB).';
                 else {
                     $name = 'video-' . time() . '.' . $ext;
-                    move_uploaded_file($_FILES['file']['tmp_name'], __DIR__ . '/../uploads/' . $name);
+                    move_uploaded_file($_FILES['file']['tmp_name'], $mediaDir . '/' . $name);
                     // pôster borrado genérico para o feed de quem não assina
                     $canvas = imagecreatetruecolor(600, 600);
                     $pink = imagecolorallocate($canvas, 120, 60, 90); imagefill($canvas, 0, 0, $pink);
                     $thumbName = 'blur-' . pathinfo($name, PATHINFO_FILENAME) . '.webp';
-                    imagewebp($canvas, __DIR__ . '/../uploads/' . $thumbName, 70);
+                    imagewebp($canvas, $mediaDir . '/' . $thumbName, 70);
                     db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at) VALUES ('video',?,?,?,?,?)")
                         ->execute([$name, $thumbName, $caption, $locked, time()]);
                     $msg = 'Vídeo publicado.';
@@ -85,8 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     } elseif ($a === 'delpost') {
         $st = db()->prepare("SELECT * FROM posts WHERE id=?"); $st->execute([(int)$_POST['id']]);
         if ($p = $st->fetch(PDO::FETCH_ASSOC)) {
-            @unlink(__DIR__ . '/../uploads/' . basename($p['file']));
-            if ($p['thumb']) @unlink(__DIR__ . '/../uploads/' . basename($p['thumb']));
+            @unlink(__DIR__ . '/../data/media/' . basename($p['file']));
+            if ($p['thumb']) @unlink(__DIR__ . '/../data/media/' . basename($p['thumb']));
             db()->prepare("DELETE FROM posts WHERE id=?")->execute([$p['id']]);
             $msg = 'Publicação apagada.';
         }
