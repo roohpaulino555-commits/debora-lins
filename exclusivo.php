@@ -13,6 +13,8 @@ if (!$user) { header('Location: ' . site_url('chat.php?buy=exclusive&id=' . $id)
 $st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$id]);
 $p = $st->fetch(PDO::FETCH_ASSOC);
 if (!$p) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
+// Nº 285: item de formato desmarcado no admin some também do Exclusivo público.
+if (!format_enabled((string)$p['kind']) && !is_owner($user)) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
 if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('') . '#exclusivo'); exit; }
 $livepix = trim(setting('livepix_url', ''));
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {

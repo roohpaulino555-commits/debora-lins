@@ -41,7 +41,15 @@ $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fe
 $nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time() . " AND COALESCE(is_test,0)=0 AND phone<>'85991886568'")->fetchColumn();
 // Nº 275: exibição pública = base 190 + reais. $nSubs (real) não muda; admin usa o real.
 $nSubsPublic = public_subscribers_count($nSubs);
+// Nº 285: formato desmarcado no admin some de tudo que é público na hora
+// (feed, abas, Exclusivo e contadores); nada é apagado do banco.
+$allPosts = array_values(array_filter($allPosts, fn($p) => format_enabled((string)$p['kind'])));
+$exclusivePosts = array_values(array_filter($exclusivePosts, fn($p) => format_enabled((string)$p['kind'])));
+if (!format_enabled('photo')) $nPhotos = 0;
+if (!format_enabled('video')) $nVideos = 0;
 $aba = $sub ? (($_GET['aba'] ?? '') === 'videos' ? 'videos' : 'fotos') : '';
+if ($sub && $aba === 'videos' && !format_enabled('video')) $aba = 'fotos';
+if ($sub && $aba === 'fotos' && !format_enabled('photo')) $aba = format_enabled('video') ? 'videos' : 'fotos';
 $posts = $allPosts;
 if ($sub && $aba === 'fotos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'photo'));
 if ($sub && $aba === 'videos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'video'));
@@ -93,8 +101,11 @@ if (!$sub) {
     // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão
     // 'Conversar comigo' nesta página (a regra falada do dono vale mais que
     // a imagem 2 aprovada, que tinha o botão). Só as abas Fotos / Vídeos.
-    echo '<nav class="tabs" id="midias"><a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>'
-       . '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a></nav>';
+    // Nº 285: aba de formato desmarcado também some.
+    echo '<nav class="tabs" id="midias">'
+       . (format_enabled('photo') ? '<a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>' : '')
+       . (format_enabled('video') ? '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a>' : '')
+       . '</nav>';
 }
 if (!$sub) echo '<span id="midias"></span>';
 echo '<section class="feed' . ($sub ? ' feed-unlocked' : ' feed-locked') . '" id="postagens">';

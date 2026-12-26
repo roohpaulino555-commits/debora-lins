@@ -10,6 +10,9 @@ $st = db()->prepare("SELECT * FROM posts WHERE id=?"); $st->execute([$id]);
 $p = $st->fetch(PDO::FETCH_ASSOC);
 if (!$p) { http_response_code(404); exit; }
 $user = current_user();
+// Nº 285: formato desmarcado no admin não é servido pra ninguém do público
+// (nem o borrado) — como se não estivesse no site; o arquivo continua salvo.
+if (!format_enabled((string)$p['kind']) && !is_owner($user)) { http_response_code(404); exit; }
 $thumb = !empty($_GET['thumb']);
 if ((int)($p['exclusive'] ?? 0) === 1) {
     // Exclusivo (nº 274): só quem COMPROU o item vê aberto — nem assinante sem a compra.

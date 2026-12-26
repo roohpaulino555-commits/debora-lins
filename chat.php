@@ -67,9 +67,11 @@ function chat_store(?array $user, string $sender, string $body, int $ts): void {
 // Nº 278/283: item do Exclusivo mais recente à venda (pra IA vendedora
 // oferecer a quem ainda NÃO assinou — assinante não entra no chat).
 function chat_latest_exclusive(): ?array {
-    $st = db()->prepare("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1 ORDER BY created_at DESC, id DESC LIMIT 1");
-    $st->execute(); $p = $st->fetch(PDO::FETCH_ASSOC);
-    return $p ?: null;
+    // Nº 285: não oferece item de formato desmarcado no admin.
+    $st = db()->prepare("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1 ORDER BY created_at DESC, id DESC LIMIT 20");
+    $st->execute();
+    while ($p = $st->fetch(PDO::FETCH_ASSOC)) { if (format_enabled((string)$p['kind'])) return $p; }
+    return null;
 }
 // Nº 278: quantas mensagens a pessoa já mandou nesta conversa (pra oferta
 // entrar a cada poucas mensagens, sem depender de sessão nova).

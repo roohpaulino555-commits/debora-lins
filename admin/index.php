@@ -95,6 +95,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             db()->prepare("DELETE FROM posts WHERE id=?")->execute([$p['id']]);
             $msg = 'Publicação apagada.';
         }
+    } elseif ($a === 'formats') {
+        // Nº 285: caixinhas VÍDEO e IMAGEM — vale na hora, só exibição.
+        set_setting('format_video_enabled', !empty($_POST['fmt_video']) ? '1' : '0');
+        set_setting('format_photo_enabled', !empty($_POST['fmt_photo']) ? '1' : '0');
+        $msg = 'Formatos salvos. Vale na hora no site inteiro; nada foi apagado.';
     } elseif ($a === 'plan') {
         $label = mb_substr(trim((string)($_POST['label'] ?? '')), 0, 60);
         $days = max(1, (int)($_POST['days'] ?? 0));
@@ -129,6 +134,12 @@ echo '<main class="admin"><h1>Admin — Débora Lins</h1>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
 echo '<section><h2>Visão geral</h2><p>Receita confirmada: <strong>' . money($revenue) . '</strong> · Assinantes ativos: <strong>' . count(array_filter($subs, fn($s) => (int)$s['sub_until'] > time())) . '</strong></p>'
    . (trim(setting('livepix_url', '')) === '' ? '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) em Configurações — é o único passo pendente para começar a vender.</p>' : '<p class="ok">Pagamento ligado e confirmando sozinho pelo aviso automático.</p>') . '</section>';
+
+echo '<section><h2>Formatos no site</h2><p class="hint">Marque o que aparece no site. Desmarcar esconde aquele formato na hora de tudo que é público (perfil, abas, Exclusivo) — nada é apagado e o conteúdo continua salvo aqui no admin. Marcar de novo traz de volta.</p>'
+   . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="formats">'
+   . '<label class="chk"><input type="checkbox" name="fmt_video" value="1" ' . (format_enabled('video') ? 'checked' : '') . '> Vídeo</label>'
+   . '<label class="chk"><input type="checkbox" name="fmt_photo" value="1" ' . (format_enabled('photo') ? 'checked' : '') . '> Imagem</label>'
+   . '<button class="btn-main">Salvar formatos</button></form></section>';
 
 echo '<section><h2>Perfil (capa, foto e bio)</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="profile">'
    . '<label>Bio<textarea name="bio" maxlength="500">' . e(setting('bio', '')) . '</textarea></label>'

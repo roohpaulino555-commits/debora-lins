@@ -130,6 +130,17 @@ function setting(string $k, string $def = ''): string {
 function set_setting(string $k, string $v): void {
     db()->prepare("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")->execute([$k, $v]);
 }
+// Pedido nº 285 (dono, 26/12): FORMATOS liga/desliga no site inteiro.
+// Caixinhas no admin: VÍDEO (format_video_enabled) e IMAGEM/foto
+// (format_photo_enabled), as duas começam MARCADAS (sem registro = ligado).
+// Desmarcar só ESCONDE o formato de tudo que é público (perfil, abas,
+// Exclusivo e media.php) na hora; nada é apagado e o conteúdo continua
+// salvo e visível no admin. Marcar de novo traz o formato de volta.
+function format_enabled(string $kind): bool {
+    if ($kind === 'video') return setting('format_video_enabled', '1') !== '0';
+    if ($kind === 'photo') return setting('format_photo_enabled', '1') !== '0';
+    return true;
+}
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
 }
