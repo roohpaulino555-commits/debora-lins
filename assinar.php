@@ -43,7 +43,7 @@ $priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
 $days = $plan ? (int)$plan['days'] : 30;
 $isRenew = $user && (int)$user['sub_until'] > 0;
 
-$icoBadge = '<svg class="ck-verified" viewBox="0 0 24 24" width="26" height="26" aria-label="Perfil verificado"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
+$icoBadge = '<svg class="ck-verified" viewBox="-2 -2 28 28" width="26" height="26" aria-label="Perfil verificado" overflow="visible"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
 $icoCrown = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#e3006a" d="M3 8.2l4.6 3L12 5l4.4 6.2L21 8.2l-1.7 9.3a1.6 1.6 0 0 1-1.6 1.3H6.3a1.6 1.6 0 0 1-1.6-1.3L3 8.2z"/></svg>';
 $icoLock = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#e3006a" d="M12 2.8a5 5 0 0 1 5 5V10h.6A2.4 2.4 0 0 1 20 12.4v7A2.6 2.6 0 0 1 17.4 22H6.6A2.6 2.6 0 0 1 4 19.4v-7A2.4 2.4 0 0 1 6.4 10H7V7.8a5 5 0 0 1 5-5zm0 2.4a2.6 2.6 0 0 0-2.6 2.6V10h5.2V7.8A2.6 2.6 0 0 0 12 5.2zm0 7.1a1.9 1.9 0 0 0-1 3.3v1.6a1 1 0 1 0 2 0v-1.6a1.9 1.9 0 0 0-1-3.3z"/></svg>';
 $icoCheck = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>';
