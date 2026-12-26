@@ -10,14 +10,21 @@ if (isset($_POST['confirm_age'])) {
 }
 if (!age_confirmed()) {
     head('Débora Lins — Conteúdo exclusivo', 'Perfil oficial da Débora Lins. Conteúdo exclusivo para assinantes, maiores de 18 anos.');
-    echo '<main class="agegate"><div class="age-card">'
-        . '<div class="age-badge">18+</div><h1>Débora Lins</h1>'
-        . '<p>Este perfil tem conteúdo exclusivo para <strong>maiores de 18 anos</strong>.</p>'
-        . '<p>Você confirma que tem 18 anos ou mais?</p>'
+    $ageAvatar = setting('avatar_file');
+    echo '<main class="agegate">'
+        . '<div class="age-hero"><div class="age-avatar-wrap">'
+        . '<div class="age-avatar" ' . ($ageAvatar ? 'style="background-image:url(' . e(site_url('uploads/' . $ageAvatar)) . ')"' : '') . '>' . ($ageAvatar ? '' : 'DL') . '</div>'
+        . '<span class="age-seal" aria-label="Maiores de 18 anos">18+</span></div>'
+        . '<h1 class="age-name">Débora Lins</h1><p class="age-handle">@deboralins</p></div>'
+        . '<div class="age-card">'
+        . '<h2>Conteúdo exclusivo</h2>'
+        . '<p>Este perfil é destinado a maiores de 18 anos. Você confirma que tem 18 anos ou mais?</p>'
         . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
-        . '<button class="btn-main" name="confirm_age" value="1">Sim, tenho 18 anos ou mais</button></form>'
+        . '<button class="btn-main age-yes" name="confirm_age" value="1">Sim, tenho 18 anos ou mais</button></form>'
         . '<a class="age-no" href="https://www.google.com">Não, sair</a>'
-        . '</div></main>';
+        . '</div>'
+        . '<p class="age-terms">Ao entrar, você concorda com os termos do site.</p>'
+        . '</main>';
     foot(); exit;
 }
 $user = current_user();
