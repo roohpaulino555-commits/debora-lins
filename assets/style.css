@@ -47,9 +47,15 @@ a{color:#b03060}
 .chk{display:flex;align-items:center;gap:8px}.chk input{width:auto}
 .foot{border-top:1px solid #eee;padding:20px 16px;text-align:center;color:#8a6b76;font-size:14px;background:#fff}
 .foot nav a{margin:0 8px}
-.cookiebar{position:fixed;left:0;right:0;bottom:0;background:#241a1e;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;z-index:50}
-.cookiebar p{margin:0;font-size:14px}.cb-btns{display:flex;gap:8px;align-items:center}
+[hidden]{display:none!important}
+.cookiebar{position:fixed;left:0;right:0;bottom:0;background:#241a1e;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;z-index:50;max-height:60vh;overflow-y:auto}
+body.cb-open{padding-bottom:96px}
+.cookiebar p{margin:0;font-size:14px}.cb-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .cb-btns button{background:#b03060;color:#fff;border:0;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer}
+.cb-btns button.cb-ghost{background:transparent;border:1px solid #fff}
 .cb-btns a{color:#fff}
+.cb-config{flex-basis:100%;background:rgba(255,255,255,.08);border-radius:10px;padding:10px 12px}
+.cb-config label{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.cb-config label input{width:auto}
 .faq details{background:#fff;border:1px solid #f0e4e8;border-radius:12px;padding:12px 16px;margin:10px 0}
 .faq summary{font-weight:700;cursor:pointer}
