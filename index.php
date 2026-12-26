@@ -31,7 +31,6 @@ $user = current_user();
 $sub = has_active_sub($user);
 $cover = setting('cover_file');
 $avatar = setting('avatar_file');
-$bio = setting('bio', 'Bem-vindo ao meu perfil oficial. Aqui você acompanha minhas fotos e vídeos exclusivos, só para assinantes.');
 $plan = avulso_plan();
 $priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
 $allPosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
@@ -46,91 +45,112 @@ $posts = $allPosts;
 if ($sub && $aba === 'fotos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'photo'));
 if ($sub && $aba === 'videos') $posts = array_values(array_filter($allPosts, fn($p) => $p['kind'] === 'video'));
 
+// Ícones SVG do template (desenhos, sem emoji)
+$icoShare = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7"/></svg>';
+$icoDotsV = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+$icoDotsH = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+$icoBack = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>';
+$icoChat = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-.9L3 20l.9-5.5A8.5 8.5 0 1 1 21 11.5z"/><circle cx="8.2" cy="11.5" r=".4" fill="currentColor"/><circle cx="12" cy="11.5" r=".4" fill="currentColor"/><circle cx="15.8" cy="11.5" r=".4" fill="currentColor"/></svg>';
+$icoBadge = '<svg class="verified" viewBox="0 0 24 24" width="22" height="22" aria-label="Perfil verificado"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
+$icoLock = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+$icoPlay = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#fff" d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l10-6.2c.6-.4.6-1.4 0-1.8l-10-6.2c-.7-.4-1.6.1-1.6.9z"/></svg>';
+$icoFeed = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8L19 8.5v12H6z"/><path d="M13.5 3.5v5.5H19"/><path d="M9 13h6M9 16.5h6"/></svg>';
+$icoMedia = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5.2-5.2a1.8 1.8 0 0 1 2.6 0L17 18"/></svg>';
+$icoStar = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l2.3 4.9 5.4.7-4 3.7 1.1 5.3L12 16l-4.8 2.6L8.3 13.3l-4-3.7 5.4-.7z"/></svg>';
+$fmtCount = function (int $n): string {
+    if ($n >= 1000) { $v = $n / 1000; $s = $v >= 100 ? (string)round($v) : rtrim(rtrim(number_format($v, 1, ',', ''), '0'), ','); return $s . ' mil'; }
+    return (string)$n;
+};
+
 head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos exclusivos para assinantes. Acesso de 30 dias por R$ 29,90.');
-echo '<header class="topbar"><span class="brand">Débora Lins</span><nav>';
+echo '<main class="profile' . ($sub ? ' profile-sub' : ' profile-visitor') . '">';
+// CAPA do template: degradê rosa com ondas, avatar sobreposto, ações sobre a capa
+echo '<div class="cover' . ($sub ? ' cover-sub' : '') . '"' . ($cover ? ' style="background-image:url(' . e(site_url('uploads/' . $cover)) . ')"' : '') . ' role="img" aria-label="Capa do perfil">';
+if ($sub) echo '<a class="cover-btn cover-back" href="' . e(site_url('')) . '" aria-label="Voltar">' . $icoBack . '</a>';
+echo '<div class="cover-actions">';
+if (!$sub) echo '<button type="button" class="cover-btn" id="shareBtn" aria-label="Compartilhar perfil">' . $icoShare . '</button>';
+echo '<button type="button" class="cover-btn" id="menuBtn" aria-label="Menu do perfil" aria-expanded="false">' . ($sub ? $icoDotsH : $icoDotsV) . '</button>';
+echo '<div class="cover-menu" id="coverMenu" hidden>';
 if ($user) {
     echo '<a href="' . e(site_url('conta.php')) . '">Minha conta</a>';
     if (is_owner($user)) echo '<a href="' . e(site_url('admin/')) . '">Admin</a>';
 } else {
     echo '<a href="' . e(site_url('entrar.php')) . '">Entrar</a>';
 }
-echo '</nav></header>';
-echo '<main class="profile">';
-echo '<div class="cover" style="' . ($cover ? 'background-image:url(' . e(site_url('uploads/' . $cover)) . ')' : '') . '" role="img" aria-label="Capa do perfil"></div>';
+echo '</div></div></div>';
 echo '<div class="avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div>';
-echo '<h1>Débora Lins</h1><p class="handle">@deboralins</p>';
-echo '<p class="bio">' . e($bio) . '</p>';
+echo '<h1 class="profile-name">Débora Lins ' . $icoBadge . '</h1><p class="handle">@deboralins</p>';
 if (!$sub) {
-    // VISITANTE: contadores Fotos, Vídeos e Assinantes
-    echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>Fotos</span></div>'
-       . '<div><strong>' . $nVideos . '</strong><span>Vídeos</span></div>'
-       . '<div><strong>' . $nSubsPublic . '</strong><span>Assinantes</span></div></div>';
-    if (is_owner_test($user)) {
-        echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
-    } elseif ($user && (int)$user['sub_until'] > 0) {
-        echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
-    }
-    echo '<div class="cta-stack"><a class="btn-main btn-wide" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
+    // VISITANTE (mockup): contadores fotos / vídeos / assinantes com divisórias
+    echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
+       . '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>'
+       . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
+    echo '<div class="cta-stack"><a class="btn-subscribe" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
        . '<p class="cta-note">Acesso a 30 dias de conteúdos diários</p>'
-       . '<a class="btn-ghost btn-wide" href="' . e(site_url('chat.php')) . '">Conversar comigo</a></div>';
+       . '<a class="btn-chat" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 } else {
-    // ASSINANTE: sem botão de assinar e sem número de assinantes
-    echo '<div class="counters"><div><strong>' . $nPhotos . '</strong><span>Fotos</span></div>'
-       . '<div><strong>' . $nVideos . '</strong><span>Vídeos</span></div></div>';
-    if (is_owner_test($user)) {
-        echo '<p class="sub-ok">Conta do dono (teste): acesso liberado permanentemente, sem vencimento.</p>';
-    } else {
-        $daysLeft = sub_days_left($user);
-        echo '<p class="sub-ok">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($daysLeft <= 5 ? ' — acaba em ' . $daysLeft . ($daysLeft === 1 ? ' dia' : ' dias') . ', renove na página de assinar para somar mais 30 dias sem perder nenhum dia pago.' : '') . '.</p>';
-    }
-    echo '<div class="cta-stack"><a class="btn-ghost btn-wide" href="' . e(site_url('chat.php')) . '">Conversar comigo</a></div>';
+    // ASSINANTE (mockup): abas Fotos / Vídeos desenhadas + Conversar em pílula central
     echo '<nav class="tabs" id="midias"><a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>'
        . '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a></nav>';
+    echo '<div class="cta-stack cta-center"><a class="btn-chat btn-chat-pill" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 }
 if (!$sub) echo '<span id="midias"></span>';
-echo '<section class="feed" id="postagens">';
+echo '<section class="feed' . ($sub ? ' feed-unlocked' : ' feed-locked') . '" id="postagens">';
 if (!$posts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($posts as $p) {
-    // Visitante: grade TODA borrada, sem nenhuma foto aberta.
+    // Visitante: grade TODA borrada, cadeado circular no canto (mockup).
     $locked = !$sub;
     echo '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
-            echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lock">&#128274; Assinantes</span></div>';
+            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         } else {
             echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
         }
     } else {
         if ($locked) {
-            echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lock">&#128274; Vídeo — Assinantes</span></div>';
+            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         } else {
-            echo '<div class="media"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="400"></video></div>';
+            echo '<div class="media media-video"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
         }
     }
-    if ($p['caption'] && $sub) echo '<p class="caption">' . e($p['caption']) . '</p>';
     echo '</article>';
 }
 echo '</section>';
 // EXCLUSIVO: pago à parte, por item, mesmo para assinante
 echo '<section class="exclusive" id="exclusivo"><h2>Exclusivo</h2><p class="hint">Conteúdos especiais vendidos separadamente: você paga só pelo item e ele libera só pra você, mesmo já sendo assinante.</p>';
 if (!$exclusivePosts) echo '<p class="empty">Nenhum conteúdo exclusivo à venda agora.</p>';
-echo '<div class="feed">';
+echo '<div class="feed feed-exclusive">';
 foreach ($exclusivePosts as $p) {
     $unlocked = has_exclusive_access($user, $p);
     echo '<article class="post">';
     if ($unlocked) {
         if ($p['kind'] === 'photo') echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Conteúdo exclusivo da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
-        else echo '<div class="media"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="400"></video></div>';
-        if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
+        else echo '<div class="media media-video"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
     } else {
-        echo '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo à venda" width="400" height="400" loading="lazy"><span class="lock">&#128274; Exclusivo</span></div>';
-        if ($p['caption']) echo '<p class="caption">' . e($p['caption']) . '</p>';
+        echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo à venda" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         echo '<p class="ex-price">' . money((int)($p['price_cents'] ?? 0)) . '</p>'
            . '<a class="btn-small" href="' . e(site_url('exclusivo.php?id=' . (int)$p['id'])) . '">Liberar por ' . money((int)($p['price_cents'] ?? 0)) . '</a>';
     }
     echo '</article>';
 }
 echo '</div></section>';
-echo '<nav class="bottomtabs"><a href="#postagens">Postagens</a><a href="#midias">Mídias</a><a href="#exclusivo">Exclusivo</a></nav>';
+// RODAPÉ FIXO do mockup: barra inferior fixa, 3 abas com ÍCONES
+echo '<nav class="bottomtabs" aria-label="Navegação do perfil">'
+   . '<a class="on" href="#postagens"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span><span class="bt-dot"></span></a>'
+   . '<a href="#midias"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span></a>'
+   . '<a href="#exclusivo"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span></a>'
+   . '</nav>';
+echo '<script>(function(){'
+   . 'var mb=document.getElementById("menuBtn"),cm=document.getElementById("coverMenu");'
+   . 'if(mb&&cm){mb.addEventListener("click",function(ev){ev.stopPropagation();var open=cm.hidden;cm.hidden=!open;mb.setAttribute("aria-expanded",open?"true":"false")});'
+   . 'document.addEventListener("click",function(){cm.hidden=true;mb.setAttribute("aria-expanded","false")});}'
+   . 'var sb=document.getElementById("shareBtn");'
+   . 'if(sb){sb.addEventListener("click",function(){var u=location.href.split("#")[0];'
+   . 'if(navigator.share){navigator.share({title:document.title,url:u}).catch(function(){})} '
+   . 'else if(navigator.clipboard){navigator.clipboard.writeText(u);sb.classList.add("copied");setTimeout(function(){sb.classList.remove("copied")},1200)}})}'
+   . 'document.querySelectorAll(".media-video video").forEach(function(v){var b=v.parentNode.querySelector(".playbadge");if(!b)return;'
+   . 'v.addEventListener("play",function(){b.style.display="none"});v.addEventListener("pause",function(){if(v.currentTime===0||v.ended)b.style.display=""});});'
+   . '})();</script>';
 echo '</main>';
 foot();
