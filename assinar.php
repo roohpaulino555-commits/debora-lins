@@ -26,11 +26,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
     exit;
 }
 $isRenew = $user && (int)$user['sub_until'] > 0;
-head($isRenew ? 'Renovar acesso — Débora Lins' : 'Liberar acesso — Débora Lins', 'Pague uma vez e libere 30 dias de acesso a todas as fotos e vídeos exclusivos da Débora Lins.');
+head($isRenew ? 'Renovar acesso — Débora Lins' : 'Liberar acesso — Débora Lins', 'Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.');
 echo '<main class="plans"><h1>' . ($isRenew ? 'Renove seu acesso' : 'Libere seu acesso por 30 dias') . '</h1>';
-echo '<ul class="benefits"><li>Todas as fotos e vídeos, sem borrão e sem cadeado</li>'
+echo '<p class="plan-desc">Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.</p>';
+echo '<ul class="benefits"><li>Todas as fotos e vídeos curtos, sem borrão e sem cadeado</li>'
    . '<li>Publicações novas direto no seu feed durante os 30 dias</li>'
-   . '<li>Bate-papo exclusivo comigo dentro do site</li>'
    . '<li>Pagamento único, sem mensalidade automática: você renova só se quiser</li>'
    . '<li>Renovou antes de vencer? Os 30 dias somam a partir do seu vencimento atual — você nunca perde dia pago</li></ul>';
 if ($user && has_active_sub($user)) {
@@ -41,7 +41,7 @@ if ($user && has_active_sub($user)) {
 }
 if (!$user) echo '<p>Para pagar, primeiro <a href="' . e(site_url('entrar.php')) . '">entre ou crie sua conta</a> com seu celular. Leva menos de um minuto.</p>';
 if ($plan) {
-    echo '<div class="plan"><h2>' . (int)$plan['days'] . ' dias de acesso</h2><p class="price">' . money((int)$plan['price_cents']) . '</p><p class="hint">Pagamento único via Pix. Sem assinatura automática.</p>';
+    echo '<div class="plan"><h2>Plano único — ' . (int)$plan['days'] . ' dias de acesso</h2><p class="price">' . money((int)$plan['price_cents']) . '</p><p>Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins.</p><p class="hint">Pagamento único via Pix. Sem assinatura automática.</p>';
     if ($user) echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button class="btn-main">' . ($isRenew ? 'Pagar e renovar por mais 30 dias' : 'Pagar e liberar meu acesso') . '</button></form>';
     echo '</div>';
 }

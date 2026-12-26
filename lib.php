@@ -72,12 +72,26 @@ function db(): PDO {
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('avulso270','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
-    // Planos iniciais editáveis no admin (período e preço livres)
+    // MODELO nº 271 (dono, 26/12): PLANO ÚNICO, sem níveis nem pacotes
+    // diferentes — R$ 29,90 por 30 dias, fotos e vídeos curtos.
+    // Migração própria (não depende da do nº 270): garante o plano único e
+    // desativa qualquer outro, sem mexer no sub_until de quem já pagou.
+    if ((string)$pdo->query("SELECT v FROM settings WHERE k='plano_unico271'")->fetchColumn() !== '1') {
+        $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
+        $st->execute(); $pid = $st->fetchColumn();
+        if ($pid) {
+            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
+        } else {
+            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 2990, 1)")->execute();
+            $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
+        }
+        $pdo->prepare("INSERT INTO settings (k,v) VALUES ('plano_unico271','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
+    }
+    // Plano inicial único (só entra se ainda não existir nenhum plano)
     if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
-        $st->execute(['1 mês', 30, 2490]);
-        $st->execute(['3 meses', 90, 5990]);
-        $st->execute(['1 ano', 365, 19990]);
+        $st->execute(['30 dias', 30, 2990]);
     }
     return $pdo;
 }

@@ -34,7 +34,7 @@ $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fe
 $nVideos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='video'")->fetchColumn();
 $nSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE sub_until > " . time())->fetchColumn();
 
-head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos exclusivos para assinantes.');
+head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos curtos exclusivos para assinantes. Plano único de R$ 29,90 por 30 dias.');
 echo '<header class="topbar"><span class="brand">Débora Lins</span><nav>';
 if ($user) {
     echo '<a href="' . e(site_url('conta.php')) . '">Minha conta</a>';
