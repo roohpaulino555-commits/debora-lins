@@ -1,5 +1,18 @@
 <?php
 // Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283 + nº 290 (sons de enviar/receber no script do fim da página) + nº 294 (IA responde na hora o que a pessoa perguntou: motor de dúvidas do processo em debora_faq_reply(), com prioridade sobre a provocação e ativo também nas etapas de número/senha).
+// Nº 298 (dono, 27/12) — FLUXO DA CONVERSA definido pelo dono, ajusta
+// nº 289/291/293 neste ponto: (1) no momento da oferta ela MANDA A PRÉVIA
+// do admin com a fala 'Aqui tem muito mais do que você imagina. Você
+// gostaria de ver mais?'; (2) aparece o BOTÃOZINHO 'Sim' (mensagem
+// 'quick', link chat.php?sim=1; 'Sim' digitado tem o mesmo efeito);
+// (3) tocou/digitou Sim, começa o CADASTRO na conversa: 'Pra você ver
+// minhas fotos, preciso que você faça um cadastro. Me manda teu
+// WhatsApp.'; (4) mandou o número, ela pede: 'Agora cria uma senha.
+// Assim você fica seguro e essas fotos não vazam pra ninguém.' — número
+// + senha = CADASTRO CRIADO; (5) aparece o botão 'Seu cadastro foi
+// concluído — Acessar conteúdo', que leva pra página do perfil/checkout
+// (assinar.php / página do item) e a pessoa ASSINA POR LÁ — pagamento na
+// página, NÃO na conversa (sem Pix gerado no chat neste fluxo).
 // Nº 295 (dono, 26/12) — HISTÓRICO QUE NUNCA SE PERDE (SUPERA o nº 289 no
 // ponto da 'abertura limpa'): a conversa fica salva pra aquela pessoa — no
 // aparelho (cookie persistente de 1 ano com a chave do visitante, ver
@@ -120,8 +133,29 @@ function chat_send_preview(?array $user, int $ts): bool {
     if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
     if (chat_preview_already_sent($user)) return false;
     chat_store($user, 'preview', $f, $ts);
-    chat_store($user, 'debora', 'E aí, quer ver mais um pouquinho, amor?', $ts + 1);
+    // Nº 298 (dono, 27/12): no momento da oferta ela MANDA A PRÉVIA (a do
+    // admin, nº 294) com a fala 'aqui tem muito mais do que você imagina.
+    // Você gostaria de ver mais?' e logo abaixo aparece o BOTÃOZINHO de
+    // resposta 'Sim' pra pessoa tocar (mensagem 'quick': rótulo|link).
+    chat_store($user, 'debora', 'Aqui tem muito mais do que você imagina. Você gostaria de ver mais?', $ts + 1);
+    chat_store($user, 'quick', 'Sim|' . site_url('chat.php?sim=1'), $ts + 2);
+    // A conversa fica ESPERANDO o Sim: tocar no botão (GET sim=1) ou
+    // digitar 'Sim' leva direto pro cadastro na conversa (passo abaixo).
+    $_SESSION['chat_step'] = 'await_sim';
     return true;
+}
+// Nº 298: tocou/digitou 'Sim' — ela começa o CADASTRO na conversa com a
+// fala definida pelo dono e a etapa passa a pedir o número (ask_phone).
+function chat_start_signup_after_sim(?array $user, int $ts): void {
+    if ($user) {
+        // Quem já tem conta não refaz cadastro: vai direto pro botão final.
+        chat_store($user, 'debora', 'Que bom, amor… sua conta já está pronta. Toca no botão aqui embaixo pra acessar o conteúdo e assinar por lá.', $ts);
+        chat_store($user, 'pay', 'Seu cadastro foi concluído — Acessar conteúdo|' . site_url('assinar.php'), $ts + 1);
+        return;
+    }
+    $_SESSION['chat_step'] = 'ask_phone';
+    if (empty($_SESSION['chat_buy'])) $_SESSION['chat_buy'] = ['type' => 'sub'];
+    chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $ts);
 }
 // Nº 278/283: item do Exclusivo mais recente à venda (pra IA vendedora
 // oferecer a quem ainda NÃO assinou — assinante não entra no chat).
@@ -232,13 +266,13 @@ function debora_faq_reply(string $msg, string $step = ''): ?string {
     }
     // 4) PAGAMENTO / PIX / FORMAS DE PAGAR.
     if (preg_match('/(pix|pagamento|pagar|forma de pagamento|cart[aã]o|boleto)/u', $m) && debora_is_question($m)) {
-        return 'O pagamento é por Pix, amor, e é feito aqui mesmo na nossa conversa: quando sua conta fica pronta (seu número + a senha que você cria), eu gero seu Pix na hora, com o código pra pagar no seu banco, e assim que o pagamento é confirmado seu acesso libera sozinho — você não precisa me mandar comprovante nem esperar ninguém aprovar, tá?';
+        return 'O pagamento é por Pix, amor, e é feito na página do meu perfil: quando sua conta fica pronta aqui na conversa (seu número + a senha que você cria), aparece o botão pra você acessar o conteúdo, e lá na página você assina e paga com o Pix — assim que o pagamento é confirmado seu acesso libera sozinho, sem comprovante e sem ninguém aprovar, tá?';
     }
     // 5) COMO FUNCIONA / COMO ASSINA / COMO FAÇO — o processo inteiro.
     if (preg_match('/(como funciona|como assina|como eu fa|como faço|como faco|como compra|como que|funciona como|como é|como e\b|me explica|explica|não entendi|nao entendi|como assim)/u', $m)) {
         if ($step === 'ask_password') return debora_faq_reply('senha', $step);
-        if ($step === 'ask_phone') return 'Vou te explicar, amor, é bem simples: 1) você me manda seu número de WhatsApp; 2) você cria uma senha nova, só pra entrar aqui; 3) com isso sua conta fica pronta e eu gero seu Pix aqui na conversa; 4) você paga e seu acesso libera sozinho, na hora que o pagamento cai. Me manda seu número com DDD pra gente começar?';
-        return 'Vou te explicar, amor, é bem simples: você conversa comigo aqui, e quando quiser assinar me diz "quero". Aí eu te peço seu número de WhatsApp e você cria uma senha nova, só pra este site — com isso sua conta fica pronta. Depois eu gero seu Pix aqui na conversa, você paga e seu acesso libera sozinho, sem comprovante e sem espera. São 30 dias comigo por ' . chat_price_txt() . ', vendo tudo de pertinho.';
+        if ($step === 'ask_phone') return 'Vou te explicar, amor, é bem simples: 1) você me manda seu número de WhatsApp; 2) você cria uma senha nova, só pra entrar aqui; 3) com isso seu cadastro fica pronto e aparece o botão pra acessar o conteúdo; 4) lá na página você assina e paga no Pix, e seu acesso libera sozinho, na hora que o pagamento cai. Me manda seu número com DDD pra gente começar?';
+        return 'Vou te explicar, amor, é bem simples: você conversa comigo aqui, e quando quiser assinar me diz "quero". Aí eu te peço seu número de WhatsApp e você cria uma senha nova, só pra este site — com isso seu cadastro fica pronto. Depois você toca no botão pra acessar o conteúdo e assina lá na página, pagando no Pix: seu acesso libera sozinho, sem comprovante e sem espera. São 30 dias comigo por ' . chat_price_txt() . ', vendo tudo de pertinho.';
     }
     // 6) PREÇO — resposta direta (sentinela: o fluxo principal responde
     // o valor exato do plano + botão, sem provocação no lugar da resposta).
@@ -339,6 +373,20 @@ function chat_buy_intent(string $msg): ?array {
     return null;
 }
 
+// Nº 298: BOTÃO 'Sim' tocado (link chat.php?sim=1 que acompanha a
+// prévia) — registra o 'Sim' dela na conversa e começa o cadastro na
+// hora, voltando pra conversa limpa (sem o ?sim=1 no endereço, pra um
+// F5 não repetir a etapa). Só vale com a prévia já enviada e a conversa
+// esperando o Sim (ou já pedindo o número); fora desse ponto, só limpa.
+if (isset($_GET['sim'])) {
+    $nowS = time();
+    if (($step === 'await_sim' || chat_preview_already_sent($user)) && $step !== 'ask_phone' && $step !== 'ask_password') {
+        chat_store($user, 'user', 'Sim', $nowS);
+        chat_start_signup_after_sim($user, $nowS + 1);
+    }
+    header('Location: ' . site_url('chat.php')); exit;
+}
+
 head('Conversar com a Débora — Débora Lins', 'Conversa com a Débora Lins no estilo WhatsApp.');
 echo '<main class="wa">';
 $icoVideo = '<svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>';
@@ -357,6 +405,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     $raw = trim((string)$_POST['msg']);
     $msg = mb_substr($raw, 0, 1000);
     $now = time();
+
+    // --- Nº 298: esperando o Sim da prévia — 'Sim' DIGITADO tem o mesmo
+    // efeito do botãozinho: começa o cadastro na conversa. Qualquer
+    // outra mensagem encerra a espera e a conversa segue normal abaixo.
+    if (!$user && $step === 'await_sim') {
+        if (preg_match('/^(sim|s|quero|quero sim|sim quero|bora|quero ver|quero ver mais)[!. ]*$/iu', trim($msg))) {
+            chat_store(null, 'user', $msg, $now);
+            chat_start_signup_after_sim(null, $now + 1);
+            header('Location: ' . site_url('chat.php')); exit;
+        }
+        unset($_SESSION['chat_step']); $step = '';
+    }
 
     // --- Fluxo de cadastro na conversa (visitante, na hora de pagar) ---
     if (!$user && $step === 'ask_phone') {
@@ -406,7 +466,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         } else {
             $_SESSION['chat_phone'] = $phone;
             $_SESSION['chat_step'] = 'ask_password';
-            chat_store(null, 'debora', 'Recebi, amor. Agora cria uma senha pra você: uma senha NOVA, só pra entrar aqui no meu site — não usa senha de outro lugar, tá? Com pelo menos 6 caracteres. É com ela que eu libero seu conteúdo nessa conta.', $now + 1);
+            // Nº 298: fala definida pelo dono pra pedir a senha.
+            chat_store(null, 'debora', 'Agora cria uma senha. Assim você fica seguro e essas fotos não vazam pra ninguém. Cria uma senha nova, só pra entrar aqui no meu site, com pelo menos 6 caracteres, tá?', $now + 1);
         }
         header('Location: ' . site_url('chat.php')); exit;
     }
@@ -436,12 +497,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         [$newUser, $errCode] = create_account_from_chat((string)($_SESSION['chat_phone'] ?? ''), $raw);
         if ($newUser) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
-            // Nº 289: SÓ celular + senha — e em seguida o Pix DESTE pedido
-            // já é gerado aqui na conversa (pagamento único LivePix, nº
-            // 270), sem pedir mais nada e sem outra página no meio.
-            $link = chat_pix_link($newUser, $buy); $label = chat_buy_label($buy);
-            chat_store($newUser, 'debora', 'Pronto, amor! Sua conta já está criada e seu Pix já está gerado: toca no botão aqui embaixo, paga e seu acesso libera sozinho assim que o pagamento cair.', $now + 1);
-            chat_store($newUser, 'pay', $label . '|' . $link, $now + 2);
+            // Nº 298 (dono, 27/12) — SUPERADA a finalização com Pix dentro
+            // da conversa (nº 289, neste ponto): número + senha criaram o
+            // CADASTRO e pronto. Aparece o botão 'Seu cadastro foi
+            // concluído — Acessar conteúdo', que leva pra página do
+            // perfil/checkout do site (assinar.php, ou a página do item
+            // do Exclusivo) e a pessoa ASSINA POR LÁ — o pagamento é na
+            // página, NÃO na conversa. Ela já entra logada na conta nova.
+            chat_store($newUser, 'debora', 'Pronto, amor! Seu cadastro foi concluído. Toca no botão aqui embaixo pra acessar meu conteúdo e assinar por lá — é rapidinho.', $now + 1);
+            chat_store($newUser, 'pay', 'Seu cadastro foi concluído — Acessar conteúdo|' . chat_buy_link($buy), $now + 2);
         } elseif ($errCode === 'ja_tem_conta') {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'debora', 'Amor, esse número já tem conta aqui comigo. Entra com a senha que você já criou na página de entrar e depois toca em pagar — seu acesso libera na mesma conta. Se não lembrar a senha, me manda outro número ou fala comigo que a gente resolve.', $now + 1);
@@ -462,7 +526,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     if ($intent && !$user) {
         $_SESSION['chat_buy'] = $intent;
         $_SESSION['chat_step'] = 'ask_phone';
-        chat_store(null, 'debora', 'Que delícia, amor… eu te libero agora mesmo. Me manda seu número de celular? É só ele e uma senha, aqui na nossa conversa mesmo.', $now + 1);
+        // Nº 298: mesma fala do cadastro que segue o botão 'Sim'.
+        chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $now + 1);
     } elseif ($intent && $user) {
         // Nº 289: quem já tem conta também finaliza direto — o Pix deste
         // pedido é gerado na hora, aqui na conversa, sem pedir mais nada.
@@ -570,6 +635,14 @@ foreach ($msgs as $mi => $mm) {
         $parts = explode('|', (string)$mm['body'], 2);
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
         echo '<div class="wa-bubble her wa-teaser' . $fresh . '"><a href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
+    }
+    elseif ($mm['sender'] === 'quick') {
+        // Nº 298: BOTÃOZINHO de resposta rápida (hoje: o 'Sim' que segue
+        // a prévia) — corpo no formato 'rótulo|link', pílula verde
+        // tocável alinhada à esquerda, no estilo resposta do WhatsApp.
+        $parts = explode('|', (string)$mm['body'], 2);
+        $qlabel = $parts[0]; $qlink = $parts[1] ?? site_url('chat.php');
+        echo '<div class="wa-quick' . $fresh . '"><a href="' . e($qlink) . '">' . e($qlabel) . '</a></div>';
     }
     else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
