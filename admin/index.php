@@ -692,8 +692,7 @@ foreach ($contacts331 as $ct331) {
         : ((int)($ct331['sub_until'] ?? 0) > 0 ? ' · assinatura vencida em ' . date('d/m/Y', (int)$ct331['sub_until']) : ' · ainda não assinou');
     echo '<p class="a296-row"><strong>' . e($ct331['phone']) . '</strong> ' . $convBadge330(!empty($ct331['is_sub'])) . '<span>' . e($ct331['origin_label']) . $subTxt331 . ' · na base desde ' . date('d/m/Y', (int)$ct331['first_at']) . '</span></p>';
 }
-echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
-';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 echo '<div class="a334-convlist">';
 foreach ($convs328 as $cv) {
