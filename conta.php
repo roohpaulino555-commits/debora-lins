@@ -21,12 +21,12 @@ if (is_owner_test($user)) {
     echo sub_bar_html($user);
 } elseif (has_active_sub($user)) {
     $dl = sub_days_left($user);
-    if ($dl <= 5) echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $dl . ($dl === 1 ? ' dia' : ' dias') . '</strong> — ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '. Renove agora e os 30 dias somam a partir do vencimento.</p>';
+    if ($dl <= 5) echo '<p class="sub-warn"><strong>Seu acesso acaba em ' . $dl . ($dl === 1 ? ' dia' : ' dias') . '</strong> — ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '. Renove agora e os ' . plan_days_txt() . ' somam a partir do vencimento.</p>';
     else echo '<p class="sub-ok">Acesso ativo até ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>';
     echo sub_bar_html($user);
-    echo '<a class="btn-ghost" data-buy="1" href="' . e(site_url('assinar.php')) . '">Renovar por mais 30 dias</a>';
+    echo '<a class="btn-ghost" data-buy="1" href="' . e(site_url('assinar.php')) . '">Renovar por mais ' . plan_days_txt() . '</a>';
 } elseif ((int)$user['sub_until'] > 0) { echo '<p class="sub-warn">Seu acesso venceu em ' . date('d/m/Y', (int)$user['sub_until']) . '.</p>'; echo sub_bar_html($user); echo '<a class="btn-main" data-buy="1" href="' . e(site_url('assinar.php')) . '">Pagar e liberar de novo</a>'; }
-else { echo '<p>Você ainda não liberou seu acesso.</p>'; echo sub_bar_html($user); echo '<a class="btn-main" data-buy="1" href="' . e(site_url('assinar.php')) . '">Liberar por 30 dias</a>'; }
+else { echo '<p>Você ainda não liberou seu acesso.</p>'; echo sub_bar_html($user); echo '<a class="btn-main" data-buy="1" href="' . e(site_url('assinar.php')) . '">Liberar por ' . plan_days_txt() . '</a>'; }
 if (!empty($msg)) echo '<p class="ok">' . e($msg) . '</p>';
 echo '<h2>Minhas compras</h2>';
 if (!$orders) echo '<p>Nenhuma compra ainda.</p>';

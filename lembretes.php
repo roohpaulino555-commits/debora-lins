@@ -27,7 +27,7 @@ foreach ($users as $u) {
     if ($st->fetchColumn()) continue; // já lembrou deste vencimento
     $link = site_url('assinar.php');
     $msg = $kind === 'd3'
-        ? 'Oi! Seu acesso ao perfil da Débora Lins acaba em 3 dias (' . date('d/m', $until) . '). Para não ficar sem ver, renove aqui: ' . $link . ' — pagando agora, os 30 dias somam a partir do vencimento, sem perder nenhum dia.'
+        ? 'Oi! Seu acesso ao perfil da Débora Lins acaba em 3 dias (' . date('d/m', $until) . '). Para não ficar sem ver, renove aqui: ' . $link . ' — pagando agora, os ' . plan_days_txt() . ' somam a partir do vencimento, sem perder nenhum dia.'
         : 'Oi! Seu acesso ao perfil da Débora Lins vence hoje (' . date('d/m', $until) . '). Renove aqui para continuar vendo tudo: ' . $link;
     $status = send_whatsapp_reminder($u, $msg);
     db()->prepare("INSERT OR IGNORE INTO reminders (user_id, kind, sub_until, status, created_at) VALUES (?,?,?,?,?)")

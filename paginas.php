@@ -2,11 +2,11 @@
 // Páginas institucionais (texto real deste site, ligado no rodapé e no sitemap)
 function page(string $slug): void {
     require __DIR__ . '/lib.php';
-    // Nº 320: preço exibido nestas páginas = preço ATUAL do plano no admin,
-    // nunca valor fixo no texto.
+    // Nº 326: preço/dias exibidos nestas páginas = ATUAIS do plano no admin,
+    // nunca valor fixo no texto (helpers de lib.php leem o banco na hora).
     $planPg = avulso_plan();
-    $pricePg = $planPg ? money((int)$planPg['price_cents']) : 'R$ 19,90';
-    $daysPg = $planPg ? (int)$planPg['days'] : 30;
+    $pricePg = plan_price_txt(); if ($pricePg === '') $pricePg = 'o valor atual do plano'; // nº 326: nunca valor fixo
+    $daysPg = plan_days();
     $pages = [
       'sobre' => ['Sobre — Débora Lins', 'O que é este site e como ele funciona.', '<h1>Sobre</h1><p>Este é o perfil oficial da criadora <strong>Débora Lins</strong> (@deboralins): um espaço de assinatura onde ela publica fotos e vídeos curtos exclusivos para os assinantes.</p><p>A vitrine é pública e limpa: você vê a capa, a foto de perfil, a bio e os contadores. As publicações marcadas como exclusivas aparecem borradas para quem não assina e ficam totalmente liberadas para quem tem assinatura ativa.</p><p>A assinatura é feita aqui mesmo, com confirmação automática do pagamento e liberação na hora, sem comprovante e sem espera.</p>'],
       'contato' => ['Contato — Débora Lins', 'Como falar com a equipe do site.', '<h1>Contato</h1><p>Para falar sobre sua assinatura, sua conta ou uma compra, envie e-mail para <a href="mailto:contato@' . ($_SERVER['HTTP_HOST'] ?? '') . '">o e-mail de contato exibido no rodapé do provedor</a> informando o celular cadastrado. Assinantes também falam com a Débora pelo bate-papo exclusivo dentro do site.</p>'],

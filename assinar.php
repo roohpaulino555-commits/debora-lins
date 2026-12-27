@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
         $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$uniq]); $order = $st->fetch(PDO::FETCH_ASSOC);
     }
     // Nº 319/320: cobrança criada pela API do LivePix com o valor TRAVADO
-    // do pedido — que é o preço ATUAL do plano no admin (hoje R$ 19,90),
+    // do pedido — que é o preço ATUAL do plano no admin (nº 326),
     // nunca um valor fixo no código — a pessoa cai NESSA cobrança, nunca na página
     // genérica de valor livre. Sem cobrança criada, nada de link genérico:
     // erro claro na tela e o motivo fica no registro de pagamentos.
@@ -48,8 +48,9 @@ $thumbs = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER B
 $thumbs = array_values(array_filter($thumbs, fn($p) => format_enabled((string)$p['kind'])));
 $thumbs = array_slice($thumbs, 0, 3);
 $avatar = setting('avatar_file');
-$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
-$days = $plan ? (int)$plan['days'] : 30;
+$priceTxt = plan_price_txt(); // nº 326: preco SEMPRE o atual do admin; sem plano, nenhum valor inventado
+$perDayTxt = plan_per_day_txt();
+$days = plan_days(); // nº 326: dias SEMPRE os atuais do admin
 $isRenew = $user && (int)$user['sub_until'] > 0;
 
 $icoBadge = '<svg class="ck-verified" viewBox="-2 -2 28 28" width="26" height="26" aria-label="Perfil verificado" overflow="visible"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
@@ -75,7 +76,7 @@ echo '<h1 class="ck-title">Desbloqueie tudo<br><span class="ck-agora">agora</spa
 echo '<p class="ck-sub">Assinatura mensal com acesso total</p>';
 if ($user && has_active_sub($user)) {
     $d = sub_days_left($user);
-    echo '<p class="sub-ok ck-note">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($d <= 5 ? ' — <strong>acaba em ' . $d . ($d === 1 ? ' dia' : ' dias') . '</strong>' : '') . '. Pagando agora, ganha mais 30 dias a partir dessa data.</p>';
+    echo '<p class="sub-ok ck-note">Seu acesso está ativo até ' . date('d/m/Y', (int)$user['sub_until']) . ($d <= 5 ? ' — <strong>acaba em ' . $d . ($d === 1 ? ' dia' : ' dias') . '</strong>' : '') . '. Pagando agora, ganha mais ' . $days . ' dias a partir dessa data.</p>';
 } elseif ($user && $isRenew) {
     echo '<p class="err ck-note">Seu acesso venceu. Pague de novo para voltar a ver tudo desbloqueado.</p>';
 }
@@ -96,7 +97,7 @@ echo '<ul class="ck-benefits">'
    . '</ul>';
 // Preço do template
 echo '<div class="ck-pricebox"><p class="ck-price">' . e($priceTxt) . ' <span class="ck-per">por<br>' . $days . ' dias</span></p>'
-   . '<p class="ck-perday">' . $icoHeart . '<span>menos de R$ 1 por dia</span></p></div>';
+   . '<p class="ck-perday">' . $icoHeart . '<span>' . ($perDayTxt !== '' ? 'sai por ' . e($perDayTxt) . ' por dia' : 'preço definido no plano atual') . '</span></p></div>';
 echo '<p class="ck-discreet">' . $icoShield . '<span>Pagamento discreto via Pix, ninguém fica sabendo</span></p>';
 // Botão verde do template — pagamento único do LivePix (modelo nº 270):
 // logado, o POST cria/reusa o pedido pendente e leva ao LivePix com ref.
@@ -110,7 +111,7 @@ if ($plan) {
 }
 echo '<div class="ck-notes">'
    . '<p>' . $icoBolt . '<span>Acesso liberado na hora que o Pix confirma</span></p>'
-   . '<p>' . $icoCal . '<span>Sem cobrança automática: acabou os 30 dias,<br>você decide se renova</span></p>'
+   . '<p>' . $icoCal . '<span>Sem cobrança automática: acabaram os ' . $days . ' dias,<br>você decide se renova</span></p>'
    . '</div>';
 echo '<div class="ck-trust">'
    . '<div>' . $icoLockSm . '<span>Compra segura</span></div>'

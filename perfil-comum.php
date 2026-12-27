@@ -12,7 +12,8 @@ $sub = has_active_sub($user);
 $cover = setting('cover_file');
 $avatar = setting('avatar_file');
 $plan = avulso_plan();
-$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
+$priceTxt = plan_price_txt(); // nº 326: preco SEMPRE o atual do admin; sem plano, o botao sai sem valor (nada inventado)
+$daysTxt = plan_days_txt();
 $allPosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $exclusivePosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
@@ -79,8 +80,8 @@ if (!$sub) {
     echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
        . '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>'
        . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
-    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
-       . '<p class="cta-note">Acesso a 30 dias de conteúdos diários</p>'
+    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
+       . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
        . '<a class="btn-chat" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 } else {
     // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão

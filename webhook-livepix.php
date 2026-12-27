@@ -55,7 +55,7 @@ if ($providerRef === '' && !empty($data['id']) && is_scalar($data['id'])) $provi
 if ($providerRef === '' && !empty($data['data']['id']) && is_scalar($data['data']['id'])) $providerRef = (string)$data['data']['id'];
 
 // Valor vindo no payload (legado): aceito SÓ se bater EXATAMENTE com o
-// esperado, em centavos (ex.: 1990) ou em reais (ex.: 19.90). Sem chute de escala.
+// esperado, em centavos ou em reais. Sem chute de escala.
 function webhook_amount_matches($v, int $expectedCents): bool {
     if (!is_numeric($v)) return false;
     $f = (float)$v;

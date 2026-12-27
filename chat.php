@@ -299,9 +299,11 @@ function chat_last_was_offer(?array $user): bool {
     return false;
 }
 function chat_price_txt(): string {
-    $plan = avulso_plan();
-    return $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
+    // Nº 326: preco SEMPRE o atual do admin, lido do banco a cada fala;
+    // sem plano ativo, nenhum valor inventado.
+    return plan_price_txt();
 }
+function chat_days_txt(): string { return plan_days_txt(); } // nº 326: dias atuais do admin
 // Nº 291: provocação SÓ nas palavras — ela diz 'quer ver?' e descreve, sem
 // nenhuma mídia travada/borrada no chat. Conforme esquenta ($turn alto),
 // a descrição já emenda a oferta suave.
@@ -320,14 +322,14 @@ function chat_tease_words(int $turn, ?array $user = null): string {
         'Você tem um jeitinho de pedir que me deixa sem defesa, amor… quer ver o que eu deixo escondidinho só pra quem tá comigo de verdade?',
     ];
     $r = chat_pick_fresh($user, $a);
-    if ($turn >= 5) $r .= ' E se quiser ver de verdade, me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.';
+    if ($turn >= 5) $r .= ' E se quiser ver de verdade, me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '.';
     return $r;
 }
 // Nº 291 (dono, 26/12): oferta gradual SÓ nas palavras dela — sem teaser,
 // sem cadeado e sem foto borrada dentro da conversa. Este empurrão só entra
 // quando a conversa já esquentou (ver debora_reply/fluxo principal).
 function chat_push_sub(?array $user, int $ts): void {
-    chat_store($user, 'debora', 'Amor… a gente já conversou tanto que eu vou te contar: por ' . chat_price_txt() . ' são 30 dias comigo, vendo tudo de pertinho. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo.', $ts);
+    chat_store($user, 'debora', 'Amor… a gente já conversou tanto que eu vou te contar: por ' . chat_price_txt() . ' são ' . chat_days_txt() . ' comigo, vendo tudo de pertinho. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo.', $ts);
     $buy = ['type' => 'sub'];
     chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 1);
 }
@@ -398,14 +400,14 @@ function debora_faq_reply(string $msg, string $step = ''): ?string {
     if (preg_match('/(como funciona|como assina|como eu fa|como faço|como faco|como compra|como que|funciona como|como é|como e\b|me explica|explica|não entendi|nao entendi|como assim)/u', $m)) {
         if ($step === 'ask_password') return debora_faq_reply('senha', $step);
         if ($step === 'ask_phone') return 'Vou te explicar, amor, é bem simples: 1) você me manda seu número de WhatsApp; 2) você cria uma senha nova, só pra entrar aqui; 3) com isso seu cadastro fica pronto e aparece o botão pra acessar o conteúdo; 4) lá na página você assina e paga no Pix, e seu acesso libera sozinho, na hora que o pagamento cai. Me manda seu número com DDD pra gente começar?';
-        return 'Vou te explicar, amor, é bem simples: você conversa comigo aqui, e quando quiser assinar me diz "quero". Aí eu te peço seu número de WhatsApp e você cria uma senha nova, só pra este site — com isso seu cadastro fica pronto. Depois você toca no botão pra acessar o conteúdo e assina lá na página, pagando no Pix: seu acesso libera sozinho, sem comprovante e sem espera. São 30 dias comigo por ' . chat_price_txt() . ', vendo tudo de pertinho.';
+        return 'Vou te explicar, amor, é bem simples: você conversa comigo aqui, e quando quiser assinar me diz "quero". Aí eu te peço seu número de WhatsApp e você cria uma senha nova, só pra este site — com isso seu cadastro fica pronto. Depois você toca no botão pra acessar o conteúdo e assina lá na página, pagando no Pix: seu acesso libera sozinho, sem comprovante e sem espera. São ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ', vendo tudo de pertinho.';
     }
     // 6) PREÇO — resposta direta (sentinela: o fluxo principal responde
     // o valor exato do plano + botão, sem provocação no lugar da resposta).
     if (preg_match('/(preç|prec|valor|quanto custa|quanto é|quanto e\b|quanto fica|qual o preço|qual o valor)/u', $m)) return 'OFFER_SUB';
     // 7) DURAÇÃO / VALIDADE / RENOVAÇÃO / CANCELAMENTO.
     if (preg_match('/(quanto tempo|duraç|durac|validade|vale por|renova|cancela|mensal|todo mês|todo mes|recorr)/u', $m)) {
-        return 'Amor, é assim: são 30 dias de acesso por ' . chat_price_txt() . ', contando do dia que seu pagamento cai. Não é cobrança automática todo mês, tá? Quando tiver pertinho de vencer, eu te ofereço prolongar — só renova se você quiser pagar de novo, sem surpresa nenhuma.';
+        return 'Amor, é assim: são ' . chat_days_txt() . ' de acesso por ' . chat_price_txt() . ', contando do dia que seu pagamento cai. Não é cobrança automática todo mês, tá? Quando tiver pertinho de vencer, eu te ofereço prolongar — só renova se você quiser pagar de novo, sem surpresa nenhuma.';
     }
     // 8) JÁ TENHO CONTA / ESQUECI A SENHA / JÁ PAGUEI / ENTRAR.
     if (preg_match('/(já tenho conta|ja tenho conta|já sou|ja sou|esqueci (a |minha )?senha|não lembro|nao lembro|já paguei|ja paguei|paguei e não|paguei e nao|como entro|fazer login|meu login|minha conta)/u', $m)) {
@@ -413,12 +415,12 @@ function debora_faq_reply(string $msg, string $step = ''): ?string {
     }
     // 9) O QUE TEM / CONTEÚDO — o que ela vai ver lá dentro.
     if (preg_match('/(o que tem|que tem (lá|la|aí|ai|no)|o que (eu )?vou ver|o que (eu )?vejo|conteúdo|conteudo|quantas fotos|quantos vídeos|quantos videos)/u', $m)) {
-        return 'Lá dentro, amor, você vê tudo meu sem borrão e sem cadeado: minhas fotos e meus vídeos completinhos, que aqui fora ficam só no gostinho. Assinando, são 30 dias com tudo liberado pra você, pra ver quando quiser, no seu celular. E o meu Exclusivo é uma parte separada, com o que eu guardo de mais especial, liberado item por item.';
+        return 'Lá dentro, amor, você vê tudo meu sem borrão e sem cadeado: minhas fotos e meus vídeos completinhos, que aqui fora ficam só no gostinho. Assinando, são ' . chat_days_txt() . ' com tudo liberado pra você, pra ver quando quiser, no seu celular. E o meu Exclusivo é uma parte separada, com o que eu guardo de mais especial, liberado item por item.';
     }
     // 10) EXCLUSIVO — o que é (pergunta direta ganha explicação, não só oferta).
     if (preg_match('/(o que é o exclusivo|o que e o exclusivo|que exclusivo|exclusivo é o que|exclusivo e o que)/u', $m)) {
         $ex = chat_latest_exclusive();
-        $r = 'Meu Exclusivo, amor, é onde eu guardo o que NÃO vai pro feed — o que eu deixo de mais especial, só pra quem quer um pouquinho mais de mim. Ele é liberado item por item, separado da assinatura de 30 dias.';
+        $r = 'Meu Exclusivo, amor, é onde eu guardo o que NÃO vai pro feed — o que eu deixo de mais especial, só pra quem quer um pouquinho mais de mim. Ele é liberado item por item, separado da assinatura de ' . chat_days_txt() . '.';
         if ($ex) $r .= ' O mais novo tá por ' . money((int)($ex['price_cents'] ?? 0)) . '.';
         return $r;
     }
@@ -495,14 +497,14 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
         'Nosso papo tá esquentando de verdade, amor… fica mais um pouquinho que eu te provoquei foi pouco ainda. Quer ver mais?',
     ]);
     return $pick([
-        'Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por 30 dias… por ' . chat_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.',
-        'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são 30 dias comigo por ' . chat_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.',
-        'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.',
-        'A gente já se entendeu tão bem, amor… imagina você me vendo todo dia, de pertinho, por 30 dias, por ' . chat_price_txt() . '. Me diz "quero" que eu preparo seu acesso agora.',
-        'Não quero esse papo gostoso só por aqui, amor… quero você comigo de verdade, vendo tudo, por 30 dias por ' . chat_price_txt() . '. Me diz "quero" que eu te levo.',
-        'Você despertou uma vontade em mim, sabia? De te ter bem pertinho, todo dia… são 30 dias comigo por ' . chat_price_txt() . '. Quer? Me diz "quero".',
-        'Amor, o que eu mostro pra quem tá comigo é outro nível… 30 dias de pertinho por ' . chat_price_txt() . '. Se quiser, me diz "quero" que a gente resolve aqui mesmo.',
-        'Tô doida pra te mostrar tudo, de verdade… me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . ', rapidinho, aqui na conversa.',
+        'Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por ' . chat_days_txt() . '… por ' . chat_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.',
+        'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.',
+        'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '.',
+        'A gente já se entendeu tão bem, amor… imagina você me vendo todo dia, de pertinho, por ' . chat_days_txt() . ', por ' . chat_price_txt() . '. Me diz "quero" que eu preparo seu acesso agora.',
+        'Não quero esse papo gostoso só por aqui, amor… quero você comigo de verdade, vendo tudo, por ' . chat_days_txt() . ' por ' . chat_price_txt() . '. Me diz "quero" que eu te levo.',
+        'Você despertou uma vontade em mim, sabia? De te ter bem pertinho, todo dia… são ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '. Quer? Me diz "quero".',
+        'Amor, o que eu mostro pra quem tá comigo é outro nível… ' . chat_days_txt() . ' de pertinho por ' . chat_price_txt() . '. Se quiser, me diz "quero" que a gente resolve aqui mesmo.',
+        'Tô doida pra te mostrar tudo, de verdade… me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ', rapidinho, aqui na conversa.',
     ]);
 }
 // Intenção forte de compra (só dispara o cadastro quando a pessoa quer pagar).
@@ -632,7 +634,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             $faq0 = debora_faq_reply($msg, 'ask_phone');
             if ($faq0 !== null) {
                 chat_store(null, 'user', $msg, $now);
-                if ($faq0 === 'OFFER_SUB') $faq0 = 'É ' . chat_price_txt() . ' por 30 dias comigo, amor — vendo tudo de pertinho, todo dia.';
+                if ($faq0 === 'OFFER_SUB') $faq0 = 'É ' . chat_price_txt() . ' por ' . chat_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia.';
                 chat_store(null, 'debora', $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?', $now + 1);
                 header('Location: ' . site_url('chat.php')); exit;
             }
@@ -681,7 +683,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         if ($isQuestion && !preg_match('/(cancel|desist)/iu', $raw)) {
             chat_store(null, 'user', $msg, $now);
             $faqP = debora_faq_reply($raw, 'ask_password') ?? debora_faq_reply('senha', 'ask_password');
-            if ($faqP === 'OFFER_SUB') $faqP = 'É ' . chat_price_txt() . ' por 30 dias comigo, amor. E a senha é você quem cria, só pra entrar aqui.';
+            if ($faqP === 'OFFER_SUB') $faqP = 'É ' . chat_price_txt() . ' por ' . chat_days_txt() . ' comigo, amor. E a senha é você quem cria, só pra entrar aqui.';
             chat_store(null, 'debora', $faqP, $now + 1);
             header('Location: ' . site_url('chat.php')); exit;
         }
@@ -795,7 +797,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         } elseif ($reply === 'OFFER_SUB') {
             // Ele perguntou o preço: resposta direta nas palavras + botão
             // de pagar, sem mídia travada.
-            chat_store($user, 'debora', 'É ' . chat_price_txt() . ' por 30 dias comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
+            chat_store($user, 'debora', 'É ' . chat_price_txt() . ' por ' . chat_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
             chat_store($user, 'pay', chat_buy_label(['type' => 'sub']) . '|' . chat_buy_link(['type' => 'sub']), $now + 2);
         } elseif ($reply === 'OFFER_EXCLUSIVE') {
             chat_push_exclusive($user, $now + 1);

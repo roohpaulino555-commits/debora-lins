@@ -9,7 +9,7 @@ return [
     'gsc_verification' => '', // tag de verificacao do Google Search Console (espaco reservado)
     // Pagamento: modelo AVULSO LivePix (decisao do dono nº 270, 2026-12-26,
     // substitui a assinatura recorrente do nº 262/263): pagamento UNICO no
-    // preco ATUAL do plano no admin (nº 320; hoje R$ 19,90) libera +30 dias;
+    // preco ATUAL do plano no admin (nº 326) libera +dias do plano atual;
     // evento de assinatura NAO libera acesso.
     // Mercado Pago PROIBIDO neste site (termos proíbem conteúdo adulto).
     // O link da pagina de pagamento e o segredo do webhook tambem podem ser

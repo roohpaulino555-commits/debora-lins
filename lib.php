@@ -145,9 +145,8 @@ function db(): PDO {
     // assinatura. Quem já pagou NÃO perde nada: sub_until de ninguém muda aqui.
     // Nº 320 (dono, 27/12): o PREÇO não é fixo no código — quem manda é o
     // valor salvo pelo dono no ADMIN (plans.price_cents). Estas migrações
-    // NUNCA sobrescrevem o preço de um plano que já existe; o valor 1990
-    // abaixo é só a SEMENTE de um banco novo (o preço que o dono deixou no
-    // admin em 27/12), editável no admin a qualquer hora.
+    // NUNCA sobrescrevem o preço de um plano que já existe; o valor da
+    // semente abaixo é só o inicial de um banco novo, editável no admin.
     if ((string)$pdo->query("SELECT v FROM settings WHERE k='avulso270'")->fetchColumn() !== '1') {
         $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
         $st->execute(); $pid = $st->fetchColumn();
@@ -177,36 +176,25 @@ function db(): PDO {
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('plano_unico271','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
-    // Nº 320 (dono, 27/12) — CORREÇÃO do nº 319: o nº 319 travou o plano em
-    // R$ 29,90 no código e a migração dele ('trava2990_319') sobrescrevia o
-    // preço que o dono colocou no admin (hoje R$ 19,90). ISSO FOI REVOGADO:
-    // nenhuma migração muda mais o price_cents de plano existente. Esta
-    // migração só (a) marca a do nº 319 como superada, pra ela nunca rodar,
-    // e (b) garante que existe o plano de 30 dias ativo, SEM tocar no preço
-    // dele. A trava que continua valendo é a da COBRANÇA (nº 319): o valor
-    // cobrado é exatamente o valor do pedido, e o pedido nasce (ou é
-    // atualizado, se ainda pendente) com o preço ATUAL do admin.
+    // Nº 326 (dono, 27/12) — REGRA PERMANENTE de preco: nenhuma migracao
+    // muda price_cents de plano existente, nunca. O preco que vale e SEMPRE
+    // o que o dono salvou no admin (plans.price_cents), lido na hora por
+    // plan_price_txt()/plan_price_cents(). A migracao antiga que forcava um
+    // valor foi REMOVIDA. Esta etapa so garante que existe um plano ativo,
+    // sem tocar no preco nem nos dias dele.
     if ((string)$pdo->query("SELECT v FROM settings WHERE k='preco_admin_320'")->fetchColumn() !== '1') {
-        $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
+        $st = $pdo->prepare("SELECT id FROM plans ORDER BY id LIMIT 1");
         $st->execute(); $pid = $st->fetchColumn();
         if ($pid) {
-            $pdo->prepare("UPDATE plans SET label='30 dias', active=1 WHERE id=?")->execute([$pid]);
-            $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
-            // Desfaz SÓ o estrago do nº 319, uma única vez: se a migração
-            // dele já rodou no servidor e flipou o plano pra 2990, volta
-            // pro valor que o dono afirmou no nº 320 ter posto no admin
-            // hoje (R$ 19,90). Qualquer OUTRO valor no admin é respeitado
-            // como está — e depois desta migração, nenhuma outra mexe.
-            $pdo->prepare("UPDATE plans SET price_cents=1990 WHERE id=? AND price_cents=2990")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET active=1 WHERE id=?")->execute([$pid]);
         } else {
             $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 1990, 1)")->execute();
-            $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('trava2990_319','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('preco_admin_320','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
     // Plano inicial único (só entra se ainda não existir nenhum plano;
-    // preço-semente = valor atual do admin em 27/12, editável no admin)
+    // preço-semente inicial, editável no admin — nunca sobrescreve plano existente)
     if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
         $st->execute(['30 dias', 30, 1990]);
@@ -322,7 +310,7 @@ function notify_new_registration(array $u): void {
 function notify_new_subscription(array $u, string $planLabel, int $amountCents, string $orderUniq): void {
     owner_notify_user($u, 'assinatura',
         'Nova assinatura paga',
-        (string)($u['phone'] ?? '') . ' assinou ' . ($planLabel !== '' ? $planLabel : '30 dias') . ' — ' . money($amountCents) . ' confirmados em ' . date('d/m/Y H:i') . '.',
+        (string)($u['phone'] ?? '') . ' assinou ' . ($planLabel !== '' ? $planLabel : plan_days_txt()) . ' — ' . money($amountCents) . ' confirmados em ' . date('d/m/Y H:i') . '.',
         'assinatura:order:' . $orderUniq);
 }
 function notify_new_exclusive(array $u, int $amountCents, string $buyUniq): void {
@@ -646,7 +634,7 @@ function chat_buy_link(array $buy): string {
     return site_url('assinar.php');
 }
 function chat_buy_label(array $buy): string {
-    return (($buy['type'] ?? 'sub') === 'exclusive') ? 'Pagar e liberar este item exclusivo' : 'Pagar e liberar meus 30 dias';
+    return (($buy['type'] ?? 'sub') === 'exclusive') ? 'Pagar e liberar este item exclusivo' : 'Pagar e liberar meus ' . plan_days_txt(); // nº 326: dias do admin
 }
 // Nº 289 (dono, 26/12): FINALIZAÇÃO dentro da conversa — depois de celular
 // + senha (conta criada na hora), o pagamento Pix daquele pedido é GERADO
@@ -914,12 +902,30 @@ function public_subscribers_count(int $real): int {
 
 // ---------- Modelo avulso nº 270: 30 dias por pagamento único ----------
 function avulso_plan(): ?array {
-    $st = db()->prepare("SELECT * FROM plans WHERE active=1 AND days=30 ORDER BY id LIMIT 1");
-    $st->execute(); $p = $st->fetch(PDO::FETCH_ASSOC);
-    if ($p) return $p;
-    $st = db()->prepare("SELECT * FROM plans WHERE active=1 ORDER BY days LIMIT 1");
+    // Nº 326: plano unico = o plano ATIVO do admin (primeiro por id). Sem
+    // travar dias nem preco no codigo: o que o dono salvar no admin e o
+    // que vale, na hora, em todo o site.
+    $st = db()->prepare("SELECT * FROM plans WHERE active=1 ORDER BY id LIMIT 1");
     $st->execute(); return $st->fetch(PDO::FETCH_ASSOC) ?: null;
 }
+// ---------- Nº 326 (dono, 27/12): PRECO/DIAS = FONTE UNICA NO ADMIN ----------
+// Regra permanente: mudou o preco (ou os dias) no admin, TUDO acompanha
+// sozinho — cobranca, botao de assinar, pagina de vendas, checkout, termos,
+// FAQ, conta, lembretes e TODAS as falas da conversa (assinatura e itens do
+// Exclusivo). Nenhum preco pode ficar escrito fixo em codigo ou texto:
+// todo lugar que mostra preco/dias usa ESTES helpers, que leem o banco na
+// hora (plans.price_cents / plans.days; Exclusivo: posts.price_cents).
+// Sem plano ativo, o preco NAO e inventado: volta '' e a tela omite o valor.
+function plan_price_cents(): ?int { $p = avulso_plan(); return $p ? (int)$p['price_cents'] : null; }
+function plan_price_txt(): string { $c = plan_price_cents(); return $c === null ? '' : money($c); }
+function plan_days(): int { $p = avulso_plan(); return $p ? max(0, (int)$p['days']) : 0; }
+function plan_days_txt(): string { $d = plan_days(); return $d > 0 ? $d . ' dias' : 'o periodo do plano'; }
+function plan_per_day_txt(): string {
+    $c = plan_price_cents(); $d = plan_days();
+    if ($c === null || $d <= 0) return '';
+    return money((int)round($c / $d));
+}
+function exclusive_price_txt(array $p): string { return money((int)($p['price_cents'] ?? 0)); }
 function has_exclusive_access(?array $u, array $p): bool {
     if (!$u) return false;
     if (is_owner($u) || is_owner_test($u)) return true;
