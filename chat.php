@@ -142,6 +142,16 @@ function chat_preview_already_sent(?array $user): bool {
     }
     return (int)$st->fetchColumn() > 0;
 }
+// Nº 316: a prévia está DISPONÍVEL pra mandar agora? (foto definida no
+// admin, arquivo existe de verdade no servidor e ainda não foi nesta
+// conversa). É a mesma conferência do chat_send_preview, exposta pra o
+// fluxo decidir a PRIMEIRA oportunidade sem tentar às cegas.
+function chat_preview_available(?array $user): bool {
+    $f = basename(trim(setting('chat_preview_file', '')));
+    if ($f === '' || $f === '.' || $f === '..') return false;
+    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
+    return !chat_preview_already_sent($user);
+}
 function chat_send_preview(?array $user, int $ts): bool {
     $f = basename(trim(setting('chat_preview_file', '')));
     if ($f === '' || $f === '.' || $f === '..') return false;
@@ -152,7 +162,9 @@ function chat_send_preview(?array $user, int $ts): bool {
     // admin, nº 294) com a fala 'aqui tem muito mais do que você imagina.
     // Você gostaria de ver mais?' e logo abaixo aparece o BOTÃOZINHO de
     // resposta 'Sim' pra pessoa tocar (mensagem 'quick': rótulo|link).
-    chat_store($user, 'debora', 'Aqui tem muito mais do que você imagina. Você gostaria de ver mais?', $ts + 1);
+    // Nº 316: a emenda nomeia o SITE, como o dono pediu ('tem muito mais
+    // no site'), pra instigar e conduzir pra assinatura.
+    chat_store($user, 'debora', 'Aqui tem muito mais do que você imagina, amor… no meu site tem muito mais de mim te esperando. Você gostaria de ver mais?', $ts + 1);
     chat_store($user, 'quick', 'Sim|' . site_url('chat.php?sim=1'), $ts + 2);
     // A conversa fica ESPERANDO o Sim: tocar no botão (GET sim=1) ou
     // digitar 'Sim' leva direto pro cadastro na conversa (passo abaixo).
@@ -580,6 +592,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             }
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'user', $msg, $now);
+            // Nº 316: aceite/interesse já nesta primeira etapa também é
+            // primeira oportunidade — manda a prévia do admin na hora
+            // (uma vez por conversa) em vez de responder só nas palavras.
+            if ((chat_is_acceptance($msg) || chat_buy_intent($msg)) && chat_send_preview(null, $now + 1)) {
+                header('Location: ' . site_url('chat.php')); exit;
+            }
             $turn0 = chat_user_msg_count(null);
             try { $r = debora_reply($msg, $turn0, '', $user); } catch (Throwable $ex) { $r = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
             if ($r === 'TEASE_WORDS') {
@@ -677,8 +695,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         }
         header('Location: ' . site_url('chat.php')); exit;
     }
+    // Nº 316 (dono, 27/12): PRIMEIRA OPORTUNIDADE de verdade — aceite
+    // claro ('sim', 'quero', 'mostra', 'manda'…) com a prévia ainda não
+    // enviada MANDA A PRÉVIA na hora, mesmo que a última fala dela não
+    // tenha sido uma oferta formal. Antes esse aceite só avançava se a
+    // fala anterior contivesse 'quer ver' etc.; senão a conversa seguia
+    // e a foto só aparecia no turno 5+ (ou nunca).
+    if (chat_is_acceptance($msg) && chat_preview_available($user)) {
+        chat_store($user, 'user', $msg, $now);
+        chat_send_preview($user, $now + 1);
+        header('Location: ' . site_url('chat.php')); exit;
+    }
     chat_store($user, 'user', $msg, $now);
     $intent = chat_buy_intent($msg);
+    // Nº 316: intenção de compra/ver tudo é a primeira oportunidade por
+    // excelência — ANTES de ir direto pro cadastro, ela MANDA A PRÉVIA
+    // do admin (se definida e ainda não enviada) e espera o Sim do
+    // fluxo do nº 298, que é quem começa o cadastro. Antes, 'quero
+    // assinar'/'quero ver tudo' pulava a prévia inteira.
+    if ($intent && chat_preview_available($user)) {
+        $_SESSION['chat_buy'] = $intent;
+        chat_send_preview($user, $now + 1);
+        header('Location: ' . site_url('chat.php')); exit;
+    }
     if ($intent && !$user) {
         $_SESSION['chat_buy'] = $intent;
         $_SESSION['chat_step'] = 'ask_phone';
@@ -727,10 +766,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             // Nº 291: NADA de oferta automática a cada poucas mensagens —
             // ela só entra aos poucos nas próprias respostas dela (acima),
             // conforme a conversa esquenta.
-            // Nº 293: conversa quente (turn >= 5) também é momento da
-            // prévia: se ainda não foi nesta conversa, ela manda a foto
-            // definida no admin + a pergunta, uma única vez.
-            if ($turn >= 5) chat_send_preview($user, $now + 2);
+            // Nº 293/316: PRIMEIRA oportunidade também é a conversa
+            // esquentando — se a fala dela acabou de provocar com
+            // 'quer ver?' (banco dos turnos 3-4) ou o papo já passou do
+            // comecinho (turn >= 3), ela MANDA a prévia do admin logo em
+            // seguida, uma única vez por conversa. Antes o corte era
+            // turn >= 5 e a provocação dos turnos 3-4 ficava só nas
+            // palavras, adiando/perdendo o momento do interesse.
+            $rl = mb_strtolower($reply);
+            if ($turn >= 3 || str_contains($rl, 'quer ver') || str_contains($rl, 'te mostrar')) chat_send_preview($user, $now + 2);
         }
     }
     header('Location: ' . site_url('chat.php')); exit;
