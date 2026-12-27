@@ -537,7 +537,18 @@ $monthStart = (int)strtotime(date('Y-m-01 00:00:00', $nowT));
 $todayStart = (int)strtotime('today', $nowT);
 $yestStart = $todayStart - 86400;
 $revMonth = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$monthStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$monthStart AND $testFilter)")->fetchColumn();
-$revToday = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$todayStart AND $testFilter)")->fetchColumn();
+// Nº 345 (dono, 27/12): VENDIDO HOJE — (a) ANTES de somar, reconcilia as
+// vendas pendentes recentes (assinatura e Exclusivo): venda confirmada
+// no provedor conta AQUI no mesmo momento, mesmo se o webhook atrasou;
+// (b) a soma do dia NÃO usa o $testFilter: a compra de TESTE do dono
+// também conta (é venda confirmada do dia — nº 344 só a marcava na
+// listagem, mas ela sumia deste total); só a conta do dono (is_owner)
+// fica fora, como sempre; (c) o valor exibido é o LÍQUIDO do dono:
+// soma bruta do dia menos os 5% da taxa do LivePix (net_after_livepix).
+reconcile_recent_pending_sales();
+$todayFilter345 = "COALESCE(u.is_owner,0)=0";
+$revTodayGross345 = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$todayStart AND $todayFilter345) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$todayStart AND $todayFilter345)")->fetchColumn();
+$revToday = net_after_livepix_cents($revTodayGross345);
 $revYest = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$yestStart AND o.paid_at<$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$yestStart AND x.paid_at<$todayStart AND $testFilter)")->fetchColumn();
 $salesCount = (int)db()->query("SELECT (SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND $testFilter) + (SELECT COUNT(*) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND $testFilter)")->fetchColumn();
 // Nº 305: visitas e cliques no botão de comprar — REAIS, contados pelo site (site_stats).
@@ -664,7 +675,7 @@ echo '<section data-panel="geral"><div class="a296-stats">'
    . '<div class="a296-stat"><span class="a296-ico">' . $iEye . '</span><span class="a296-lab">Visitas hoje</span><strong class="a296-num">' . $stats305['visits_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['visits_total'] . '</span></div>'
    . '<div class="a296-stat"><span class="a296-ico">' . $iClick . '</span><span class="a296-lab">Cliques em comprar hoje</span><strong class="a296-num">' . $stats305['buy_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['buy_total'] . '</span></div>'
    . '</div>'
-   . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">&larr;&nbsp; Ontem: ' . money($revYest) . '</span></div></div>'
+   . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje (líquido)</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">Já sem os 5% do LivePix &middot; Ontem: ' . money($revYest) . '</span></div></div>'
    . $funnelHtml338
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';
 if (!$lastSales) {

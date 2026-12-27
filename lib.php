@@ -876,6 +876,10 @@ function site_self_heal(bool $force = false): array {
         try {
             $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($pend as $po) if (reconcile_pending_order($po)) $fixes[] = 'Assinatura do pedido ' . $po['uniq'] . ' estava paga mas não tinha ativado (webhook não chegou); confirmei na API e ativei — já consta nos assinantes do admin.';
+            // Nº 345: idem compras do Exclusivo — venda paga sem webhook
+            // também reconcilia, pra contar no 'Vendido hoje' na hora.
+            $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($pendX as $px) if (reconcile_pending_exclusive($px)) $fixes[] = 'Compra do Exclusivo ' . $px['uniq'] . ' estava paga mas não tinha liberado (webhook não chegou); confirmei na API e liberei — já conta no Vendido hoje do admin.';
         } catch (Throwable $ex) {}
         // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
         $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
@@ -1638,6 +1642,53 @@ function reconcile_pending_order(array $order): bool {
     if ($stt !== '' && !in_array($stt, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) return false;
     if ($stt === '') return false; // API sem status explícito de pago: nada ativado sem confirmação (sem log por tentativa — a página de confirmação tenta a cada 3s)
     return activate_paid_order($order, $pid, 'reconciliação nº 344');
+}
+// ---------- Nº 345 (dono, 27/12): VENDIDO HOJE = LÍQUIDO, COM TESTE ----------
+// (1) LÍQUIDO: o 'Vendido hoje' do admin mostra quanto ficou pro dono,
+// já sem os 5% da taxa do LivePix. O desconto é sobre a SOMA do dia
+// (somou as vendas, desconta 5%, mostra o líquido) — nunca o bruto.
+// (2) TESTE CONTA NO VENDIDO HOJE: a compra de teste do dono é venda
+// confirmada e entra na soma do dia igual às outras (o filtro que
+// excluía is_test/telefone de teste NÃO vale pro 'Vendido hoje').
+// (3) NO MESMO MOMENTO: venda paga mas ainda 'pending' porque o webhook
+// não chegou é reconciliada na hora (assinatura E item do Exclusivo)
+// antes do admin somar — ver reconcile_recent_pending_sales().
+function net_after_livepix_cents(int $grossCents): int {
+    if ($grossCents <= 0) return 0;
+    return (int)round($grossCents * 0.95);
+}
+function activate_paid_exclusive(array $buy, string $providerRef, string $source): bool {
+    if ((string)($buy['status'] ?? '') === 'paid') return true;
+    db()->prepare("UPDATE exclusive_purchases SET status='paid', paid_at=?, provider_ref=? WHERE id=? AND status<>'paid'")
+        ->execute([time(), $providerRef !== '' ? $providerRef : (string)($buy['provider_id'] ?? ''), (int)$buy['id']]);
+    $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([(int)$buy['user_id']]);
+    if ($bu = $st->fetch(PDO::FETCH_ASSOC)) notify_new_exclusive($bu, (int)$buy['amount_cents'], (string)$buy['uniq']);
+    chat_end_conversation_for_user((int)$buy['user_id']);
+    pay_log('exclusivo liberado (via ' . $source . '): item ' . ($buy['post_id'] ?? '?') . ' compra ' . ($buy['uniq'] ?? '?'));
+    return true;
+}
+function reconcile_pending_exclusive(array $buy): bool {
+    if ((string)($buy['status'] ?? '') !== 'pending') return (string)($buy['status'] ?? '') === 'paid';
+    $pid = (string)($buy['provider_id'] ?? '');
+    if ($pid === '') return false;
+    $pay = livepix_get_payment($pid);
+    if ($pay === null) return false;
+    if ((int)$pay['amount_cents'] !== (int)$buy['amount_cents']) {
+        pay_log('nº 345: reconciliação do Exclusivo recusada — valor da cobrança ' . $pid . ' (' . $pay['amount_cents'] . ') difere da compra ' . $buy['uniq'] . ' (' . $buy['amount_cents'] . ')');
+        return false;
+    }
+    $stt = (string)($pay['status'] ?? '');
+    if ($stt === '' || !in_array($stt, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) return false;
+    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345');
+}
+function reconcile_recent_pending_sales(): void {
+    try {
+        $since = time() - 7 * 86400;
+        $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND provider_id<>'' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($pend as $po) reconcile_pending_order($po);
+        $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND provider_id<>'' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($pendX as $px) reconcile_pending_exclusive($px);
+    } catch (Throwable $ex) {}
 }
 // ---------- Nº 320 (dono, 27/12): preço SEMPRE o atual do ADMIN ----------
 // Pedido/compra PENDENTE acompanha o preço que o dono salvar no admin:
