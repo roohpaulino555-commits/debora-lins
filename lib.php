@@ -295,6 +295,36 @@ function age_gate_url(string $next = ''): string {
     $n = age_next_path($next);
     return site_url('idade.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
 }
+// ---------- Nº 307 (dono, 27/12): chat só na PRIMEIRA visita ----------
+// Complementa o nº 301: a CONVERSA é a entrada só de quem entra pela
+// PRIMEIRA vez neste aparelho/navegador. Da SEGUNDA vez em diante, a
+// entrada padrão (index) vai DIRETO pra página de compra (assinar.php),
+// sem passar pela conversa de novo. O reconhecimento é por cookie
+// persistente neste aparelho/navegador, na mesma base dos demais cookies
+// longos do site (login persistente de 120 dias / dl_vid e chat_guest de
+// 1 ano): vale o marcador próprio dl_seen E, pra quem já visitava o site
+// antes desta regra, os sinais que a primeira visita já deixou gravados
+// (dl_vid da visita, chat_guest da conversa, age18 da porta do conteúdo
+// ou o remember do login). Quem chega ao chat.php pelo LINK DIRETO
+// continua abrindo a conversa normalmente (histórico salvo, nº 295) —
+// esta regra muda só a ENTRADA padrão. Assinante segue sem chat (nº 283).
+function entry_seen_before(): bool {
+    if ((string)($_COOKIE['dl_seen'] ?? '') === '1') return true;
+    if (!empty($_COOKIE['dl_vid']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['dl_vid'])) return true;
+    if (!empty($_COOKIE['chat_guest']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['chat_guest'])) return true;
+    if ((string)($_COOKIE['age18'] ?? '') === '1') return true;
+    if (!empty($_COOKIE['remember'])) return true;
+    return false;
+}
+function entry_mark_seen(): void {
+    if ((string)($_COOKIE['dl_seen'] ?? '') === '1') return;
+    $_COOKIE['dl_seen'] = '1';
+    if (!headers_sent() && PHP_SAPI !== 'cli') {
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        setcookie('dl_seen', '1', ['expires' => time() + 60*60*24*365, 'path' => '/',
+            'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+    }
+}
 function logout_user(): void {
     start_session();
     if (!empty($_COOKIE['remember'])) {
