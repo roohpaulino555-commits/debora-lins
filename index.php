@@ -67,7 +67,7 @@ $fmtCount = function (int $n): string {
     return (string)$n;
 };
 
-head('Débora Lins (@deboralins)', 'Perfil oficial da Débora Lins: fotos e vídeos exclusivos para assinantes. Acesso de 30 dias por R$ 29,90.');
+head('Débora — WhatsApp da Débora', 'Converse com a Débora no WhatsApp.');
 echo '<main class="profile' . ($sub ? ' profile-sub' : ' profile-visitor') . '">';
 // CAPA do template: degradê rosa com ondas, avatar sobreposto, ações sobre a capa
 echo '<div class="cover' . ($sub ? ' cover-sub' : '') . '"' . ($cover ? ' style="background-image:url(' . e(site_url('uploads/' . $cover)) . ')"' : '') . ' role="img" aria-label="Capa do perfil">';
