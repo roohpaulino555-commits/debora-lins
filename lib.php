@@ -41,6 +41,28 @@ function db(): PDO {
     // marcação também vale pelo número em is_owner_test()/registro.
     $pdo->prepare("UPDATE users SET is_test=1 WHERE phone=? AND COALESCE(is_test,0)<>1")
         ->execute(['85991886568']);
+    // Nº 331 (dono, 27/12): BASE DE CONTATOS PERMANENTE — TODO WhatsApp
+    // cadastrado no site fica guardado AQUI pra sempre, mesmo se a
+    // assinatura vencer: é a base que o dono vai usar no futuro pra
+    // marketing. Tabela PRÓPRIA (contacts), separada da conta: nada
+    // apaga linha dela (vencimento, logout e troca de senha não tocam
+    // nela) e o cadastro é único por número (UNIQUE), sem duplicar.
+    // Origem do cadastro: 'conversa' (cadastro feito na conversa) ou
+    // 'login' (cadastro feito na página de login/entrar.php).
+    $pdo->exec("CREATE TABLE IF NOT EXISTS contacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE NOT NULL,
+        user_id INTEGER DEFAULT 0, origin TEXT DEFAULT '',
+        first_at INTEGER NOT NULL, last_at INTEGER NOT NULL)");
+    // Preenchimento retroativo idempotente: conta que já existia antes
+    // desta base entra nela uma vez (INSERT OR IGNORE pelo UNIQUE do
+    // número), com origem genérica 'cadastro' — a origem precisa
+    // (conversa/login) só existe pros cadastros novos, gravada na hora
+    // por contact_save(). Conta do dono (e-mail) e conta de teste do
+    // dono NÃO entram: não são contatos de marketing.
+    $pdo->exec("INSERT OR IGNORE INTO contacts (phone, user_id, origin, first_at, last_at)
+        SELECT phone, id, 'cadastro', created_at, created_at FROM users
+        WHERE COALESCE(is_owner,0)=0 AND COALESCE(is_test,0)=0
+          AND phone<>'85991886568' AND phone GLOB '[0-9]*' AND length(phone) BETWEEN 10 AND 13");
     $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         token_hash TEXT NOT NULL, expires INTEGER NOT NULL)");
@@ -392,6 +414,46 @@ function notify_new_registration(array $u): void {
         (string)($u['phone'] ?? '') . ' criou uma conta em ' . date('d/m/Y H:i', (int)($u['created_at'] ?? time())) . '.',
         'cadastro:user:' . (int)($u['id'] ?? 0));
 }
+// ---------- Nº 331: base de contatos permanente (WhatsApp) ----------
+// Guarda (ou atualiza) um WhatsApp na base de contatos. Chamado na
+// CRIAÇÃO da conta nos DOIS caminhos: conversa (create_account_from_chat,
+// origin='conversa') e página de login (entrar.php, origin='login').
+// Idempotente: número repetido NÃO duplica — atualiza conta/última vez
+// e PRESERVA a origem primeira (foi lá que o cadastro nasceu). Nunca
+// apaga: contato fica pra sempre, mesmo com a assinatura vencida.
+function contact_save(string $phoneRaw, string $origin, int $userId = 0): void {
+    try {
+        $phone = preg_replace('/\D/', '', $phoneRaw);
+        if (strlen($phone) < 10 || strlen($phone) > 13) return;
+        if ($phone === '85991886568') return; // conta de teste do dono: fora da base de marketing
+        if (!in_array($origin, ['conversa', 'login'], true)) $origin = 'cadastro';
+        $now = time();
+        db()->prepare("INSERT INTO contacts (phone, user_id, origin, first_at, last_at) VALUES (?,?,?,?,?)
+            ON CONFLICT(phone) DO UPDATE SET
+              user_id=CASE WHEN excluded.user_id>0 THEN excluded.user_id ELSE contacts.user_id END,
+              origin=CASE WHEN contacts.origin IN ('conversa','login') THEN contacts.origin ELSE excluded.origin END,
+              last_at=excluded.last_at")
+            ->execute([$phone, $userId, $origin, $now, $now]);
+    } catch (Throwable $ex) {}
+}
+// Lista da base pro admin: número, origem e a CATEGORIA calculada na
+// hora do estado REAL da conta (sub_until > agora = assinante; venceu
+// ou nunca pagou = não assinante) — a categoria muda sozinha com o
+// tempo, o CONTATO nunca sai da lista.
+function contacts_list(): array {
+    $rows = db()->query("SELECT c.*, COALESCE(u.sub_until,0) AS sub_until
+        FROM contacts c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.first_at DESC")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$r) {
+        $r['is_sub'] = (int)($r['sub_until'] ?? 0) > time();
+        $r['origin_label'] = match ((string)($r['origin'] ?? '')) {
+            'conversa' => 'Cadastro na conversa',
+            'login' => 'Cadastro na página de login',
+            default => 'Cadastro no site',
+        };
+    }
+    unset($r);
+    return $rows ?: [];
+}
 // Assinatura PAGA confirmada — chamada SÓ na transição pendente->pago
 // (webhook), então renovação também avisa e repetição não duplica.
 function notify_new_subscription(array $u, string $planLabel, int $amountCents, string $orderUniq): void {
@@ -675,6 +737,7 @@ function create_account_from_chat(string $phoneRaw, string $pass): array {
     db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
         ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
     $uid = (int)db()->lastInsertId();
+    contact_save($phone, 'conversa', $uid); // nº 331: WhatsApp guardado pra sempre na base de contatos
     // O histórico da conversa de visitante passa pra conta recém-criada.
     db()->prepare("UPDATE chat_messages SET user_id=?, guest_key='' WHERE guest_key=?")
         ->execute([$uid, chat_guest_key()]);

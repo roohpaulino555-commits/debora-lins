@@ -367,6 +367,10 @@ if ($convSel !== '' && preg_match('/^(u-\d+|g-[a-f0-9]{6,64}|g-sem-chave)$/', $c
     $convDetail = $st->fetchAll(PDO::FETCH_ASSOC);
 }
 $teachings328 = chat_teachings_active();
+// Nº 331: BASE DE CONTATOS permanente — todo WhatsApp cadastrado
+// (conversa ou página de login), pra sempre, mesmo vencido.
+$contacts331 = contacts_list();
+$contactsSub331 = count(array_filter($contacts331, fn($c) => !empty($c['is_sub'])));
 // ===== Nº 296 (dono, 26/12): ADMIN EM ABAS no design APROVADO =====
 // Visão geral e Conteúdo IDÊNTICAS às imagens de referência
 // (debora-design-admin-inicial.webp / debora-design-admin-conteudo.webp).
@@ -613,7 +617,20 @@ echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-
    . '<p><button type="button" class="a296-mini" data-goto="conversas">Abrir a aba Conversas &rsaquo;</button></p></div></section>';
 
 // ---------- ABA CONVERSAS (nº 328: separadas por aparelho/pessoa + Ensinar) ----------
-echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
+// Nº 331: BASE DE CONTATOS no topo da aba — a lista permanente de
+// WhatsApps pra marketing futuro: número, categoria (selo nº 330, do
+// estado real da conta na hora) e de onde veio o cadastro. Contato
+// NUNCA sai daqui: assinatura vencida só muda o selo pra NÃO ASSINANTE.
+echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Base de contatos (WhatsApp)</h2><span class="a296-pill a296-pill-r">' . count($contacts331) . (count($contacts331) === 1 ? ' contato' : ' contatos') . '</span></div>'
+   . '<p class="hint">Todo WhatsApp que o site pega fica guardado <strong>pra sempre</strong> nesta base — cadastro feito <strong>na conversa</strong> e cadastro feito <strong>na página de login</strong> — mesmo se a assinatura vencer (o contato fica, só o selo muda pra NÃO ASSINANTE). É a sua base pra enviar marketing no futuro: <strong>' . count($contacts331) . ' contatos</strong> · ' . $contactsSub331 . ' assinantes · ' . (count($contacts331) - $contactsSub331) . ' não assinantes. Nada apaga contato daqui.</p>';
+if (!$contacts331) echo '<p>Nenhum contato ainda — o primeiro cadastro do site já entra aqui sozinho.</p>';
+foreach ($contacts331 as $ct331) {
+    $subTxt331 = !empty($ct331['is_sub'])
+        ? ' · assinatura ativa até ' . date('d/m/Y', (int)$ct331['sub_until'])
+        : ((int)($ct331['sub_until'] ?? 0) > 0 ? ' · assinatura vencida em ' . date('d/m/Y', (int)$ct331['sub_until']) : ' · ainda não assinou');
+    echo '<p class="a296-row"><strong>' . e($ct331['phone']) . '</strong> ' . $convBadge330(!empty($ct331['is_sub'])) . '<span>' . e($ct331['origin_label']) . $subTxt331 . ' · na base desde ' . date('d/m/Y', (int)$ct331['first_at']) . '</span></p>';
+}
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
    . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela. O selo <strong>ASSINANTE</strong> / <strong>NÃO ASSINANTE</strong> (nº 330) sai do estado real da conta na hora: pagou e está dentro da validade = ASSINANTE; nunca pagou ou venceu = NÃO ASSINANTE.</p>';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 foreach ($convs328 as $cv) {

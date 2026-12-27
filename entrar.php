@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                 db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
                     ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
                 $newUid = (int)db()->lastInsertId();
+                contact_save($phone, 'login', $newUid); // nº 331: WhatsApp guardado pra sempre na base de contatos
                 // Nº 323: cadastro novo cai na hora no sininho do dono
                 // (e alimenta o vigia da Central nº 249).
                 notify_new_registration(['id' => $newUid, 'phone' => $phone, 'is_owner' => 0, 'is_test' => $isTest, 'created_at' => time()]);
