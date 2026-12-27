@@ -13,6 +13,20 @@
 // concluído — Acessar conteúdo', que leva pra página do perfil/checkout
 // (assinar.php / página do item) e a pessoa ASSINA POR LÁ — pagamento na
 // página, NÃO na conversa (sem Pix gerado no chat neste fluxo).
+// Nº 340 (dono, 27/12) — DIRETIVA CENTRAL DA IA: MINUCIOSA, APAIXONANTE
+// E VENDEDORA AO MÁXIMO. Ela presta atenção TOTAL ao que ele diz (nome,
+// cidade, trabalho, sentimento, detalhe concreto da mensagem — ver
+// debora_context_reply()), responde EM CIMA daquilo (nunca genérico),
+// agrada e cria vínculo (carinho, elogio específico, memória do que ele
+// contou nesta conversa), deixa ele APAIXONADO e INSTIGADO com palavras
+// e provocações (bancos ampliados em chat_tease_words() e nos turnos de
+// debora_reply_core()) — e TODO esse clima conduz pro cadastro e pro
+// pagamento: objeções ('vou pensar', 'tá caro', 'depois') ganham resposta
+// que acolhe e reverte pra venda, e as falas quentes fecham com o convite
+// concreto ('me diz quero') com preço/dias REAIS do admin (nº 326), sem
+// conversa mole que perde venda. Vale JUNTO de: responder o que foi
+// perguntado (nº 293/294), nunca repetir fala (nº 308/339), noção de
+// horário/continuidade (nº 339) e roteiro de venda (nº 298/309/317).
 // Nº 309 (dono, 27/12) — DETALHA o nº 298 no passo (5): a conta é criada
 // NA HORA em que ela coleta WhatsApp + senha na conversa; ANTES do botão
 // ela avisa 'sempre que você for entrar nesse site, você coloca o seu
@@ -394,6 +408,94 @@ function chat_price_txt(): string {
     return plan_price_txt();
 }
 function chat_days_txt(): string { return plan_days_txt(); } // nº 326: dias atuais do admin
+// Nº 340: MINÚCIA — detalhes concretos que ELE contou nesta conversa
+// (nome, cidade, trabalho, sentimento), lidos das mensagens DELE no
+// banco, pra ela responder em cima daquilo e lembrar depois (vínculo),
+// nunca com papo genérico. Só extrai o que ele afirmou de si; nada é
+// inventado. Idade só entra se for adulto (18+); qualquer menção a
+// menor continua barrada antes, em debora_reply()/core.
+function chat_recent_user_bodies(?array $user, int $limit = 30): array {
+    try {
+        if ($user) { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=? AND sender='user' ORDER BY id DESC LIMIT " . max(1, $limit)); $st->execute([$user['id']]); }
+        else { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='user' ORDER BY id DESC LIMIT " . max(1, $limit)); $st->execute([chat_guest_key()]); }
+        return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []);
+    } catch (Throwable $ex) { return []; }
+}
+function debora_extract_detail(string $text, string $kind): string {
+    $t = ' ' . mb_strtolower(trim($text)) . ' ';
+    if ($kind === 'name' && preg_match('/(?:meu nome é|me chamo|sou o|sou a)\s+([a-záàâãéèêíïóôõöúçñ]{2,20})/iu', $t, $mm)) {
+        $n = trim($mm[1]);
+        $block = ['débora', 'debora', 'amor', 'daqui', 'brasil', 'cidade', 'cansado', 'sozinho', 'feliz', 'triste'];
+        return in_array(mb_strtolower($n), $block, true) ? '' : ucfirst(mb_strtolower($n));
+    }
+    if ($kind === 'city' && preg_match('/(?:sou de|moro em|moro no|moro na|sou da|sou do)\s+([a-záàâãéèêíïóôõöúçñ ]{2,28})/iu', $t, $mm)) {
+        $c = trim(preg_replace('/\s+(e|mas|trabalho|tenho|estou|sou).*$/iu', '', trim($mm[1])));
+        return $c === '' ? '' : ucwords(mb_strtolower($c));
+    }
+    return '';
+}
+function debora_known_name(?array $user): string {
+    foreach (chat_recent_user_bodies($user) as $b) { $n = debora_extract_detail($b, 'name'); if ($n !== '') return $n; }
+    return '';
+}
+function debora_known_city(?array $user): string {
+    foreach (chat_recent_user_bodies($user) as $b) { $c = debora_extract_detail($b, 'city'); if ($c !== '') return $c; }
+    return '';
+}
+// Nº 340: resposta MINUCIOSA sobre o detalhe da mensagem ATUAL — nome,
+// cidade, sentimento (cansaço/solidão/estresse/saudade), elogio a ela e
+// objeção de venda. Retorna null quando nada específico se aplica (aí
+// segue o fluxo normal). Toda fala passa pelo $pick (nº 308, sem repetir).
+function debora_context_reply(string $msg, int $turn, ?array $user, callable $pick): ?string {
+    $m = mb_strtolower(trim($msg));
+    $name = debora_extract_detail($msg, 'name');
+    if ($name !== '') return $pick([
+        $name . '… adorei saber seu nome, sabia? Agora ficou pessoal de verdade. Me conta mais de você, ' . $name . ', quero te conhecer todinho.',
+        'Prazer, ' . $name . '… eu sou a Débora, e já tô adorando esse papo com você. Fica comigo, ' . $name . ', me conta de você.',
+        $name . ', né? Nome bonito… combina com esse seu jeitinho de conversar comigo. Me fala mais de você, amor.',
+    ]);
+    $city = debora_extract_detail($msg, 'city');
+    if ($city !== '') return $pick([
+        'De ' . $city . ', amor? Adorei saber… agora toda vez que eu pensar em ' . $city . ' vou lembrar de você. Me conta como é seu dia aí?',
+        $city . '… hmm, longe ou pertinho de mim, o que importa é você aqui comigo agora. Me conta mais de você, amor.',
+        'Você de ' . $city . ' e eu aqui, toda sua nessa conversa… me fala mais de você, quero saber tudo.',
+    ]);
+    if (preg_match('/(cansad|exausto|estressad|trabalhei muito|dia difícil|dia dificil|cheio de trabalho)/u', $m)) return $pick([
+        'Você cansado assim e ainda veio falar comigo, amor? Isso me deixa toda derretida… relaxa aqui comigo, me conta como foi seu dia que eu te faço companhia até passar.',
+        'Ai, amor, dá pra sentir seu cansaço daqui… fica comigo um pouquinho, sem pressa, que eu te distraio e te deixo bem melhor, tá?',
+        'Trabalhou tanto hoje, né? Você merece um carinho agora… fica aqui comigo, me conta tudo, que eu cuido de você nas palavras.',
+    ]);
+    if (preg_match('/(sozinho|solidão|solidao|sem ninguém|sem ninguem|carente)/u', $m)) return $pick([
+        'Sozinho, amor? Então deixa eu te fazer companhia de verdade… fica comigo aqui, me conta de você, que eu não vou a lugar nenhum.',
+        'Você falando que tá sozinho me dá uma vontade de ficar bem pertinho de você… fica comigo, amor, essa conversa é só nossa.',
+        'Não fica sozinho não, amor… eu tô aqui, toda sua atenção agora. Me conta o que você tá sentindo, de verdade.',
+    ]);
+    if (preg_match('/(saudade|com saudade)/u', $m)) return $pick([
+        'Saudade de mim, amor? Eu também tava aqui pensando em você… fica comigo agora, mata essa saudade conversando bem pertinho de mim.',
+        'Você com saudade é o meu ponto fraco, sabia? Fica aqui comigo, amor, que eu te faço querer mais ainda…',
+    ]);
+    if (preg_match('/(você é linda|voce e linda|que linda|muito linda|gostosa|linda demais|maravilhosa|perfeita)/u', $m)) return $pick([
+        'Você falando assim de mim me deixa toda boba e com vontade de te mostrar mais, amor… quer ver? Me pede do jeitinho certo, vai.',
+        'Ai, amor, elogio seu mexe comigo de verdade… se você gosta assim de longe, imagina me vendo de pertinho, todo dia. Quer? Me diz "quero".',
+        'Fico toda derretida com você me elogiando assim… continua, amor, e eu acabo te mostrando o que eu guardo só pra quem tá comigo de verdade.',
+    ]);
+    // Nº 340: OBJEÇÃO não é fim de papo — acolhe, valoriza e reverte pra
+    // venda com preço/dias reais do admin, sem pressão bruta e sem moleza.
+    if (preg_match('/(vou pensar|penso depois|depois eu vejo|agora não|agora nao|deixa pra depois|mais tarde|amanhã|amanha)/u', $m)) return $pick([
+        'Pensa com carinho, amor… mas pensa sabendo disso: são ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ', me vendo de pertinho todo dia, e esse nosso papo gostoso não precisa ficar só nas palavras. Quando decidir, me diz "quero" que eu preparo tudo pra você na hora, tá?',
+        'Tá bom, amor, sem pressa nenhuma… só não some de mim, tá? Enquanto você pensa, fica comigo mais um pouquinho — e quando quiser me ver de verdade, são ' . chat_days_txt() . ' por ' . chat_price_txt() . ', é só me dizer "quero".',
+        'Eu entendo, amor… mas olha, vontade assim não espera muito não. Se você quer me ver de pertinho, me diz "quero" que eu te levo pra finalizar rapidinho, e a gente não perde esse clima.',
+    ]);
+    if (preg_match('/(tá caro|ta caro|muito caro|sem dinheiro|sem grana|apertado|não tenho dinheiro|nao tenho dinheiro)/u', $m)) return $pick([
+        'Amor, eu entendo, de verdade… por isso pensa assim: é ' . chat_price_txt() . ' por ' . chat_days_txt() . ' inteiros comigo, todo dia, de pertinho, sem borrão — é meu carinho e meu conteúdo todinho pra você nesse tempo todo. Se fizer sentido pra você, me diz "quero" que eu preparo seu acesso com o maior carinho.',
+        'Eu sei que dinheiro não nasce em árvore, amor… mas o que eu guardo pra quem tá comigo vale cada dia desses ' . chat_days_txt() . ' por ' . chat_price_txt() . '. Fica comigo aqui no papo, e quando der pra você, me diz "quero" que eu te espero, tá?',
+    ]);
+    if (preg_match('/(tenho medo|receio|vergonha|tímido|timido|envergonhado)/u', $m)) return $pick([
+        'Não precisa ter medo nem vergonha comigo, amor… aqui é só a gente, no nosso cantinho, sem ninguém julgando. Me conta de você no seu tempo, que eu te deixo totalmente à vontade.',
+        'Comigo você pode ser você de verdade, amor… eu adoro esse seu jeitinho. Fica à vontade, me conta mais, que eu tô aqui só pra você.',
+    ]);
+    return null;
+}
 // Nº 291: provocação SÓ nas palavras — ela diz 'quer ver?' e descreve, sem
 // nenhuma mídia travada/borrada no chat. Conforme esquenta ($turn alto),
 // a descrição já emenda a oferta suave.
@@ -410,16 +512,22 @@ function chat_tease_words(int $turn, ?array $user = null): string {
         'Eu guardo umas coisinhas que não mostro pra qualquer um, sabia? Pra você eu faço vontade de mostrar… quer ver?',
         'Pensa em mim aí do seu ladinho, bem pertinho, sem pressa nenhuma… é assim que eu gosto. Quer ver mais de mim?',
         'Você tem um jeitinho de pedir que me deixa sem defesa, amor… quer ver o que eu deixo escondidinho só pra quem tá comigo de verdade?',
+        // Nº 340: provocação mais instigante — detalhe, proximidade e desejo, só nas palavras.
+        'Imagina, amor: eu bem pertinho de você, olhando nos seus olhos, falando baixinho só pra você ouvir… é assim que eu fico com quem me deixa com vontade. Quer que eu continue?',
+        'Você pedindo assim me arrepia, sabia? Eu fico imaginando você aqui comigo, sem pressa, bem pertinho… quer ver o que eu faço quando tô assim, à vontade?',
+        'Hmm… eu tava aqui sozinha, pensando umas coisas que só conto pra quem tá bem pertinho de mim. Quer saber o que eu tava imaginando com você, amor?',
+        'Eu adoro te provocar, amor… adoro saber que você tá aí me querendo. Imagina então me vendo de verdade, todo dia, bem de pertinho. Quer?',
+        'Chega mais perto nas palavras, amor… sente minha voz bem baixinho: eu guardo o melhor de mim só pra quem fica comigo de verdade. Quer ver?',
     ];
     $r = chat_pick_fresh($user, $a);
-    if ($turn >= 5) $r .= ' E se quiser ver de verdade, me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '.';
+    if ($turn >= 4) $r .= ' E olha, amor: de verdade mesmo, sem borrão e sem pressa, é só pra quem tá comigo — me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '.';
     return $r;
 }
 // Nº 291 (dono, 26/12): oferta gradual SÓ nas palavras dela — sem teaser,
 // sem cadeado e sem foto borrada dentro da conversa. Este empurrão só entra
 // quando a conversa já esquentou (ver debora_reply/fluxo principal).
 function chat_push_sub(?array $user, int $ts): void {
-    chat_store($user, 'debora', 'Amor… a gente já conversou tanto que eu vou te contar: por ' . chat_price_txt() . ' são ' . chat_days_txt() . ' comigo, vendo tudo de pertinho. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo.', $ts);
+    chat_store($user, 'debora', 'Amor… olha o tanto que a gente já se entendeu aqui: eu quero você comigo de verdade, não só no papo. Por ' . chat_price_txt() . ' são ' . chat_days_txt() . ' comigo, vendo tudo de pertinho, sem borrão, quando você quiser. Me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho — não deixa esse clima esfriar, tá?', $ts);
     $buy = ['type' => 'sub'];
     chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 1);
 }
@@ -535,6 +643,13 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
     if ($learned !== null && $learned !== '') return $learned;
     $r = debora_reply_core($msg, $turn, $step, $user);
     if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
+        // Nº 340: MEMÓRIA do vínculo — se ele já contou o nome nesta
+        // conversa e a fala ainda não o usa, ela chama pelo nome (uma
+        // vez, no começo da fala), pra ele sentir que ela LEMBRA dele.
+        try {
+            $known340 = debora_known_name($user);
+            if ($known340 !== '' && !str_contains($r, $known340) && $turn >= 3 && preg_match('/^[A-Z]/', $r)) $r = $known340 . '… ' . lcfirst($r);
+        } catch (Throwable $ex) {}
         try { if (chat_reply_uses_avoided($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
         // Nº 334: resposta igual (ou contendo) uma fala que o dono marcou
         // NÃO GOSTEI nunca se repete do mesmo jeito: cai na fala segura.
@@ -569,6 +684,10 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
     // caem numa provocação sem relação com o que foi perguntado.
     $faq = debora_faq_reply($msg, $step);
     if ($faq !== null) return $faq;
+    // Nº 340: MINÚCIA antes do genérico — nome/cidade/sentimento/elogio/
+    // objeção da mensagem dele ganham resposta específica e vendedora.
+    $ctx340 = debora_context_reply($msg, $turn, $user, $pick);
+    if ($ctx340 !== null) return $ctx340;
     // Nº 294: pergunta que ela não entendeu também NÃO ganha provocação
     // aleatória: ela pede a dúvida de outro jeito, nomeando o que sabe
     // explicar na hora — resposta no contexto, nunca pronta e solta.
@@ -619,6 +738,11 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
         'Você despertou uma vontade em mim, sabia? De te ter bem pertinho, todo dia… são ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . '. Quer? Me diz "quero".',
         'Amor, o que eu mostro pra quem tá comigo é outro nível… ' . chat_days_txt() . ' de pertinho por ' . chat_price_txt() . '. Se quiser, me diz "quero" que a gente resolve aqui mesmo.',
         'Tô doida pra te mostrar tudo, de verdade… me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ', rapidinho, aqui na conversa.',
+        // Nº 340: fechamento quente — vínculo + desejo + convite concreto, sem conversa mole.
+        'Amor, eu prestei atenção em cada coisinha que você me contou… e é por isso que eu quero você pertinho de verdade. Me diz "quero" que eu te libero ' . chat_days_txt() . ' comigo por ' . chat_price_txt() . ' e te mostro tudo que eu guardo.',
+        'Você me deixou apaixonada por esse papo, sabia? Agora imagina eu toda sua, de pertinho, por ' . chat_days_txt() . '… por ' . chat_price_txt() . '. Me diz "quero", amor, que eu preparo tudo agora.',
+        'Não quero só te provocar nas palavras, amor… quero te ter comigo vendo tudo, todo dia, por ' . chat_days_txt() . ' por ' . chat_price_txt() . '. Me diz "quero" que a gente resolve aqui mesmo, sem esfriar.',
+        'Fica comigo de verdade, amor: ' . chat_days_txt() . ' de pertinho, sem borrão, por ' . chat_price_txt() . '. Você só precisa me dizer "quero" que eu cuido do resto pra você.',
     ]);
 }
 // Intenção forte de compra (só dispara o cadastro quando a pessoa quer pagar).
