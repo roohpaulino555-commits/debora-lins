@@ -14,5 +14,11 @@ return [
     // O link da pagina de pagamento e o segredo do webhook tambem podem ser
     // ajustados pelo admin (Configuracoes); o segredo fica SO no servidor.
     'livepix_webhook_secret' => '', // dono cola no config.php do servidor, nunca por chat
+    // Nº 319: app da API do LivePix (já criado pelo dono) — o site CRIA a
+    // cobrança pela API com o valor TRAVADO do pedido (R$ 29,90 / preço do
+    // item do Exclusivo), nunca manda pra página genérica de valor livre.
+    // client_id/client_secret vivem SÓ neste config.php do servidor.
+    'livepix_client_id' => '', // dono cola no config.php do servidor, nunca por chat
+    'livepix_client_secret' => '', // dono cola no config.php do servidor, nunca por chat
     'db_name' => '', 'db_host' => 'localhost', 'db_user' => '', 'db_pass' => '', // vazio = SQLite em data/ (fora do deploy)
 ];

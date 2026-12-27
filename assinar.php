@@ -6,7 +6,6 @@ $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 // MODELO NOVO nº 270: pagamento AVULSO único — 30 dias, sem assinatura recorrente.
 $plan = avulso_plan();
-$livepix = trim(setting('livepix_url', ''));
 
 if (is_owner_test($user)) {
     head('Acesso liberado — Débora Lins', 'Conta do dono com acesso permanente.');
@@ -24,15 +23,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
         $uniq = 'dl' . $user['id'] . 'p' . (int)$plan['id'] . 't' . time() . bin2hex(random_bytes(3));
         db()->prepare("INSERT INTO orders (uniq, user_id, plan_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
             ->execute([$uniq, $user['id'], (int)$plan['id'], (int)$plan['price_cents'], time()]);
-        $order = ['uniq' => $uniq];
+        $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$uniq]); $order = $st->fetch(PDO::FETCH_ASSOC);
     }
-    if ($livepix) {
-        $sep = str_contains($livepix, '?') ? '&' : '?';
-        header('Location: ' . $livepix . $sep . 'ref=' . urlencode($order['uniq']));
-    } else {
-        header('Location: ' . site_url('confirmar.php?o=' . urlencode($order['uniq'])));
-    }
-    exit;
+    // Nº 319: cobrança criada pela API do LivePix com o valor TRAVADO do
+    // pedido (R$ 29,90) — a pessoa cai NESSA cobrança, nunca na página
+    // genérica de valor livre. Sem cobrança criada, nada de link genérico:
+    // erro claro na tela e o motivo fica no registro de pagamentos.
+    $checkout = $order ? livepix_checkout_for_order($order) : null;
+    if ($checkout) { header('Location: ' . $checkout); exit; }
+    pay_log('compra sem cobrança: pedido ' . ($order['uniq'] ?? '?') . ' ficou pendente, sem redirecionar pra página genérica');
+    head('Pagamento indisponível — Débora Lins', 'Tente de novo em instantes.');
+    echo '<main class="plans"><h1>Pagamento indisponível no momento</h1><p class="err">Não consegui gerar a sua cobrança de ' . e(money((int)$plan['price_cents'])) . ' agora. Seu pedido ficou salvo e nada foi cobrado — toque em Pagar com Pix de novo em alguns instantes.</p><a class="btn-main" href="' . e(site_url('assinar.php')) . '">Voltar e tentar de novo</a></main>';
+    foot(); exit;
 }
 // Nº 287 (dono, 26/12): checkout com o DESIGN APROVADO
 // (files/design-mockups/debora-design-checkout.webp) — layout, textos e

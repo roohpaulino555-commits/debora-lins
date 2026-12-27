@@ -66,6 +66,13 @@ function db(): PDO {
         user_id INTEGER NOT NULL, plan_id INTEGER NOT NULL,
         amount_cents INTEGER NOT NULL, status TEXT DEFAULT 'pending', -- pending|paid
         provider_ref TEXT DEFAULT '', created_at INTEGER NOT NULL, paid_at INTEGER DEFAULT 0)");
+    // Nº 319 (dono, 27/12): cobrança LivePix criada pela API, por pedido —
+    // provider_id = id da cobrança na API e checkout_url = endereço DESSA
+    // cobrança (valor travado). Bancos já existentes ganham as colunas.
+    $ocols = $pdo->query("PRAGMA table_info(orders)")->fetchAll(PDO::FETCH_ASSOC);
+    $onames = array_column($ocols, 'name');
+    if (!in_array('provider_id', $onames, true)) $pdo->exec("ALTER TABLE orders ADD COLUMN provider_id TEXT DEFAULT ''");
+    if (!in_array('checkout_url', $onames, true)) $pdo->exec("ALTER TABLE orders ADD COLUMN checkout_url TEXT DEFAULT ''");
     $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         sender TEXT NOT NULL, -- user|debora
@@ -104,6 +111,11 @@ function db(): PDO {
         user_id INTEGER NOT NULL, post_id INTEGER NOT NULL,
         amount_cents INTEGER NOT NULL, status TEXT DEFAULT 'pending',
         provider_ref TEXT DEFAULT '', created_at INTEGER NOT NULL, paid_at INTEGER DEFAULT 0)");
+    // Nº 319: idem orders — cobrança da API por compra do Exclusivo.
+    $xcols = $pdo->query("PRAGMA table_info(exclusive_purchases)")->fetchAll(PDO::FETCH_ASSOC);
+    $xnames = array_column($xcols, 'name');
+    if (!in_array('provider_id', $xnames, true)) $pdo->exec("ALTER TABLE exclusive_purchases ADD COLUMN provider_id TEXT DEFAULT ''");
+    if (!in_array('checkout_url', $xnames, true)) $pdo->exec("ALTER TABLE exclusive_purchases ADD COLUMN checkout_url TEXT DEFAULT ''");
     $pdo->exec("CREATE TABLE IF NOT EXISTS reminders (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         kind TEXT NOT NULL, sub_until INTEGER NOT NULL, status TEXT DEFAULT '',
@@ -530,7 +542,6 @@ function chat_buy_label(array $buy): string {
 // Retorna o link direto do Pix (LivePix com a referência do pedido) ou,
 // sem LivePix configurado, a página de confirmação daquele pedido.
 function chat_pix_link(array $user, array $buy): string {
-    $livepix = trim(setting('livepix_url', ''));
     if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
         $pid = (int)$buy['id'];
         $st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$pid]);
@@ -542,10 +553,11 @@ function chat_pix_link(array $user, array $buy): string {
             $uniq = 'dx' . $user['id'] . 'x' . $pid . 't' . time() . bin2hex(random_bytes(3));
             db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
                 ->execute([$uniq, $user['id'], $pid, (int)$p['price_cents'], time()]);
-            $b = ['uniq' => $uniq];
+            $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$uniq]); $b = $st->fetch(PDO::FETCH_ASSOC);
         }
-        if ($livepix) return $livepix . (str_contains($livepix, '?') ? '&' : '?') . 'ref=' . urlencode((string)$b['uniq']);
-        return site_url('confirmar-exclusivo.php?o=' . urlencode((string)$b['uniq']));
+        // Nº 319: link da cobrança da API (valor travado); sem API, volta
+        // pra página do item no próprio site — NUNCA pra página genérica.
+        return livepix_checkout_for_exclusive($b) ?: site_url('exclusivo.php?id=' . $pid);
     }
     $plan = avulso_plan();
     if (!$plan) return site_url('assinar.php');
@@ -555,10 +567,140 @@ function chat_pix_link(array $user, array $buy): string {
         $uniq = 'dl' . $user['id'] . 'p' . (int)$plan['id'] . 't' . time() . bin2hex(random_bytes(3));
         db()->prepare("INSERT INTO orders (uniq, user_id, plan_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
             ->execute([$uniq, $user['id'], (int)$plan['id'], (int)$plan['price_cents'], time()]);
-        $o = ['uniq' => $uniq];
+        $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$uniq]); $o = $st->fetch(PDO::FETCH_ASSOC);
     }
-    if ($livepix) return $livepix . (str_contains($livepix, '?') ? '&' : '?') . 'ref=' . urlencode((string)$o['uniq']);
-    return site_url('confirmar.php?o=' . urlencode((string)$o['uniq']));
+    return livepix_checkout_for_order($o) ?: site_url('assinar.php');
+}
+// ---------- Nº 319 (dono, 27/12): cobrança LivePix pela API, valor TRAVADO ----------
+// DEFEITO corrigido: o site mandava a pessoa pra página GENÉRICA do LivePix
+// (livepix.gg/deboralins, formulário de doação com valor livre) — ela tinha
+// que digitar o preço e podia pagar qualquer valor. Agora o site CRIA a
+// cobrança pela API oficial do LivePix (app do dono): POST /v2/payments com
+// amount em CENTAVOS travado no preço do pedido, guarda o id da cobrança
+// (provider_id) amarrado àquele pedido/conta e manda a pessoa pro
+// redirectUrl DESSA cobrança (livepix.gg/pay/<id>), onde o valor já vem
+// pronto e não muda. Credenciais (client_id/client_secret do app) vivem SÓ
+// no config.php do servidor — nunca no GitHub, no chat ou no banco.
+function livepix_api_base(): string {
+    $b = trim((string)(cfg()['livepix_api_base'] ?? ''));
+    return rtrim($b !== '' ? $b : 'https://api.livepix.gg', '/');
+}
+function livepix_configured(): bool {
+    return trim((string)(cfg()['livepix_client_id'] ?? '')) !== '' && trim((string)(cfg()['livepix_client_secret'] ?? '')) !== '';
+}
+function livepix_http(string $method, string $url, array $headers, ?string $body): array {
+    $headers[] = 'Accept: application/json';
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 10]);
+        if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return [$code, $res === false ? '' : (string)$res];
+    }
+    $ctx = stream_context_create(['http' => ['method' => $method, 'header' => implode("\r\n", $headers),
+        'content' => $body ?? '', 'timeout' => 20, 'ignore_errors' => true]]);
+    $res = @file_get_contents($url, false, $ctx); $code = 0;
+    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $mm)) $code = (int)$mm[1];
+    return [$code, $res === false ? '' : (string)$res];
+}
+function livepix_access_token(bool $force = false): ?string {
+    if (!livepix_configured()) return null;
+    if (!$force) {
+        $tok = trim(setting('livepix_token', '')); $exp = (int)setting('livepix_token_exp', '0');
+        if ($tok !== '' && $exp > time() + 60) return $tok;
+    }
+    $cid = trim((string)cfg()['livepix_client_id']); $sec = trim((string)cfg()['livepix_client_secret']);
+    $scope = 'payments:create payments:read';
+    // Caminho 1 (SDK oficial v2): oauth.livepix.gg/oauth2/token, form com credenciais.
+    $tokenUrl = trim((string)(cfg()['livepix_token_url'] ?? ''));
+    $attempts = [];
+    if ($tokenUrl !== '') $attempts[] = [$tokenUrl, 'form'];
+    $attempts[] = ['https://oauth.livepix.gg/oauth2/token', 'form'];
+    $attempts[] = ['https://api.livepix.gg/oauth/token', 'basic'];
+    foreach ($attempts as [$url, $mode]) {
+        if ($mode === 'form') {
+            $body = http_build_query(['grant_type' => 'client_credentials', 'client_id' => $cid, 'client_secret' => $sec, 'scope' => $scope]);
+            $headers = ['Content-Type: application/x-www-form-urlencoded'];
+        } else {
+            $body = http_build_query(['grant_type' => 'client_credentials', 'scope' => $scope]);
+            $headers = ['Content-Type: application/x-www-form-urlencoded', 'Authorization: Basic ' . base64_encode($cid . ':' . $sec)];
+        }
+        [$code, $res] = livepix_http('POST', $url, $headers, $body);
+        $j = json_decode($res, true) ?: [];
+        $tok = (string)($j['access_token'] ?? $j['data']['access_token'] ?? '');
+        if ($code >= 200 && $code < 300 && $tok !== '') {
+            $expIn = (int)($j['expires_in'] ?? 3600);
+            set_setting('livepix_token', $tok);
+            set_setting('livepix_token_exp', (string)(time() + max(60, $expIn - 60)));
+            return $tok;
+        }
+        pay_log('LivePix token falhou (' . $url . ', HTTP ' . $code . '): ' . substr($res, 0, 200));
+    }
+    return null;
+}
+// Cria a cobrança na API com o valor TRAVADO (centavos) e devolve
+// [provider_id, redirectUrl] ou null (erro registrado no pay_log).
+function livepix_create_payment(int $amountCents, string $redirectUrl): ?array {
+    if ($amountCents <= 0) { pay_log('LivePix: valor inválido pra cobrança (' . $amountCents . ')'); return null; }
+    $tok = livepix_access_token();
+    if (!$tok) { pay_log('LivePix: sem token — credenciais da API ausentes ou recusadas no config.php do servidor'); return null; }
+    $payload = json_encode(['amount' => $amountCents, 'currency' => 'BRL', 'redirectUrl' => $redirectUrl]);
+    [$code, $res] = livepix_http('POST', livepix_api_base() . '/v2/payments',
+        ['Authorization: Bearer ' . $tok, 'Content-Type: application/json'], $payload);
+    if ($code === 401) { // token vencido no meio do caminho: renova 1 vez
+        $tok = livepix_access_token(true);
+        if ($tok) [$code, $res] = livepix_http('POST', livepix_api_base() . '/v2/payments',
+            ['Authorization: Bearer ' . $tok, 'Content-Type: application/json'], $payload);
+    }
+    $j = json_decode($res, true) ?: [];
+    $d = $j['data'] ?? $j;
+    $id = (string)($d['id'] ?? $d['reference'] ?? '');
+    $url = (string)($d['redirectUrl'] ?? '');
+    if ($code >= 200 && $code < 300 && $id !== '' && $url !== '' && str_starts_with($url, 'https://')) {
+        return ['id' => $id, 'url' => $url];
+    }
+    pay_log('LivePix criar cobrança falhou (HTTP ' . $code . ', ' . $amountCents . ' centavos): ' . substr($res, 0, 300));
+    return null;
+}
+// Consulta um pagamento na API (valor em centavos) — é a conferência de
+// valor do webhook, porque o evento do webhook NÃO traz o valor.
+function livepix_get_payment(string $paymentId): ?array {
+    $tok = livepix_access_token();
+    if (!$tok || $paymentId === '') return null;
+    [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId),
+        ['Authorization: Bearer ' . $tok], null);
+    if ($code === 401) {
+        $tok = livepix_access_token(true);
+        if ($tok) [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId),
+            ['Authorization: Bearer ' . $tok], null);
+    }
+    $j = json_decode($res, true) ?: [];
+    $d = $j['data'] ?? $j;
+    if ($code >= 200 && $code < 300 && isset($d['amount']) && is_numeric($d['amount'])) {
+        return ['id' => (string)($d['id'] ?? $paymentId), 'amount_cents' => (int)$d['amount'],
+            'reference' => (string)($d['reference'] ?? '')];
+    }
+    pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
+    return null;
+}
+// Endereço da cobrança DESTE pedido: reusa a cobrança já criada (pedido
+// pendente não gera cobrança nova) ou cria uma nova com o valor do pedido.
+function livepix_checkout_for_order(array $order): ?string {
+    if (!empty($order['checkout_url']) && !empty($order['provider_id'])) return (string)$order['checkout_url'];
+    $pay = livepix_create_payment((int)$order['amount_cents'], site_url('confirmar.php?o=' . urlencode((string)$order['uniq'])));
+    if (!$pay) return null;
+    db()->prepare("UPDATE orders SET provider_id=?, checkout_url=? WHERE id=?")
+        ->execute([$pay['id'], $pay['url'], (int)$order['id']]);
+    return $pay['url'];
+}
+function livepix_checkout_for_exclusive(array $buy): ?string {
+    if (!empty($buy['checkout_url']) && !empty($buy['provider_id'])) return (string)$buy['checkout_url'];
+    $pay = livepix_create_payment((int)$buy['amount_cents'], site_url('confirmar-exclusivo.php?o=' . urlencode((string)$buy['uniq'])));
+    if (!$pay) return null;
+    db()->prepare("UPDATE exclusive_purchases SET provider_id=?, checkout_url=? WHERE id=?")
+        ->execute([$pay['id'], $pay['url'], (int)$buy['id']]);
+    return $pay['url'];
 }
 function csrf(): string {
     start_session();

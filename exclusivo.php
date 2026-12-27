@@ -20,7 +20,6 @@ if (!$p) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.')
 // Nº 285: item de formato desmarcado no admin some também do Exclusivo público.
 if (!format_enabled((string)$p['kind']) && !is_owner($user)) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
 if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('') . '#exclusivo'); exit; }
-$livepix = trim(setting('livepix_url', ''));
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
     $st->execute([$user['id'], $id]); $buy = $st->fetch(PDO::FETCH_ASSOC);
@@ -28,15 +27,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $uniq = 'dx' . $user['id'] . 'x' . $id . 't' . time() . bin2hex(random_bytes(3));
         db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
             ->execute([$uniq, $user['id'], $id, (int)$p['price_cents'], time()]);
-        $buy = ['uniq' => $uniq];
+        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$uniq]); $buy = $st->fetch(PDO::FETCH_ASSOC);
     }
-    if ($livepix) {
-        $sep = str_contains($livepix, '?') ? '&' : '?';
-        header('Location: ' . $livepix . $sep . 'ref=' . urlencode($buy['uniq']));
-    } else {
-        header('Location: ' . site_url('confirmar-exclusivo.php?o=' . urlencode($buy['uniq'])));
-    }
-    exit;
+    // Nº 319: cobrança da API com o preço TRAVADO deste item — nunca a
+    // página genérica de valor livre do LivePix.
+    $checkout = $buy ? livepix_checkout_for_exclusive($buy) : null;
+    if ($checkout) { header('Location: ' . $checkout); exit; }
+    pay_log('exclusivo sem cobrança: compra ' . ($buy['uniq'] ?? '?') . ' ficou pendente, sem redirecionar pra página genérica');
+    head('Pagamento indisponível — Débora Lins', 'Tente de novo em instantes.');
+    echo '<main class="plans"><h1>Pagamento indisponível no momento</h1><p class="err">Não consegui gerar a cobrança de ' . e(money((int)$p['price_cents'])) . ' deste item agora. Nada foi cobrado — tente de novo em alguns instantes.</p><a class="btn-main" href="' . e(site_url('exclusivo.php?id=' . $id)) . '">Voltar e tentar de novo</a></main>';
+    foot(); exit;
 }
 head('Conteúdo exclusivo — Débora Lins', 'Conteúdo exclusivo vendido separadamente, por item.');
 echo '<main class="plans"><h1>Conteúdo exclusivo</h1>'

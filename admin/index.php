@@ -238,7 +238,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         elseif ($label && $price > 0) db()->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)")->execute([$label, $days, $price]);
         $msg = 'Pacote salvo. Vale na hora no site e no checkout; quem já pagou não perde nada.';
     } elseif ($a === 'settings') {
-        set_setting('livepix_url', trim((string)($_POST['livepix_url'] ?? '')));
+        // Nº 319: livepix_url (página genérica) NÃO é mais usado pra vender — não salvar.
         set_setting('wa_reminders', !empty($_POST['wa_reminders']) ? '1' : '0');
         set_setting('wa_api_url', trim((string)($_POST['wa_api_url'] ?? '')));
         set_setting('wa_api_token', trim((string)($_POST['wa_api_token'] ?? '')));
@@ -337,7 +337,7 @@ echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . 
    . '<button type="button" class="a296-bell" data-goto="geral" aria-label="Últimas vendas">' . $iBell . '<span class="a296-dot"></span></button></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
 if ($errMsg) echo '<p class="err">' . e($errMsg) . '</p>';
-if (trim(setting('livepix_url', '')) === '') echo '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) na aba Configurações — é o único passo pendente para começar a vender.</p>';
+if (!livepix_configured()) echo '<p class="err">Pagamento (nº 319): a API do LivePix ainda não está ligada no servidor — faltam o client_id e o client_secret do app do LivePix no config.php do servidor. Sem isso o site NÃO vende (e nunca manda ninguém pra página genérica de valor livre).</p>';
 
 echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab on" data-atab="geral">' . $iHome . '<span>Visão geral</span></button>'
@@ -511,8 +511,8 @@ echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" val
 
 if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGear . '</span><h2>Configurações e pagamento</h2></div><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
-   . '<label>Link da página de PAGAMENTO ÚNICO (LivePix, R$ 29,90 — NÃO é link de assinatura)<input type="url" name="livepix_url" value="' . e(setting('livepix_url', '')) . '" placeholder="https://livepix.gg/..."></label>'
-   . '<p class="hint">Modelo avulso (nº 270): o botão Pagar/Renovar abre essa página de pagamento único; só o pagamento confirmado libera +30 dias. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
+   . '<p class="hint"><strong>Pagamento (nº 319): cobrança pela API do LivePix, valor travado.</strong> ' . (livepix_configured() ? 'API ligada: cada compra cria a cobrança de R$ 29,90 (ou do preço do item do Exclusivo) amarrada ao pedido da pessoa, e ela paga nessa cobrança, sem poder mudar o valor.' : 'API NÃO ligada: faltam client_id/client_secret do app do LivePix no config.php do servidor (só lá, nunca aqui nem no chat).') . '</p>'
+   . '<p class="hint">A página genérica do LivePix (valor livre) não é mais usada pra vender. Só o pagamento confirmado DAQUELA cobrança e DAQUELE valor libera +30 dias; outro valor não libera nada. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
    . '<h3>Lembrete de vencimento no WhatsApp (3 dias antes e no dia)</h3>'
    . '<label class="chk"><input type="checkbox" name="wa_reminders" value="1" ' . (setting('wa_reminders', '1') === '1' ? 'checked' : '') . '> Lembretes ligados</label>'
