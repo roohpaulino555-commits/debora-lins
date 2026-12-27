@@ -733,7 +733,11 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
     if ($learned !== null && $learned !== '') {
         try { if (chat_reply_is_downvoted($learned)) $learned = null; } catch (Throwable $ex) {}
     }
-    if ($learned !== null && $learned !== '') return $learned;
+    if ($learned !== null && $learned !== '') {
+        // Nº 342: uso do aprendizado entra na memória acumulada da IA.
+        try { ai_event('uso_aprendizado', 'Ela usou um aprendizado salvo: "' . mb_substr($learned, 0, 120) . '"'); } catch (Throwable $ex) {}
+        return $learned;
+    }
     $r = debora_reply_core($msg, $turn, $step, $user);
     if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
         // Nº 340: MEMÓRIA do vínculo — se ele já contou o nome nesta
@@ -743,10 +747,10 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
             $known340 = debora_known_name($user);
             if ($known340 !== '' && !str_contains($r, $known340) && $turn >= 3 && preg_match('/^[A-Z]/', $r)) $r = $known340 . '… ' . lcfirst($r);
         } catch (Throwable $ex) {}
-        try { if (chat_reply_uses_avoided($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
+        try { if (chat_reply_uses_avoided($r)) { ai_event('autocorrecao', 'Resposta com termo que o dono mandou evitar foi trocada na hora por uma fala segura: "' . mb_substr($r, 0, 120) . '"'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
         // Nº 334: resposta igual (ou contendo) uma fala que o dono marcou
         // NÃO GOSTEI nunca se repete do mesmo jeito: cai na fala segura.
-        try { if (chat_reply_is_downvoted($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
+        try { if (chat_reply_is_downvoted($r)) { ai_event('autocorrecao', 'Resposta igual a uma reprovada (não gostei) foi trocada na hora por uma fala segura: "' . mb_substr($r, 0, 120) . '"'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
         // Nº 339: trava DO DIA — fala que ela já disse hoje nesta
         // conversa nunca sai igual de novo hoje (vale também pras
         // explicações do motor de dúvidas, que são texto fixo).

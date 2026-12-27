@@ -136,6 +136,20 @@ function db(): PDO {
         conv_key TEXT DEFAULT '', rating TEXT NOT NULL,
         reason TEXT DEFAULT '', ai_body TEXT DEFAULT '', user_body TEXT DEFAULT '',
         teaching_id INTEGER DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
+    // Nº 342 (dono, 27/12): SITE INTELIGENTE QUE APRENDE E SE MELHORA —
+    // memória ACUMULADA da inteligência (ai_events: ensinos, joinhas,
+    // correções, usos do aprendizado e autocorreções, de TODAS as
+    // conversas, sem esquecer) + origem/força/uso em cada ensinamento:
+    // 'dono' (Ensinar), 'joinha' (resposta aprovada vira jeito preferido,
+    // reforçado a cada novo joinha igual) e 'naogostei' (correção).
+    $pdo->exec("CREATE TABLE IF NOT EXISTS ai_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+        detail TEXT DEFAULT '', created_at INTEGER NOT NULL)");
+    $tcols342 = $pdo->query("PRAGMA table_info(chat_teachings)")->fetchAll(PDO::FETCH_ASSOC);
+    $tnames342 = array_column($tcols342, 'name');
+    if (!in_array('source', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN source TEXT DEFAULT 'dono'");
+    if (!in_array('strength', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN strength INTEGER DEFAULT 1");
+    if (!in_array('hits', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN hits INTEGER DEFAULT 0");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Nº 323 (dono, 27/12): SININHO DO DONO de verdade — tabela DURÁVEL de
@@ -256,6 +270,9 @@ function db(): PDO {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
         $st->execute(['30 dias', 30, 1990]);
     }
+    // Nº 342: AUTOCORREÇÃO automática (limitada a 1x/hora, nunca derruba
+    // a página: site_self_heal() captura tudo por dentro).
+    try { site_self_heal(); } catch (Throwable $ex) {}
     return $pdo;
 }
 function setting(string $k, string $def = ''): string {
@@ -316,16 +333,35 @@ function chat_teachings_active(): array {
     try { return db()->query("SELECT * FROM chat_teachings WHERE active=1 ORDER BY id")->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $ex) { return []; }
 }
 // Fala ensinada que combina com a mensagem da pessoa (gatilhos em comum).
+// Nº 342: vale TAMBÉM o jeito APROVADO por joinha (mode 'acerto', nº 334):
+// primeiro as falas que o dono ENSINOU (mode 'fala'), depois as aprovadas
+// — as mais reforçadas (strength) primeiro. Cada uso soma 1 em hits:
+// o aprendizado mais usado é o que mais aparece no painel da inteligência.
 function chat_learned_reply(string $msg): ?string {
     $n = ' ' . chat_norm_txt($msg) . ' ';
     preg_match_all('/[a-z0-9]{3,}/u', $n, $wm); $words = array_unique($wm[0]);
-    foreach (chat_teachings_active() as $t) {
-        if (($t['mode'] ?? '') !== 'fala' || trim((string)$t['fala']) === '') continue;
+    $all = chat_teachings_active();
+    $ordered = array_merge(
+        array_values(array_filter($all, fn($t) => ($t['mode'] ?? '') === 'fala')),
+        array_values(array_filter($all, fn($t) => ($t['mode'] ?? '') === 'acerto'))
+    );
+    // Dentro dos acertos, maior força primeiro (usort estável pros demais).
+    $pos = array_flip(array_map(fn($t) => (int)$t['id'], $ordered));
+    usort($ordered, function ($a, $b) use ($pos) {
+        $ma = ($a['mode'] ?? '') === 'acerto'; $mb = ($b['mode'] ?? '') === 'acerto';
+        if ($ma && $mb) { $d = ((int)($b['strength'] ?? 1)) <=> ((int)($a['strength'] ?? 1)); if ($d !== 0) return $d; }
+        return $pos[(int)$a['id']] <=> $pos[(int)$b['id']];
+    });
+    foreach ($ordered as $t) {
+        if (trim((string)$t['fala']) === '') continue;
         $tr = array_filter(explode(' ', (string)$t['triggers']));
         if (!$tr) continue;
         $hits = count(array_intersect($tr, $words));
         $need = count($tr) === 1 ? 1 : 2;
-        if ($hits >= $need) return (string)$t['fala'];
+        if ($hits >= $need) {
+            try { db()->prepare("UPDATE chat_teachings SET hits=COALESCE(hits,0)+1 WHERE id=?")->execute([(int)$t['id']]); } catch (Throwable $ex) {}
+            return (string)$t['fala'];
+        }
     }
     return null;
 }
@@ -373,6 +409,128 @@ function chat_reply_is_downvoted(string $reply): bool {
         if (mb_strlen($b) >= 25 && (str_contains($n, $b) || str_contains($b, $n))) return true;
     }
     return false;
+}
+// ---------- Nº 342: INTELIGÊNCIA QUE APRENDE, ACUMULA E SE CORRIGE ----------
+// Evento da memória acumulada da IA (nunca apaga aprendizado: a tabela
+// guarda o histórico e o painel do admin resume; poda só acima de 2000
+// eventos, mantendo os 1000 mais recentes — os ENSINAMENTOS em si, que
+// são o comportamento, nunca são podados aqui).
+function ai_event(string $kind, string $detail = ''): void {
+    try {
+        db()->prepare("INSERT INTO ai_events (kind, detail, created_at) VALUES (?,?,?)")
+            ->execute([$kind, mb_substr($detail, 0, 500), time()]);
+    } catch (Throwable $ex) {}
+}
+// JOINHA vira APRENDIZADO (fecha a lacuna do nº 334): a resposta aprovada
+// entra como jeito PREFERIDO dela (mode 'acerto', source 'joinha'), com
+// os gatilhos do que a pessoa tinha dito; aprovar de novo uma fala igual
+// REFORÇA (strength+1) em vez de duplicar. Trocar pra não gostei apaga/
+// converte este registro pelo teaching_id guardado na avaliação (admin).
+function chat_learn_from_up(string $aiBody, string $userBody): int {
+    $aiBody = trim($aiBody);
+    if ($aiBody === '') return 0;
+    try {
+        $st = db()->prepare("SELECT id FROM chat_teachings WHERE mode='acerto' AND fala=? AND active=1 LIMIT 1");
+        $st->execute([$aiBody]);
+        if ($id = $st->fetchColumn()) {
+            db()->prepare("UPDATE chat_teachings SET strength=COALESCE(strength,1)+1 WHERE id=?")->execute([(int)$id]);
+            ai_event('joinha', 'Joinha reforçou um jeito já aprendido: "' . mb_substr($aiBody, 0, 120) . '"');
+            return (int)$id;
+        }
+        $an = chat_teach_analyze($userBody !== '' ? $userBody : $aiBody);
+        $rule = 'Jeito APROVADO pelo dono (joinha, nº 334/342): em situação parecida, ela responde neste jeito aprovado: "' . mb_substr($aiBody, 0, 220) . '"';
+        db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at, source, strength) VALUES (?,?,?,?,?,?,1,?,'joinha',1)")
+            ->execute(['[Joinha nº 334] ' . mb_substr($userBody, 0, 300), $an['category'], 'acerto', $rule, $an['triggers'], mb_substr($aiBody, 0, 1000), time()]);
+        $id = (int)db()->lastInsertId();
+        ai_event('joinha', 'Joinha virou aprendizado (' . $an['category'] . '): "' . mb_substr($aiBody, 0, 120) . '"');
+        return $id;
+    } catch (Throwable $ex) { return 0; }
+}
+// Resumo VIVO da inteligência pro admin: quanto ela já aprendeu, de onde
+// veio (Ensinar/joinha/não gostei), quanto o aprendizado já foi USADO
+// nas conversas e quantas autocorreções já aconteceram — tudo REAL,
+// contado das tabelas, nada estimado.
+function chat_learn_summary(): array {
+    $s = ['teachings' => 0, 'falas' => 0, 'acertos' => 0, 'evitar' => 0, 'regras' => 0,
+          'from_dono' => 0, 'from_joinha' => 0, 'from_naogostei' => 0, 'hits' => 0,
+          'up' => 0, 'down' => 0, 'events' => 0, 'autocorrect' => 0, 'selfheal' => 0,
+          'last_learn_at' => 0, 'recent' => []];
+    try {
+        foreach (db()->query("SELECT mode, source, COUNT(*) c, COALESCE(SUM(hits),0) h, MAX(created_at) m FROM chat_teachings WHERE active=1 GROUP BY mode, source")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $s['teachings'] += (int)$r['c']; $s['hits'] += (int)$r['h'];
+            if ($r['mode'] === 'fala') $s['falas'] += (int)$r['c'];
+            elseif ($r['mode'] === 'acerto') $s['acertos'] += (int)$r['c'];
+            elseif ($r['mode'] === 'evitar') $s['evitar'] += (int)$r['c'];
+            else $s['regras'] += (int)$r['c'];
+            if (($r['source'] ?? 'dono') === 'joinha') $s['from_joinha'] += (int)$r['c'];
+            elseif (($r['source'] ?? 'dono') === 'naogostei') $s['from_naogostei'] += (int)$r['c'];
+            else $s['from_dono'] += (int)$r['c'];
+            $s['last_learn_at'] = max($s['last_learn_at'], (int)$r['m']);
+        }
+        foreach (db()->query("SELECT rating, COUNT(*) c FROM chat_feedback GROUP BY rating")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if ($r['rating'] === 'up') $s['up'] = (int)$r['c']; elseif ($r['rating'] === 'down') $s['down'] = (int)$r['c'];
+        }
+        foreach (db()->query("SELECT kind, COUNT(*) c FROM ai_events GROUP BY kind")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $s['events'] += (int)$r['c'];
+            if ($r['kind'] === 'autocorrecao') $s['autocorrect'] = (int)$r['c'];
+            if ($r['kind'] === 'selfheal') $s['selfheal'] = (int)$r['c'];
+        }
+        $s['recent'] = db()->query("SELECT * FROM ai_events ORDER BY id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $ex) {}
+    return $s;
+}
+// AUTOCORREÇÃO DO SITE (igual à Central): roda sozinha (1x/hora, chamada
+// no fim de db()) ou na hora pelo botão do admin ($force). Corrige SÓ o
+// que dá pra resolver sem o dono, registra cada correção em ai_events e
+// no resumo setting('self_heal_last_fixes'); o que só o dono resolve
+// (login/captcha/gasto/domínio/gosto) NÃO é tocado aqui. Nunca lança
+// erro pra página: qualquer falha é engolida e a próxima rodada tenta.
+function site_self_heal(bool $force = false): array {
+    static $running = false;
+    if ($running) return [];
+    $running = true;
+    $fixes = [];
+    try {
+        if (!$force) {
+            $last = (int)setting('self_heal_last', '0');
+            if ($last > 0 && time() - $last < 3600) { $running = false; return []; }
+        }
+        $now = time();
+        // 1) Pastas vivas existem (dado e uploads nunca somem num deploy).
+        foreach ([__DIR__ . '/data', __DIR__ . '/uploads'] as $d) {
+            if (!is_dir($d) && @mkdir($d, 0775, true)) $fixes[] = 'Recriei a pasta ' . basename($d) . ', que tinha sumido.';
+        }
+        // 2) Limpeza segura: tokens e links vencidos/usados não servem mais.
+        $n = db()->exec("DELETE FROM remember_tokens WHERE expires<=$now");
+        if ($n > 0) $fixes[] = "Limpei $n token(s) de 'manter conectado' vencidos.";
+        $n = db()->exec("DELETE FROM chat_login_links WHERE expires<=$now OR (used_at>0 AND used_at<$now-86400)");
+        if ($n > 0) $fixes[] = "Limpei $n link(s) de entrada da conversa vencidos/usados.";
+        $n = db()->exec("DELETE FROM login_attempts WHERE locked_until>0 AND locked_until<$now");
+        if ($n > 0) $fixes[] = "Limpei $n trava(s) de login já vencidas.";
+        // 3) Prévias do chat apontando pra arquivo que não existe mais:
+        // limpa a referência (o chat segue sem prévia em vez de quebrar).
+        foreach (['chat_preview_file' => 'Prévia 1', 'chat_preview2_file' => 'Prévia 2', 'avatar_file' => 'Foto de perfil', 'cover_file' => 'Capa'] as $k => $label) {
+            $f = basename(trim(setting($k, '')));
+            if ($f !== '' && $f !== '.' && $f !== '..' && !is_file(__DIR__ . '/uploads/' . $f)) {
+                set_setting($k, '');
+                $fixes[] = "$label apontava pra um arquivo que não existe mais; limpei a referência pra não quebrar a página.";
+            }
+        }
+        // 4) Sem plano ativo, o site não vende: reativa o primeiro plano
+        // (preço/dias DELE, do admin — nunca mexe no valor).
+        if ((int)db()->query("SELECT COUNT(*) FROM plans WHERE active=1")->fetchColumn() === 0) {
+            $pid = db()->query("SELECT id FROM plans ORDER BY id LIMIT 1")->fetchColumn();
+            if ($pid) { db()->prepare("UPDATE plans SET active=1 WHERE id=?")->execute([(int)$pid]); $fixes[] = 'Nenhum plano estava ativo; reativei o plano existente (sem mexer no preço dele).'; }
+        }
+        // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
+        $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
+        if ($cnt > 2000) db()->exec("DELETE FROM ai_events WHERE id NOT IN (SELECT id FROM ai_events ORDER BY id DESC LIMIT 1000)");
+        foreach ($fixes as $fx) ai_event('selfheal', $fx);
+        set_setting('self_heal_last', (string)$now);
+        set_setting('self_heal_last_fixes', $fixes ? implode(' ', $fixes) : '');
+    } catch (Throwable $ex) {}
+    $running = false;
+    return $fixes;
 }
 // Pedido nº 285 (dono, 26/12): FORMATOS liga/desliga no site inteiro.
 // Caixinhas no admin: VÍDEO (format_video_enabled) e IMAGEM/foto

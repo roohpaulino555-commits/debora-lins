@@ -243,11 +243,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             $an = chat_teach_analyze(mb_substr($teachTxt, 0, 1000));
             db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at) VALUES (?,?,?,?,?,?,1,?)")
                 ->execute([mb_substr($teachTxt, 0, 1000), $an['category'], $an['mode'], $an['rule'], $an['triggers'], $an['fala'], time()]);
+            ai_event('ensino', 'Dono ensinou (' . $an['category'] . '): ' . $an['rule']);
             $msg = 'Ensinamento aprendido e já valendo na conversa: ' . $an['rule'];
         }
     } elseif ($a === 'teach_del') {
         db()->prepare("DELETE FROM chat_teachings WHERE id=?")->execute([(int)$_POST['id']]);
         $msg = 'Ensinamento apagado. A IA para de usar essa regra na hora.';
+    } elseif ($a === 'self_heal_now') {
+        // Nº 342: AUTOCORREÇÃO na hora — roda as verificações que o site
+        // já faz sozinho 1x/hora e mostra o que foi corrigido.
+        $fixes342 = site_self_heal(true);
+        $msg = $fixes342 ? 'Autocorreção rodada agora: ' . implode(' ', $fixes342) : 'Autocorreção rodada agora: estava tudo certo, nada precisou ser corrigido.';
     } elseif ($a === 'msg_feedback_up' || $a === 'msg_feedback_down') {
         // Nº 334: AVALIAÇÃO POR RESPOSTA — joinha marca acerto; não gostei
         // EXIGE o motivo, salva a avaliação e transforma o motivo em
@@ -273,9 +279,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             $aiBody334 = (string)$m334['body'];
             if ($a === 'msg_feedback_up') {
                 if ($oldTeach334 > 0) db()->prepare("DELETE FROM chat_teachings WHERE id=?")->execute([$oldTeach334]);
-                db()->prepare("INSERT INTO chat_feedback (message_id, conv_key, rating, reason, ai_body, user_body, teaching_id, created_at, updated_at) VALUES (?,?, 'up', '', ?, ?, 0, ?, ?) ON CONFLICT(message_id) DO UPDATE SET rating='up', reason='', ai_body=excluded.ai_body, user_body=excluded.user_body, teaching_id=0, updated_at=excluded.updated_at")
-                    ->execute([$mid334, $conv334, $aiBody334, $userBody334, time(), time()]);
-                $msg = 'Joinha registrado: a Débora entendeu que essa resposta foi boa.';
+                // Nº 342: JOINHA VIRA APRENDIZADO — a resposta aprovada
+                // entra na inteligência dela como jeito PREFERIDO
+                // (chat_learn_from_up) e o teaching_id fica guardado na
+                // avaliação: trocar pra não gostei apaga/converte ele.
+                $teachUp342 = chat_learn_from_up($aiBody334, $userBody334);
+                db()->prepare("INSERT INTO chat_feedback (message_id, conv_key, rating, reason, ai_body, user_body, teaching_id, created_at, updated_at) VALUES (?,?, 'up', '', ?, ?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET rating='up', reason='', ai_body=excluded.ai_body, user_body=excluded.user_body, teaching_id=excluded.teaching_id, updated_at=excluded.updated_at")
+                    ->execute([$mid334, $conv334, $aiBody334, $userBody334, $teachUp342, time(), time()]);
+                $msg = 'Joinha registrado e APRENDIDO: esse jeito de responder entrou na inteligência dela e passa a ser o preferido em situação parecida.';
             } else {
                 $reason334 = trim((string)($_POST['reason'] ?? ''));
                 if (mb_strlen($reason334) < 3) {
@@ -285,14 +296,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                     $an334 = chat_teach_analyze($reason334 . ' ' . $userBody334);
                     $rule334 = 'Resposta reprovada pelo dono (não gostei, nº 334) — NUNCA repetir esta fala: "' . mb_substr($aiBody334, 0, 220) . '" Motivo do dono: ' . $reason334 . ($userBody334 !== '' ? ' Contexto — a pessoa tinha dito: "' . mb_substr($userBody334, 0, 200) . '".' : '') . ' Em situação parecida, responder de OUTRO jeito, sem repetir essa fala nem o erro apontado.';
                     if ($oldTeach334 > 0) {
-                        db()->prepare("UPDATE chat_teachings SET raw=?, category=?, mode='evitar', rule=?, triggers=?, fala='', active=1 WHERE id=?")
+                        db()->prepare("UPDATE chat_teachings SET raw=?, category=?, mode='evitar', rule=?, triggers=?, fala='', active=1, source='naogostei', strength=1 WHERE id=?")
                             ->execute(['[Não gostei nº 334] ' . $reason334, $an334['category'], $rule334, $an334['triggers'], $oldTeach334]);
                         $teachId334 = $oldTeach334;
                     } else {
-                        db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at) VALUES (?,?, 'evitar', ?, ?, '', 1, ?)")
+                        db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at, source) VALUES (?,?, 'evitar', ?, ?, '', 1, ?, 'naogostei')")
                             ->execute(['[Não gostei nº 334] ' . $reason334, $an334['category'], $rule334, $an334['triggers'], time()]);
                         $teachId334 = (int)db()->lastInsertId();
                     }
+                    ai_event('correcao', 'Não gostei virou correção (' . $an334['category'] . '): ' . $reason334);
                     db()->prepare("INSERT INTO chat_feedback (message_id, conv_key, rating, reason, ai_body, user_body, teaching_id, created_at, updated_at) VALUES (?,?, 'down', ?, ?, ?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET rating='down', reason=excluded.reason, ai_body=excluded.ai_body, user_body=excluded.user_body, teaching_id=excluded.teaching_id, updated_at=excluded.updated_at")
                         ->execute([$mid334, $conv334, $reason334, $aiBody334, $userBody334, $teachId334, time(), time()]);
                     $msg = 'Não gostei registrado e já aprendido: essa resposta não se repete do mesmo jeito. O aprendizado entrou no Ensinar abaixo.';
@@ -839,13 +851,44 @@ if ($convDetail !== null) {
     echo '</div><div class="a335-readonly"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span><strong>Somente leitura</strong><small>Conversa apenas para visualização</small></span></div></div>';
 }
 
+// Nº 342: PAINEL DA INTELIGÊNCIA — ela aprende com tudo (Ensinar,
+// joinha e não gostei), ACUMULA de todas as conversas e se autocorrige;
+// este cartão mostra os números REAIS desse aprendizado e da
+// autocorreção, com o botão de rodar a autocorreção na hora.
+$sum342 = chat_learn_summary();
+$lastHeal342 = (int)setting('self_heal_last', '0');
+$lastFixes342 = trim(setting('self_heal_last_fixes', ''));
+echo '<div class="a296-card a342-brain"><div class="a296-cardhead"><span class="a296-hico">' . $iSpark . '</span><h2>Inteligência da Débora — aprende e se melhora sozinha</h2></div>'
+   . '<p class="hint">Ela não é um robô parado: <strong>tudo que você ensina e avalia entra na inteligência dela e muda as próximas conversas</strong>, acumulado de todas as conversas, sem esquecer. E o site <strong>se autocorrige sozinho</strong> nos erros que consegue resolver (verificação automática a cada hora), só chamando você no que só você resolve.</p>'
+   . '<p>'
+   . '<span class="a296-pill">' . (int)$sum342['teachings'] . ' aprendizados ativos</span> '
+   . '<span class="a296-pill">' . (int)$sum342['falas'] . ' falas ensinadas</span> '
+   . '<span class="a296-pill">' . (int)$sum342['acertos'] . ' jeitos aprovados (joinha)</span> '
+   . '<span class="a296-pill">' . (int)$sum342['evitar'] . ' correções (não gostei)</span> '
+   . '<span class="a296-pill">' . (int)$sum342['regras'] . ' regras de comportamento</span> '
+   . '<span class="a296-pill">Aprendizado já usado ' . (int)$sum342['hits'] . 'x nas conversas</span> '
+   . '<span class="a296-pill">' . (int)$sum342['autocorrect'] . ' respostas autocorrigidas</span> '
+   . '<span class="a296-pill">' . (int)$sum342['selfheal'] . ' autocorreções do site</span>'
+   . '</p>'
+   . '<p class="hint">Origem do aprendizado: ' . (int)$sum342['from_dono'] . ' do Ensinar · ' . (int)$sum342['from_joinha'] . ' de joinhas · ' . (int)$sum342['from_naogostei'] . ' de não gostei'
+   . ($sum342['last_learn_at'] ? ' · último aprendizado em ' . date('d/m H:i', (int)$sum342['last_learn_at']) : '')
+   . ($lastHeal342 ? ' · última autocorreção automática em ' . date('d/m H:i', $lastHeal342) . ($lastFixes342 !== '' ? ' — corrigiu: ' . e($lastFixes342) : ' — nada pra corrigir') : '')
+   . '</p>'
+   . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="self_heal_now"><button class="a296-bigbtn" type="submit">Rodar autocorreção agora</button></form>';
+if ($sum342['recent']) {
+    echo '<p><strong>Últimos movimentos da inteligência</strong></p>';
+    $kind342 = ['ensino' => 'Ensinou', 'joinha' => 'Joinha', 'correcao' => 'Correção', 'uso_aprendizado' => 'Usou aprendizado', 'autocorrecao' => 'Autocorreção da resposta', 'selfheal' => 'Autocorreção do site'];
+    foreach ($sum342['recent'] as $ev342) echo '<div class="a328-rule"><p><strong>' . e($kind342[(string)$ev342['kind']] ?? (string)$ev342['kind']) . '</strong> <small>' . date('d/m H:i', (int)$ev342['created_at']) . '</small></p><p>' . e((string)$ev342['detail']) . '</p></div>';
+}
+echo '</div>';
+
 echo '<div class="a296-card a328-teach"><div class="a296-cardhead"><span class="a296-hico">' . $iSpark . '</span><h2>Ensinar a Débora</h2></div>'
    . '<p class="hint">Escreva o que ela deve aprender e toque em <strong>Ensinar</strong>: o sistema <strong>analisa</strong> o que você escreveu (assunto, tipo e palavras-chave) e transforma numa <strong>regra de comportamento</strong> que a IA do chat passa a obedecer na hora — não é texto solto. Dicas do que funciona: uma fala pronta entre aspas vira a resposta dela quando aquele assunto aparecer (ex.: quando perguntarem do meu signo, responda "Sou sagitariana, amor, fogo puro…"); começar com "nunca" vira proibição nas respostas (ex.: nunca chame a pessoa de querido).</p>'
    . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach">'
    . '<label>O que a Débora deve aprender?<textarea name="teaching" maxlength="1000" rows="4" required placeholder="Escreva o ensinamento aqui…"></textarea></label>'
    . '<button class="a296-bigbtn">Ensinar</button></form>';
 if (!$teachings328) echo '<p class="hint">Nenhum ensinamento ainda. O primeiro que você salvar já vale na próxima conversa.</p>';
-foreach ($teachings328 as $t328) echo '<div class="a328-rule"><p><strong>' . e(ucfirst((string)$t328['category'])) . '</strong> <span class="a296-pill">' . e($t328['mode'] === 'fala' ? 'Fala ensinada' : ($t328['mode'] === 'evitar' ? 'Evitar' : 'Comportamento')) . '</span> <small>' . date('d/m H:i', (int)$t328['created_at']) . '</small></p><p>' . e($t328['rule']) . '</p><p class="hint">Você escreveu: ' . e($t328['raw']) . '</p><form method="post" onsubmit="return confirm(\'Apagar este ensinamento? A IA para de usar essa regra.\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach_del"><input type="hidden" name="id" value="' . (int)$t328['id'] . '"><button class="a318-remove" type="submit">Apagar ensinamento</button></form></div>';
+foreach ($teachings328 as $t328) echo '<div class="a328-rule"><p><strong>' . e(ucfirst((string)$t328['category'])) . '</strong> <span class="a296-pill">' . e($t328['mode'] === 'fala' ? 'Fala ensinada' : ($t328['mode'] === 'evitar' ? 'Evitar' : ($t328['mode'] === 'acerto' ? 'Jeito aprovado (joinha)' . ((int)($t328['strength'] ?? 1) > 1 ? ' ×' . (int)$t328['strength'] : '') : 'Comportamento'))) . '</span> <small>' . date('d/m H:i', (int)$t328['created_at']) . '</small></p><p>' . e($t328['rule']) . '</p><p class="hint">Você escreveu: ' . e($t328['raw']) . '</p><form method="post" onsubmit="return confirm(\'Apagar este ensinamento? A IA para de usar essa regra.\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach_del"><input type="hidden" name="id" value="' . (int)$t328['id'] . '"><button class="a318-remove" type="submit">Apagar ensinamento</button></form></div>';
 echo '</div></section>';
 
 // ---------- ABA PERFIL (mesma identidade) ----------
