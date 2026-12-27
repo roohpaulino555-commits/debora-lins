@@ -112,18 +112,19 @@ foreach ($posts as $p) {
     // Nº 296: selo do CARROSSEL (1/N) na grade pública
     $exF296 = json_decode((string)($p['extra_files'] ?? ''), true);
     $carBadge296 = (is_array($exF296) && $exF296) ? '<span class="car-count">1/' . (count($exF296) + 1) . '</span>' : '';
+    $carTotal296 = (is_array($exF296) && $exF296) ? (count($exF296) + 1) : 1;
     echo '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
             echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span>' . $carBadge296 . '</div>';
         } else {
-            echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
+            echo '<div class="media media-openable" role="button" tabindex="0" aria-label="Abrir foto em tela cheia" data-type="photo" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="' . $carTotal296 . '" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
         }
     } else {
         if ($locked) {
             echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         } else {
-            echo '<div class="media media-video"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
+            echo '<div class="media media-video media-openable" role="button" tabindex="0" aria-label="Abrir vídeo em tela cheia" data-type="video" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><video preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
         }
     }
     echo '</article>';
@@ -137,8 +138,8 @@ foreach ($exclusivePosts as $p) {
     $unlocked = has_exclusive_access($user, $p);
     echo '<article class="post">';
     if ($unlocked) {
-        if ($p['kind'] === 'photo') echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Conteúdo exclusivo da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
-        else echo '<div class="media media-video"><video controls preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
+        if ($p['kind'] === 'photo') echo '<div class="media media-openable" role="button" tabindex="0" aria-label="Abrir foto em tela cheia" data-type="photo" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Conteúdo exclusivo da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
+        else echo '<div class="media media-video media-openable" role="button" tabindex="0" aria-label="Abrir vídeo em tela cheia" data-type="video" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><video preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
     } else {
         echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo à venda" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         echo '<p class="ex-price">' . money((int)($p['price_cents'] ?? 0)) . '</p>'
@@ -163,6 +164,39 @@ echo '<script>(function(){'
    . 'else if(navigator.clipboard){navigator.clipboard.writeText(u);sb.classList.add("copied");setTimeout(function(){sb.classList.remove("copied")},1200)}})}'
    . 'document.querySelectorAll(".media-video video").forEach(function(v){var b=v.parentNode.querySelector(".playbadge");if(!b)return;'
    . 'v.addEventListener("play",function(){b.style.display="none"});v.addEventListener("pause",function(){if(v.currentTime===0||v.ended)b.style.display=""});});'
+   . '})();</script>';
+// Nº 312 (dono, 27/12): VISUALIZADOR em tela cheia — tocar numa foto/vídeo
+// LIBERADO abre em tela cheia, com fechar fácil, anterior/próxima (setas,
+// teclado e deslize), legenda e contador. Vídeo toca no player do
+// visualizador. Itens bloqueados (borrados) NÃO abrem.
+echo '<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Visualizador de mídia">'
+   . '<button type="button" class="lb-btn lb-close" id="lbClose" aria-label="Fechar">&times;</button>'
+   . '<button type="button" class="lb-btn lb-prev" id="lbPrev" aria-label="Anterior">&#8249;</button>'
+   . '<figure class="lb-stage"><img id="lbImg" alt="" hidden><video id="lbVideo" controls playsinline hidden></video>'
+   . '<figcaption class="lb-meta"><span class="lb-count" id="lbCount"></span><span class="lb-caption" id="lbCaption"></span></figcaption></figure>'
+   . '<button type="button" class="lb-btn lb-next" id="lbNext" aria-label="Próxima">&#8250;</button>'
+   . '</div>';
+echo '<script>(function(){'
+   . 'var lb=document.getElementById("lightbox");if(!lb)return;'
+   . 'var img=document.getElementById("lbImg"),vid=document.getElementById("lbVideo"),cap=document.getElementById("lbCaption"),cnt=document.getElementById("lbCount");'
+   . 'var items=[],flat=[],cur=0,flatIdx=[];'
+   . 'document.querySelectorAll(".media-openable").forEach(function(el){var base=el.getAttribute("data-full"),type=el.getAttribute("data-type")||"photo",n=parseInt(el.getAttribute("data-count")||"1",10)||1,cp=el.getAttribute("data-caption")||"";var start=flat.length;for(var i=0;i<n;i++){flat.push({src:i===0?base:base+(base.indexOf("?")>=0?"&":"?")+"idx="+i,type:type,caption:cp})}items.push({el:el,start:start,count:n});flatIdx.push(start);'
+   . 'el.addEventListener("click",function(){openAt(start)});'
+   . 'el.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();openAt(start)}});});'
+   . 'function show(i){if(!flat.length)return;cur=(i+flat.length)%flat.length;var it=flat[cur];'
+   . 'if(it.type==="video"){img.hidden=true;img.removeAttribute("src");vid.hidden=false;vid.src=it.src;var pr=vid.play();if(pr&&pr.catch)pr.catch(function(){})} '
+   . 'else{vid.pause();vid.hidden=true;vid.removeAttribute("src");vid.load();img.hidden=false;img.src=it.src;img.alt=it.caption||"Foto da Débora Lins"}'
+   . 'cap.textContent=it.caption||"";cnt.textContent=(cur+1)+" / "+flat.length;'
+   . 'var multi=flat.length>1;document.getElementById("lbPrev").style.display=multi?"":"none";document.getElementById("lbNext").style.display=multi?"":"none";}'
+   . 'function openAt(i){show(i);lb.hidden=false;document.body.style.overflow="hidden";document.getElementById("lbClose").focus()}'
+   . 'function closeLb(){lb.hidden=true;vid.pause();vid.removeAttribute("src");vid.load();img.removeAttribute("src");document.body.style.overflow=""}'
+   . 'document.getElementById("lbClose").addEventListener("click",closeLb);'
+   . 'document.getElementById("lbPrev").addEventListener("click",function(ev){ev.stopPropagation();show(cur-1)});'
+   . 'document.getElementById("lbNext").addEventListener("click",function(ev){ev.stopPropagation();show(cur+1)});'
+   . 'lb.addEventListener("click",function(ev){if(ev.target===lb)closeLb()});'
+   . 'document.addEventListener("keydown",function(ev){if(lb.hidden)return;if(ev.key==="Escape")closeLb();else if(ev.key==="ArrowLeft")show(cur-1);else if(ev.key==="ArrowRight")show(cur+1)});'
+   . 'var tx=null;lb.addEventListener("touchstart",function(ev){tx=ev.changedTouches[0].clientX},{passive:true});'
+   . 'lb.addEventListener("touchend",function(ev){if(tx===null)return;var dx=ev.changedTouches[0].clientX-tx;tx=null;if(Math.abs(dx)>48)show(dx<0?cur+1:cur-1)},{passive:true});'
    . '})();</script>';
 echo '</main>';
 foot();
