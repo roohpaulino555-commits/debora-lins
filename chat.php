@@ -1,5 +1,16 @@
 <?php
 // Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283 + nº 290 (sons de enviar/receber no script do fim da página) + nº 294 (IA responde na hora o que a pessoa perguntou: motor de dúvidas do processo em debora_faq_reply(), com prioridade sobre a provocação e ativo também nas etapas de número/senha).
+// Nº 295 (dono, 26/12) — HISTÓRICO QUE NUNCA SE PERDE (SUPERA o nº 289 no
+// ponto da 'abertura limpa'): a conversa fica salva pra aquela pessoa — no
+// aparelho (cookie persistente de 1 ano com a chave do visitante, ver
+// chat_guest_key() em lib.php) e na conta quando ela se cadastra/entrar
+// (chat_claim_guest_for_user()) — e, se ela sair e voltar (fechar a página,
+// trocar de aba ou voltar outro dia), continua EXATAMENTE de onde parou:
+// TODAS as mensagens anteriores visíveis, na ordem, e a etapa de cadastro/
+// compra restaurada do banco (chat_state, ver chat_load_state()). A
+// conversa SÓ se encerra quando a pessoa COMPRA (assinatura de 30 dias,
+// pacote ou item do Exclusivo pago — chat_conversation_closed()); nunca
+// reseta por fechar a página, trocar de aba ou voltar outro dia.
 // Nº 283 (dono, 26/12) — CORREÇÃO que muda os nº 258/274/278/279/280: o chat
 // é SÓ pra quem ainda NÃO comprou/assinou. A conversa serve UNICAMENTE pra
 // convencer a pessoa a comprar (o plano de 30 dias e o Exclusivo). Quando a
@@ -34,30 +45,26 @@ $sub = has_active_sub($user);
 // o botão): quem tem assinatura ativa e abre/manda mensagem no chat.php
 // volta pro perfil, onde vê o conteúdo desbloqueado, sem conversa com a IA.
 if ($sub) { header('Location: ' . site_url('')); exit; }
+// Nº 295: compra paga (30 dias, pacote ou item do Exclusivo) ENCERRA a
+// conversa — antes da compra, nada encerra nem reseta a conversa.
+if ($user && chat_conversation_closed($user)) { header('Location: ' . site_url('')); exit; }
 $avatar = setting('avatar_file');
 start_session();
 
-// Nº 289 (dono, 26/12): LIMPEZA — a conversa abre LIMPA, como o começo de
-// verdade de uma conversa: tela vazia, sem a pilha de mensagens antigas.
-// Abertura nova (GET que não é a continuação de um envio desta mesma
-// conversa) marca a fronteira: só aparece o que vier DEPOIS dela — ela
-// começa com o 'digitando...' (nº 284) e manda uma abertura curta. O
-// histórico antigo NÃO é apagado do banco (continua guardado na conta);
-// ele só não é reexibido na abertura. Etapa de cadastro esquecida de uma
-// visita anterior também não prende a conversa nova.
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && empty($_SESSION['chat_continue'])) {
-    if ($user) {
-        $st = db()->prepare("SELECT COALESCE(MAX(id),0) FROM chat_messages WHERE user_id=?");
-        $st->execute([$user['id']]);
-    } else {
-        $st = db()->prepare("SELECT COALESCE(MAX(id),0) FROM chat_messages WHERE user_id=0 AND guest_key=?");
-        $st->execute([chat_guest_key()]);
-    }
-    $_SESSION['chat_from_id'] = (int)$st->fetchColumn();
-    unset($_SESSION['chat_step'], $_SESSION['chat_phone'], $_SESSION['chat_buy']);
-    $_SESSION['chat_show_typing'] = 1;
+// Nº 295: RESTAURA a conversa de onde parou — estado (etapa/telefone/
+// intenção de compra) gravado no banco volta pra sessão, e o histórico
+// inteiro volta pra tela mais abaixo (sem fronteira de 'abertura limpa').
+// O estado da sessão é regravado no banco no fim de TODO pedido (shutdown),
+// então nem fechar o navegador no meio de uma etapa perde o ponto.
+$persistedChat = chat_load_state($user);
+if ($persistedChat) {
+    if (empty($_SESSION['chat_step']) && $persistedChat['step'] !== '') $_SESSION['chat_step'] = $persistedChat['step'];
+    if (empty($_SESSION['chat_phone']) && $persistedChat['phone'] !== '') $_SESSION['chat_phone'] = $persistedChat['phone'];
+    if (empty($_SESSION['chat_buy']) && !empty($persistedChat['buy'])) $_SESSION['chat_buy'] = $persistedChat['buy'];
 }
-unset($_SESSION['chat_continue']);
+register_shutdown_function('chat_persist_session_state');
+unset($_SESSION['chat_from_id'], $_SESSION['chat_continue']);
+$_SESSION['chat_from_id'] = 0;
 
 // Intenção de compra vinda de fora (assinar.php / exclusivo.php / perfil).
 if (isset($_GET['buy'])) {
@@ -96,7 +103,8 @@ function chat_store(?array $user, string $sender, string $body, int $ts): void {
 // assinatura. Trocar a prévia no admin vale na hora pras próximas
 // conversas/envios (a foto já enviada numa conversa fica como foi).
 function chat_preview_already_sent(?array $user): bool {
-    $from = (int)($_SESSION['chat_from_id'] ?? 0);
+    // Nº 295: a prévia é uma vez por CONVERSA inteira (não por abertura).
+    $from = 0;
     if ($user) {
         $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='preview' AND id>?");
         $st->execute([$user['id'], $from]);
@@ -124,11 +132,11 @@ function chat_latest_exclusive(): ?array {
     while ($p = $st->fetch(PDO::FETCH_ASSOC)) { if (format_enabled((string)$p['kind'])) return $p; }
     return null;
 }
-// Nº 291: quantas mensagens a pessoa mandou NESTA conversa (depois da
-// fronteira da abertura limpa do nº 289) — é esse contador que guia a
-// oferta gradual: conversa nova recomeça do estágio natural.
+// Nº 291 + nº 295: quantas mensagens a pessoa mandou NESTA conversa
+// INTEIRA (o histórico nunca reseta, então o contador também continua de
+// onde parou — é ele que guia a oferta gradual conforme o papo esquenta).
 function chat_user_msg_count(?array $user): int {
-    $from = (int)($_SESSION['chat_from_id'] ?? 0);
+    $from = 0;
     if ($user) {
         $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='user' AND id>?");
         $st->execute([$user['id'], $from]);
@@ -346,9 +354,6 @@ if (setting('chat_enabled', '1') !== '1') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['msg'] ?? '')) !== '') {
-    // Nº 289: o GET seguinte a um envio é CONTINUAÇÃO desta conversa (não
-    // é abertura nova) — a limpeza da abertura não corta o fio no meio.
-    $_SESSION['chat_continue'] = 1;
     $raw = trim((string)$_POST['msg']);
     $msg = mb_substr($raw, 0, 1000);
     $now = time();
@@ -498,20 +503,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
     header('Location: ' . site_url('chat.php')); exit;
 }
 
-// Nº 289: só as mensagens DESTA conversa (depois da fronteira da abertura
-// limpa) entram na tela — abertura nova começa com a tela vazia.
-$chatFromId = (int)($_SESSION['chat_from_id'] ?? 0);
+// Nº 295: TODAS as mensagens da conversa entram na tela, desde a
+// primeira — sair e voltar mostra o histórico inteiro, na ordem, e a
+// conversa continua de onde parou. Nenhuma fronteira de abertura.
+// Nº 295: conversa que ainda não tem NENHUMA mensagem ganha a abertura
+// dela GRAVADA no histórico (não é fala solta da tela): assim a abertura
+// também faz parte da conversa salva e nunca se repete numa volta.
 if ($user) {
-    // Nº 284: ordem SÓ pelo id (ordem real de entrada). Antes era por
-    // created_at primeiro: as falas do mesmo envio usam +1/+2/+3s e uma
-    // mensagem nova rápida entrava com horário MENOR que a resposta
-    // anterior — e subia pra cima dela na tela. Agora mensagem nova
-    // entra sempre EMBAIXO, na ordem da conversa.
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? AND id>? ORDER BY id ASC");
-    $st->execute([$user['id'], $chatFromId]);
+    $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=?");
+    $st->execute([$user['id']]);
 } else {
-    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? AND id>? ORDER BY id ASC");
-    $st->execute([chat_guest_key(), $chatFromId]);
+    $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=0 AND guest_key=?");
+    $st->execute([chat_guest_key()]);
+}
+if ((int)$st->fetchColumn() === 0) {
+    if ($step === 'ask_phone' && !$user) {
+        chat_store(null, 'debora', 'Oi, amor… eu sou a Débora. Pra finalizar, me manda seu número de celular aqui na conversa.', time());
+    } else {
+        // Nº 291 mantido: a PRIMEIRA mensagem dela é só 'Oi meu amor'.
+        chat_store($user, 'debora', 'Oi meu amor', time());
+    }
+}
+if ($user) {
+    // Nº 284: ordem SÓ pelo id (ordem real de entrada) — mensagem nova
+    // entra sempre EMBAIXO, na ordem da conversa.
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY id ASC");
+    $st->execute([$user['id']]);
+} else {
+    $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC");
+    $st->execute([chat_guest_key()]);
 }
 $msgs = $st->fetchAll(PDO::FETCH_ASSOC);
 // Nº 284: 'digitando...' — ao abrir, as bolinhas aparecem e só depois
@@ -526,16 +546,9 @@ $typingHtml = '<div class="wa-bubble her wa-typing" id="waTyping" aria-label="di
 echo '<div class="wa-body" id="waBody">';
 echo '<div class="wa-day">Hoje</div>';
 if (!$msgs) {
+    // Segurança: se por algum motivo o histórico vier vazio, mostra o
+    // 'digitando...' (a abertura gravada acima aparece na próxima abertura).
     echo $typingHtml;
-    if ($step === 'ask_phone' && !$user) {
-        echo '<div class="wa-bubble her wa-fresh">Oi, amor… eu sou a Débora. Pra finalizar, me manda seu número de celular aqui na conversa.<span class="wa-time">agora</span></div>';
-    } elseif ($user) {
-        // Nº 291: a PRIMEIRA mensagem dela é só 'Oi meu amor', carinhosa,
-        // SEM oferecer nada — a conversa começa natural a partir daí.
-        echo '<div class="wa-bubble her wa-fresh">Oi meu amor<span class="wa-time">agora</span></div>';
-    } else {
-        echo '<div class="wa-bubble her wa-fresh">Oi meu amor<span class="wa-time">agora</span></div>';
-    }
 }
 foreach ($msgs as $mi => $mm) {
     $fresh = ($showTyping && $mi > $lastUserPos && $mm['sender'] !== 'user') ? ' wa-fresh' : '';
@@ -561,8 +574,7 @@ foreach ($msgs as $mi => $mm) {
     else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
 echo '</div>';
-// Nº 289: na abertura limpa (nenhuma mensagem ainda) NÃO entra faixa
-// nenhuma embaixo — a tela fica só com a abertura curta dela.
+// Faixa de assinatura embaixo da conversa (some nas etapas de cadastro).
 if ($msgs && $step !== 'ask_phone' && $step !== 'ask_password') {
     $ctaLink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
     echo '<p class="wa-cta"><a href="' . e($ctaLink) . '">Assinar · R$ 29,90</a> — 30 dias comigo, sem borrão e sem cadeado. Aqui fora é só o gostinho.</p>';

@@ -60,6 +60,7 @@ if (preg_match('/dx\d+x\d+t\d+[a-f0-9]{6}/', $flat, $mx)) {
         }
         if ($buy['status'] !== 'paid') {
             db()->prepare("UPDATE exclusive_purchases SET status='paid', paid_at=?, provider_ref=? WHERE id=?")->execute([time(), $providerRef !== '' ? $providerRef : substr($flat, 0, 200), $buy['id']]);
+            chat_end_conversation_for_user((int)$buy['user_id']); // nº 295: comprou = conversa encerrada
             pay_log('exclusivo liberado: item ' . $buy['post_id'] . ' compra ' . $buy['uniq']);
         }
         http_response_code(200); exit('ok');
@@ -95,6 +96,7 @@ if ($order) {
             $until = max(time(), (int)$u['sub_until']) + (int)$plan['days'] * 86400;
             db()->prepare("UPDATE users SET sub_until=?, plan_label=? WHERE id=?")
                 ->execute([$until, $plan['label'], $u['id']]);
+            chat_end_conversation_for_user((int)$u['id']); // nº 295: comprou = conversa encerrada
             pay_log('acesso liberado (+' . (int)$plan['days'] . ' dias): pedido ' . $order['uniq'] . ' até ' . date('d/m/Y', $until));
         }
     }

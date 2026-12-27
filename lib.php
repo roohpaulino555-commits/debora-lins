@@ -69,6 +69,11 @@ function db(): PDO {
     if (!in_array('guest_key', array_column($ccols, 'name'), true)) {
         $pdo->exec("ALTER TABLE chat_messages ADD COLUMN guest_key TEXT DEFAULT ''");
     }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_state (
+        owner_key TEXT PRIMARY KEY, user_id INTEGER DEFAULT 0,
+        guest_key TEXT DEFAULT '', step TEXT DEFAULT '', phone TEXT DEFAULT '',
+        buy_type TEXT DEFAULT '', buy_id INTEGER DEFAULT 0,
+        updated_at INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
@@ -173,6 +178,9 @@ function current_user(): ?array {
 }
 function login_user(int $uid, bool $remember = true): void {
     start_session(); session_regenerate_id(true); $_SESSION['uid'] = $uid;
+    // Nº 295 (dono, 26/12): ao entrar/cadastrar, o histórico de visitante
+    // deste aparelho passa pra conta — a conversa continua na conta.
+    try { chat_claim_guest_for_user($uid); } catch (Throwable $ex) {}
     if ($remember) {
         $token = bin2hex(random_bytes(32));
         db()->prepare("INSERT INTO remember_tokens (user_id, token_hash, expires) VALUES (?,?,?)")
@@ -214,9 +222,103 @@ function has_active_sub(?array $u): bool {
 }
 // ---------- Nº 277: chat livre + cadastro dentro da conversa ----------
 function chat_guest_key(): string {
+    // Nº 295 (dono, 26/12): a chave do visitante NÃO mora só na sessão
+    // (que morre ao fechar o navegador). Ela fica num cookie persistente
+    // de 1 ano neste aparelho (httpOnly, SameSite=Lax, Secure no HTTPS) e
+    // a sessão é só a cópia de trabalho: fechar a página, trocar de aba ou
+    // voltar outro dia NÃO perde a conversa do visitante.
     start_session();
-    if (empty($_SESSION['guest_chat_key'])) $_SESSION['guest_chat_key'] = bin2hex(random_bytes(16));
-    return (string)$_SESSION['guest_chat_key'];
+    $k = '';
+    if (!empty($_SESSION['guest_chat_key']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_SESSION['guest_chat_key'])) {
+        $k = (string)$_SESSION['guest_chat_key'];
+    } elseif (!empty($_COOKIE['chat_guest']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['chat_guest'])) {
+        $k = (string)$_COOKIE['chat_guest'];
+    }
+    if ($k === '') $k = bin2hex(random_bytes(32));
+    $_SESSION['guest_chat_key'] = $k;
+    if ((string)($_COOKIE['chat_guest'] ?? '') !== $k && !headers_sent() && PHP_SAPI !== 'cli') {
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        setcookie('chat_guest', $k, ['expires' => time() + 60*60*24*365, 'path' => '/',
+            'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        $_COOKIE['chat_guest'] = $k;
+    }
+    return $k;
+}
+// ---------- Nº 295: estado durável da conversa (etapa/telefone/compra) ----------
+// A etapa da conversa (ask_phone/ask_password, telefone já informado e a
+// intenção de compra) fica gravada no BANCO (tabela chat_state), chaveada
+// pela conta (user_id) ou pela chave persistente do visitante — nunca só
+// na sessão. Sair e voltar continua EXATAMENTE de onde parou.
+function chat_state_owner_key(int $uid, string $guest): string {
+    return $uid > 0 ? 'u' . $uid : 'g' . $guest;
+}
+function chat_load_state(?array $user): ?array {
+    $uid = $user ? (int)$user['id'] : 0;
+    $guest = $uid > 0 ? '' : chat_guest_key();
+    $st = db()->prepare("SELECT * FROM chat_state WHERE owner_key=?");
+    $st->execute([chat_state_owner_key($uid, $guest)]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) return null;
+    $buy = null;
+    if ((string)($r['buy_type'] ?? '') !== '') $buy = ['type' => (string)$r['buy_type'], 'id' => (int)($r['buy_id'] ?? 0)];
+    return ['step' => (string)($r['step'] ?? ''), 'phone' => (string)($r['phone'] ?? ''), 'buy' => $buy];
+}
+function chat_save_state_for(int $uid, string $guest, string $step, string $phone, ?array $buy): void {
+    $key = chat_state_owner_key($uid, $guest);
+    if ($step === '' && $phone === '' && empty($buy)) {
+        db()->prepare("DELETE FROM chat_state WHERE owner_key=?")->execute([$key]);
+        return;
+    }
+    db()->prepare("INSERT INTO chat_state (owner_key, user_id, guest_key, step, phone, buy_type, buy_id, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(owner_key) DO UPDATE SET user_id=excluded.user_id, guest_key=excluded.guest_key, step=excluded.step, phone=excluded.phone, buy_type=excluded.buy_type, buy_id=excluded.buy_id, updated_at=excluded.updated_at")
+        ->execute([$key, $uid, $guest, $step, $phone, (string)($buy['type'] ?? ''), (int)($buy['id'] ?? 0), time()]);
+}
+// Chamado no fim de cada pedido ao chat (shutdown): grava o estado atual
+// da sessão no banco, pra próxima abertura restaurar de onde parou.
+function chat_persist_session_state(): void {
+    try {
+        if (session_status() !== PHP_SESSION_ACTIVE) return;
+        $uid = !empty($_SESSION['uid']) ? (int)$_SESSION['uid'] : 0;
+        $guest = '';
+        if ($uid === 0) {
+            $g = (string)($_SESSION['guest_chat_key'] ?? $_COOKIE['chat_guest'] ?? '');
+            if (!preg_match('/^[a-f0-9]{32,64}$/', $g)) return;
+            $guest = $g;
+        }
+        $buy = (isset($_SESSION['chat_buy']) && is_array($_SESSION['chat_buy'])) ? $_SESSION['chat_buy'] : null;
+        chat_save_state_for($uid, $guest, (string)($_SESSION['chat_step'] ?? ''), (string)($_SESSION['chat_phone'] ?? ''), $buy);
+    } catch (Throwable $ex) {}
+}
+// Visitante que entra/cadastra: mensagens E estado da conversa deste
+// aparelho passam pra conta dela (a conversa passa a viver na conta).
+function chat_claim_guest_for_user(int $uid): void {
+    $g = (string)($_SESSION['guest_chat_key'] ?? $_COOKIE['chat_guest'] ?? '');
+    if (!preg_match('/^[a-f0-9]{32,64}$/', $g)) return;
+    db()->prepare("UPDATE chat_messages SET user_id=?, guest_key='' WHERE user_id=0 AND guest_key=?")->execute([$uid, $g]);
+    $gk = chat_state_owner_key(0, $g); $uk = chat_state_owner_key($uid, '');
+    $st = db()->prepare("SELECT owner_key FROM chat_state WHERE owner_key=?"); $st->execute([$uk]);
+    $hasUser = (bool)$st->fetchColumn();
+    $st = db()->prepare("SELECT owner_key FROM chat_state WHERE owner_key=?"); $st->execute([$gk]);
+    if ($st->fetchColumn()) {
+        if ($hasUser) db()->prepare("DELETE FROM chat_state WHERE owner_key=?")->execute([$gk]);
+        else db()->prepare("UPDATE chat_state SET owner_key=?, user_id=?, guest_key='' WHERE owner_key=?")->execute([$uk, $uid, $gk]);
+    }
+}
+// Nº 295: a conversa SÓ acaba na compra — assinatura de 30 dias paga,
+// pacote/pedido pago ou item do Exclusivo pago. Antes disso, nunca acaba.
+function chat_conversation_closed(?array $user): bool {
+    if (!$user) return false;
+    if (has_active_sub($user)) return true;
+    $st = db()->prepare("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='paid'");
+    $st->execute([(int)$user['id']]);
+    if ((int)$st->fetchColumn() > 0) return true;
+    $st = db()->prepare("SELECT COUNT(*) FROM exclusive_purchases WHERE user_id=? AND status='paid'");
+    $st->execute([(int)$user['id']]);
+    return (int)$st->fetchColumn() > 0;
+}
+// Compra confirmada = conversa encerrada: limpa SÓ o estado/etapa dela
+// (o histórico fica guardado no banco/conta, nunca é apagado aqui).
+function chat_end_conversation_for_user(int $uid): void {
+    try { db()->prepare("DELETE FROM chat_state WHERE user_id=?")->execute([$uid]); } catch (Throwable $ex) {}
 }
 // Cria a conta a partir da conversa (celular/WhatsApp + senha NOVA do site).
 // Retorna [array $user, ''] em sucesso ou [null, 'codigo'] em erro:
