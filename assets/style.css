@@ -495,3 +495,56 @@ body:has(.wa).cb-open{padding-bottom:0!important}
 .soon-star{display:inline-flex;width:52px;height:52px;border-radius:50%;background:#ffeef5;color:#e3006a;align-items:center;justify-content:center;line-height:0}
 .soon-title{font-size:24px;font-weight:800;color:#e3006a;margin:12px 0 4px}
 .soon-sub{color:#8a6b76;font-size:14.5px;margin:0}
+
+/* nº 315 (dono, 27/12): SITE ESTÁTICO NA LARGURA DA TELA — sem rolagem
+   lateral em NENHUMA página (perfil, conversa, vendas, checkout e admin),
+   testado pra 360–430px. A trava antiga (overflow-x:hidden solto no
+   html,body) não segurava tudo: elementos com margem negativa, itens
+   flex sem min-width:0, mídia sem teto e textos longos sem quebra
+   empurravam a página pros lados em alguns celulares.
+   Correção em camadas, valendo pro site inteiro:
+   1) html e body travados com overflow-x:hidden E clip (clip não cria
+      barra nem área rolável), largura sempre 100% da tela;
+   2) toda mídia (img, vídeo, svg, iframe, canvas, tabela) com teto de
+      100% da largura disponível — nada passa da tela;
+   3) filhos de flex/grid com min-width:0, pra nenhum item esticar o
+      pai além da tela; textos longos quebram em vez de empurrar;
+   4) capas, barras fixas e cartões com largura calculada dentro da
+      tela (nada de 100vw, que conta a barra de rolagem e vaza). */
+html{overflow-x:hidden;overflow-x:clip;width:100%;max-width:100%}
+body{overflow-x:hidden;overflow-x:clip;width:100%;max-width:100%;position:relative}
+main,section,article,form,table,pre,blockquote,fieldset{max-width:100%}
+img,video,canvas,svg,iframe,embed,object,table{max-width:100%}
+img,video{height:auto}
+.profile .media img,.profile .media video,.a296-thumb img,.ck-thumb img,.wa-preview img,.wa-uphoto img,.lightbox .lb-stage img,.lightbox .lb-stage video{height:100%}
+.profile .feed-vertical .media img,.profile .feed-vertical .media video,.profile .feed .media img,.profile .feed .media video{height:auto}
+:where(.topbar,.counters,.tabs,.chat-form,.wa-form,.wa-head,.plan-edit,.ck-trust,.a296-tabs,.a296-head,.a296-row,.bottomtabs,.cookiebar,.cb-btns,.cover-actions,.ck-discreet,.ck-notes p)>*{min-width:0}
+:where(p,h1,h2,h3,h4,li,span,strong,small,label,a,button){overflow-wrap:break-word}
+:where(.bio,.caption,.handle,.profile-name,.ck-title,.ck-sub,.ck-perday,.a296-num,.wa-bubble,.msg,.plan .price){max-width:100%}
+input,textarea,select{max-width:100%}
+.topbar{width:100%;flex-wrap:wrap}
+.profile,.auth,.plans,.chat,.page,.admin,.admin296,.checkout,.agegate{overflow-x:clip}
+.profile .cover{width:calc(100% + 40px);max-width:calc(100% + 40px)}
+.feed{grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr))}
+.a296-stats,.ck-thumbs{max-width:100%}
+.a296-tabs{max-width:100%}
+.ck-perday{max-width:calc(100% - 12px);white-space:normal;text-align:center;justify-content:center}
+.wa-who{min-width:0;flex:1 1 auto}
+.wa-head-icos{flex:none}
+.bottomtabs,.cookiebar{width:100%;max-width:100%;left:0;right:0}
+.lightbox{width:100%;max-width:100%}
+.wa-photo,.wa-preview,.wa-uphoto{max-width:100%}
+@media (max-width:430px){
+  .profile .tabs{gap:44px}
+  .ck-title{font-size:38px}
+  .counters{gap:16px}
+  .a296-note{margin-left:-18px;margin-right:-18px}
+}
+@media (max-width:360px){
+  .profile{padding-left:14px;padding-right:14px}
+  .profile .cover{width:calc(100% + 28px);max-width:calc(100% + 28px);margin-left:-14px;margin-right:-14px}
+  .profile .tabs{gap:32px}
+  .ck-title{font-size:34px}
+  .checkout{padding-left:14px;padding-right:14px}
+  .admin296{padding-left:12px;padding-right:12px}
+}

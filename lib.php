@@ -720,6 +720,9 @@ function head(string $title, string $desc, string $path = ''): void {
     $c = cfg(); $url = site_url($path);
     echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">';
+    // Nº 315: trava crítica anti-rolagem-lateral JÁ no <head> (vale mesmo
+    // com o CSS em cache antigo): nada passa da largura da tela.
+    echo '<style>html,body{overflow-x:hidden;overflow-x:clip;width:100%;max-width:100%}img,video,svg,iframe,table{max-width:100%}</style>';
     echo '<title>' . e($title) . '</title>';
     echo '<meta name="description" content="' . e($desc) . '">';
     echo '<link rel="canonical" href="' . e($url) . '">';
@@ -728,7 +731,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=312">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=315">';
     echo '</head><body>';
 }
 function foot(): void {
