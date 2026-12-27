@@ -690,13 +690,20 @@ body:has(.loginpage) .foot{display:none}
 .loginpage .err{font-size:16px}
 .login-hint-next{background:#fff4e0;border:1px solid #eec27a;border-radius:12px;padding:12px 14px;font-size:16px;line-height:1.45}
 .login-field{display:block;margin:0 0 18px}
-.login-field > span{display:block;font-size:19px;font-weight:700;color:#241a1e;margin:0 0 8px}
-.login-input{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid #f3c3d8;border-radius:16px;padding:0 14px;min-height:62px}
-.login-input:focus-within{border-color:#e3006a;box-shadow:0 0 0 3px rgba(227,0,106,.14)}
-.login-input input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:20px;padding:14px 0;color:#241a1e}
-.login-input input::placeholder{color:#b9a3ad}
-.login-wa{flex:none;width:38px;height:38px;border-radius:50%;background:#e9fbef;display:flex;align-items:center;justify-content:center}
-.login-eye{flex:none;background:none;border:0;padding:6px;cursor:pointer;display:flex;align-items:center}
+/* nº 349 (dono, 27/12): rótulo com classe própria — o seletor antigo
+   (.login-field > span) pegava TAMBÉM o campo (.login-input é um span
+   filho do label) e, por especificidade maior, derrubava o display:flex
+   dele: o campo esticava, o ícone boiava e o texto caía. Agora o rótulo
+   é .login-label e o campo tem seletor mais forte (.loginpage .login-input). */
+.login-field > .login-label{display:block;font-size:19px;font-weight:700;color:#241a1e;margin:0 0 8px}
+.loginpage .login-input{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #f3dbe6;border-radius:16px;padding:0 16px;height:56px;min-height:56px;box-shadow:0 6px 18px rgba(227,0,106,.08)}
+.loginpage .login-input:focus-within{border-color:#e3006a;box-shadow:0 0 0 3px rgba(227,0,106,.14)}
+.loginpage .login-input input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;font-size:18px;line-height:1.2;padding:0;color:#241a1e;-webkit-appearance:none;appearance:none}
+.loginpage .login-input input::placeholder{color:#b9a3ad}
+.loginpage .login-wa{flex:none;display:flex;align-items:center;justify-content:center;line-height:0}
+.loginpage .login-wa svg{display:block}
+.loginpage .login-eye{flex:none;align-self:center;background:none;border:0;padding:4px;margin:0;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:0}
+.loginpage .login-eye svg{display:block}
 .login-btn{position:relative;display:block;width:100%;border:0;border-radius:999px;background:linear-gradient(92deg,#fb2b7c 0%,#e3006a 100%);color:#fff;font-size:23px;font-weight:800;padding:17px 56px;cursor:pointer;box-shadow:0 12px 26px rgba(227,0,106,.35);margin-top:4px}
 .login-btn:active{opacity:.93}
 .login-btn .arrow{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
