@@ -420,37 +420,59 @@ foreach ($posts as $i2 => $p) {
 if (!$posts) echo '<p>Nenhuma publicação ainda.</p>';
 echo '</div><p class="a296-note">&#9432;&nbsp; Toque em Editar para alterar ou Apagar para remover.</p></div>';
 
-// Prévia do chat (nº 293/294) — cartão no padrão da imagem
+// Nº 318 (dono, 27/12): PRÉVIA DO CHAT — área PRÓPRIA, destacada e
+// visível na aba Conteúdo, com os DOIS campos LADO A LADO e nomeados
+// 'Prévia 1 — ela sozinha' e 'Prévia 2 — a de fechar'. Cada campo tem
+// enviar foto, miniatura do que está valendo, trocar e remover. Nada
+// escondido em Configurações: abriu o admin > Conteúdo, já vê onde
+// põe as duas imagens. O que vale é o backend do nº 316/317:
+// settings chat_preview_file / chat_preview2_file, arquivos em uploads/.
 $prevFile = trim(setting('chat_preview_file', ''));
 $photoPosts = array_values(array_filter($posts, fn($p) => ($p['kind'] ?? '') === 'photo'));
 $prev2File = trim(setting('chat_preview2_file', ''));
-echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Prévia do chat</h2><span class="a296-opt">Opcional</span></div>'
-   . '<p class="hint">São DUAS fotos (nº 317): a Prévia 1 é ela sozinha, mandada na primeira oportunidade pra instigar; a Prévia 2 é pra fechar, mandada logo antes do pedido de cadastro (WhatsApp + senha), chamando pro site. Trocar qualquer uma aqui troca na hora a foto que a conversa usa.</p>'
-   . '<h3 class="a296-sub">Prévia 1 — primeira oportunidade (ela sozinha)</h3>';
-if ($prevFile !== '' && is_file(__DIR__ . '/../uploads/' . basename($prevFile))) echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prevFile)) . '" alt="Prévia 1 atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia 1 atual: ' . e($prevFile) . ' — é ESSA foto que a conversa manda, uma vez por conversa, na primeira oportunidade.</p>';
-elseif ($prevFile !== '') echo '<p class="err">A Prévia 1 salva (' . e($prevFile) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto. Envie a foto de novo aqui embaixo e toque em Salvar.</p>';
-echo '<h3 class="a296-sub">Prévia 2 — fechamento (antes do cadastro)</h3>';
-if ($prev2File !== '' && is_file(__DIR__ . '/../uploads/' . basename($prev2File))) echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prev2File)) . '" alt="Prévia 2 atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia 2 atual: ' . e($prev2File) . ' — é ESSA foto que a conversa manda, uma vez por conversa, no fechamento, logo antes do pedido de cadastro.</p>';
-elseif ($prev2File !== '') echo '<p class="err">A Prévia 2 salva (' . e($prev2File) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto de fechamento. Envie a foto de novo aqui embaixo e toque em Salvar.</p>';
-else echo '<p class="hint">Prévia 2 ainda não definida: sem ela, o fechamento vai direto pro pedido de cadastro, sem a segunda foto.</p>';
-echo '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview">'
-   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a Prévia 1</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview_file" accept="image/*"></label>'
+$prevSlot = function (string $title, string $when, string $file, string $missingMsg, string $emptyMsg) {
+    $html = '<h3 class="a318-slot-t">' . $title . '</h3><p class="hint a318-when">' . $when . '</p>';
+    if ($file !== '' && is_file(__DIR__ . '/../uploads/' . basename($file))) {
+        $html .= '<p class="a318-thumb"><img class="admin-preview-img a318-img" src="' . e(site_url('uploads/' . $file)) . '" alt="' . e($title) . ' atual" width="220" height="220" loading="lazy"></p>'
+               . '<p class="hint a318-cur">Valendo agora: ' . e($file) . ' — é ESSA foto que a conversa manda.</p>';
+    } elseif ($file !== '') {
+        $html .= '<p class="err">' . $missingMsg . '</p>';
+    } else {
+        $html .= '<p class="a318-empty">Nenhuma foto definida ainda.</p><p class="hint">' . $emptyMsg . '</p>';
+    }
+    return $html;
+};
+echo '<div class="a296-card a318-card" id="previa-chat"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Prévia do chat</h2><span class="a296-pill a296-pill-r">2 fotos</span></div>'
+   . '<p class="hint">Área das duas fotos que a Débora manda na conversa. Coloque cada uma no seu campo: a <strong>Prévia 1</strong> vai na primeira oportunidade pra instigar e a <strong>Prévia 2</strong> vai no fechamento, logo antes do pedido de cadastro (WhatsApp + senha). Trocar ou remover aqui vale na hora na conversa.</p>'
+   . '<div class="a318-grid"><div class="a318-slot">'
+   . $prevSlot('Prévia 1 — ela sozinha', 'Primeira oportunidade da conversa, pra instigar (uma vez por conversa).', $prevFile, 'A Prévia 1 salva (' . e($prevFile) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto. Envie a foto de novo no campo abaixo.', 'Sem a Prévia 1, a conversa provoca só nas palavras na primeira oportunidade.')
+   . '</div><div class="a318-slot">'
+   . $prevSlot('Prévia 2 — a de fechar', 'Fechamento: logo antes do pedido de cadastro, chamando pro site (uma vez por conversa).', $prev2File, 'A Prévia 2 salva (' . e($prev2File) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto de fechamento. Envie a foto de novo no campo abaixo.', 'Sem a Prévia 2, o fechamento vai direto pro pedido de cadastro, sem a segunda foto.')
+   . '</div></div>'
+   . '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview">'
+   . '<div class="a318-grid"><div class="a318-slot a318-slot-form">'
+   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar / trocar a Prévia 1</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview_file" accept="image/*"></label>'
    . '<p class="a296-rec">Recomendado: 1080 x 1080 px</p>';
 if ($photoPosts) {
     echo '<label>Ou escolher uma foto já publicada pra Prévia 1<select name="preview_post_id"><option value="0">— nenhuma —</option>';
     foreach ($photoPosts as $pp) echo '<option value="' . (int)$pp['id'] . '">#' . (int)$pp['id'] . ' — ' . e($pp['caption'] !== '' ? $pp['caption'] : 'foto sem legenda') . ' (' . date('d/m/Y', (int)$pp['created_at']) . ')</option>';
     echo '</select></label>';
 }
-echo '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a Prévia 2</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview2_file" accept="image/*"></label>'
+echo '</div><div class="a318-slot a318-slot-form">'
+   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar / trocar a Prévia 2</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview2_file" accept="image/*"></label>'
    . '<p class="a296-rec">Recomendado: 1080 x 1080 px</p>';
 if ($photoPosts) {
     echo '<label>Ou escolher uma foto já publicada pra Prévia 2<select name="preview2_post_id"><option value="0">— nenhuma —</option>';
     foreach ($photoPosts as $pp) echo '<option value="' . (int)$pp['id'] . '">#' . (int)$pp['id'] . ' — ' . e($pp['caption'] !== '' ? $pp['caption'] : 'foto sem legenda') . ' (' . date('d/m/Y', (int)$pp['created_at']) . ')</option>';
     echo '</select></label>';
 }
-echo '<button class="a296-bigbtn">Salvar prévias do chat</button></form>';
-if ($prevFile !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview" value="1"><button>Remover Prévia 1</button></form>';
-if ($prev2File !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview2" value="1"><button>Remover Prévia 2</button></form>';
+echo '</div></div><button class="a296-bigbtn">Salvar prévias do chat</button></form>';
+if ($prevFile !== '' || $prev2File !== '') {
+    echo '<div class="a318-grid a318-removes">';
+    if ($prevFile !== '') echo '<div class="a318-slot"><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview" value="1"><button class="a318-remove">Remover Prévia 1</button></form></div>'; else echo '<div class="a318-slot"></div>';
+    if ($prev2File !== '') echo '<div class="a318-slot"><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview2" value="1"><button class="a318-remove">Remover Prévia 2</button></form></div>';
+    echo '</div>';
+}
 echo '</div></section>';
 
 // ---------- ABA ASSINANTES (mesma identidade) ----------
