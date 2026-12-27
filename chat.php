@@ -438,10 +438,17 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
     }
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $mLow)) return debora_reply_core($msg, $turn, $step, $user);
     try { $learned = chat_learned_reply($msg); } catch (Throwable $ex) { $learned = null; }
+    // Nº 334: fala ensinada que o dono já reprovou (não gostei) NÃO volta.
+    if ($learned !== null && $learned !== '') {
+        try { if (chat_reply_is_downvoted($learned)) $learned = null; } catch (Throwable $ex) {}
+    }
     if ($learned !== null && $learned !== '') return $learned;
     $r = debora_reply_core($msg, $turn, $step, $user);
     if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
         try { if (chat_reply_uses_avoided($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
+        // Nº 334: resposta igual (ou contendo) uma fala que o dono marcou
+        // NÃO GOSTEI nunca se repete do mesmo jeito: cai na fala segura.
+        try { if (chat_reply_is_downvoted($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
     }
     return $r;
 }

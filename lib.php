@@ -120,6 +120,17 @@ function db(): PDO {
         category TEXT DEFAULT 'geral', mode TEXT DEFAULT 'regra',
         rule TEXT NOT NULL, triggers TEXT DEFAULT '', fala TEXT DEFAULT '',
         active INTEGER DEFAULT 1, created_at INTEGER NOT NULL)");
+    // Nº 334 (dono, 27/12): AVALIAÇÃO POR RESPOSTA — joinha/não gostei
+    // embaixo de cada resposta da IA na conversa aberta do admin.
+    // Uma linha por mensagem avaliada (message_id único): rating
+    // 'up'|'down', o motivo do não gostei, a fala avaliada e o contexto
+    // (o que a pessoa tinha dito), + o ensinamento gerado (teaching_id)
+    // quando é não gostei — é ele que entra na inteligência dela.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER UNIQUE NOT NULL,
+        conv_key TEXT DEFAULT '', rating TEXT NOT NULL,
+        reason TEXT DEFAULT '', ai_body TEXT DEFAULT '', user_body TEXT DEFAULT '',
+        teaching_id INTEGER DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Nº 323 (dono, 27/12): SININHO DO DONO de verdade — tabela DURÁVEL de
@@ -315,6 +326,37 @@ function chat_learned_avoid_terms(): array {
 function chat_reply_uses_avoided(string $reply): bool {
     $n = chat_norm_txt($reply);
     foreach (chat_learned_avoid_terms() as $term) { if ($term !== '' && str_contains($n, $term)) return true; }
+    return false;
+}
+// ---------- Nº 334: AVALIAÇÃO POR RESPOSTA (joinha / não gostei) ----------
+// Avaliações do dono por mensagem, indexadas por message_id.
+function chat_feedback_map(array $messageIds): array {
+    $out = [];
+    $ids = array_values(array_filter(array_map('intval', $messageIds), fn($i) => $i > 0));
+    if (!$ids) return $out;
+    try {
+        $st = db()->prepare("SELECT * FROM chat_feedback WHERE message_id IN (" . implode(',', $ids) . ")");
+        $st->execute();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $f) $out[(int)$f['message_id']] = $f;
+    } catch (Throwable $ex) {}
+    return $out;
+}
+// Falas que o dono reprovou (não gostei): a IA NUNCA repete uma delas.
+function chat_feedback_down_bodies(): array {
+    try { return db()->query("SELECT ai_body FROM chat_feedback WHERE rating='down' AND ai_body<>''")->fetchAll(PDO::FETCH_COLUMN) ?: []; }
+    catch (Throwable $ex) { return []; }
+}
+function chat_reply_is_downvoted(string $reply): bool {
+    $n = trim(chat_norm_txt($reply));
+    if ($n === '') return false;
+    foreach (chat_feedback_down_bodies() as $bad) {
+        $b = trim(chat_norm_txt((string)$bad));
+        if ($b === '') continue;
+        if ($n === $b) return true;
+        // Fala reprovada contida na resposta (ou vice-versa) com tamanho
+        // de fala de verdade também bloqueia: é o mesmo jeito errado.
+        if (mb_strlen($b) >= 25 && (str_contains($n, $b) || str_contains($b, $n))) return true;
+    }
     return false;
 }
 // Pedido nº 285 (dono, 26/12): FORMATOS liga/desliga no site inteiro.

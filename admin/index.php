@@ -248,6 +248,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     } elseif ($a === 'teach_del') {
         db()->prepare("DELETE FROM chat_teachings WHERE id=?")->execute([(int)$_POST['id']]);
         $msg = 'Ensinamento apagado. A IA para de usar essa regra na hora.';
+    } elseif ($a === 'msg_feedback_up' || $a === 'msg_feedback_down') {
+        // Nº 334: AVALIAÇÃO POR RESPOSTA — joinha marca acerto; não gostei
+        // EXIGE o motivo, salva a avaliação e transforma o motivo em
+        // ENSINAMENTO ativo (mesma tabela do Ensinar, nº 328), valendo
+        // na hora: a fala reprovada entra na lista que a IA nunca repete
+        // (chat_reply_is_downvoted, lib.php) e a regra fica visível no
+        // Ensinar abaixo. Trocar a avaliação atualiza/apaga o
+        // ensinamento gerado por ela — sem regra órfã nem contraditória.
+        $mid334 = (int)($_POST['message_id'] ?? 0);
+        $conv334 = (string)($_POST['conv'] ?? '');
+        $stm334 = db()->prepare("SELECT * FROM chat_messages WHERE id=?"); $stm334->execute([$mid334]);
+        $m334 = $stm334->fetch(PDO::FETCH_ASSOC);
+        if (!$m334 || in_array((string)$m334['sender'], ['user', 'uphoto', 'teaser'], true)) {
+            $errMsg = 'Avaliação não salva: essa mensagem não é uma resposta da Débora.';
+        } else {
+            $old334 = db()->prepare("SELECT * FROM chat_feedback WHERE message_id=?"); $old334->execute([$mid334]);
+            $oldF334 = $old334->fetch(PDO::FETCH_ASSOC);
+            $oldTeach334 = $oldF334 ? (int)($oldF334['teaching_id'] ?? 0) : 0;
+            // Contexto: a última fala da pessoa ANTES desta resposta, na mesma conversa.
+            if ((int)$m334['user_id'] > 0) { $stc334 = db()->prepare("SELECT body FROM chat_messages WHERE user_id=? AND sender='user' AND id<? ORDER BY id DESC LIMIT 1"); $stc334->execute([(int)$m334['user_id'], $mid334]); }
+            else { $stc334 = db()->prepare("SELECT body FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='user' AND id<? ORDER BY id DESC LIMIT 1"); $stc334->execute([(string)($m334['guest_key'] ?? ''), $mid334]); }
+            $userBody334 = (string)($stc334->fetchColumn() ?: '');
+            $aiBody334 = (string)$m334['body'];
+            if ($a === 'msg_feedback_up') {
+                if ($oldTeach334 > 0) db()->prepare("DELETE FROM chat_teachings WHERE id=?")->execute([$oldTeach334]);
+                db()->prepare("INSERT INTO chat_feedback (message_id, conv_key, rating, reason, ai_body, user_body, teaching_id, created_at, updated_at) VALUES (?,?, 'up', '', ?, ?, 0, ?, ?) ON CONFLICT(message_id) DO UPDATE SET rating='up', reason='', ai_body=excluded.ai_body, user_body=excluded.user_body, teaching_id=0, updated_at=excluded.updated_at")
+                    ->execute([$mid334, $conv334, $aiBody334, $userBody334, time(), time()]);
+                $msg = 'Joinha registrado: a Débora entendeu que essa resposta foi boa.';
+            } else {
+                $reason334 = trim((string)($_POST['reason'] ?? ''));
+                if (mb_strlen($reason334) < 3) {
+                    $errMsg = 'Pra valer o não gostei, escreva o motivo: por que essa resposta não foi boa? É isso que a Débora aprende.';
+                } else {
+                    $reason334 = mb_substr($reason334, 0, 600);
+                    $an334 = chat_teach_analyze($reason334 . ' ' . $userBody334);
+                    $rule334 = 'Resposta reprovada pelo dono (não gostei, nº 334) — NUNCA repetir esta fala: "' . mb_substr($aiBody334, 0, 220) . '" Motivo do dono: ' . $reason334 . ($userBody334 !== '' ? ' Contexto — a pessoa tinha dito: "' . mb_substr($userBody334, 0, 200) . '".' : '') . ' Em situação parecida, responder de OUTRO jeito, sem repetir essa fala nem o erro apontado.';
+                    if ($oldTeach334 > 0) {
+                        db()->prepare("UPDATE chat_teachings SET raw=?, category=?, mode='evitar', rule=?, triggers=?, fala='', active=1 WHERE id=?")
+                            ->execute(['[Não gostei nº 334] ' . $reason334, $an334['category'], $rule334, $an334['triggers'], $oldTeach334]);
+                        $teachId334 = $oldTeach334;
+                    } else {
+                        db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at) VALUES (?,?, 'evitar', ?, ?, '', 1, ?)")
+                            ->execute(['[Não gostei nº 334] ' . $reason334, $an334['category'], $rule334, $an334['triggers'], time()]);
+                        $teachId334 = (int)db()->lastInsertId();
+                    }
+                    db()->prepare("INSERT INTO chat_feedback (message_id, conv_key, rating, reason, ai_body, user_body, teaching_id, created_at, updated_at) VALUES (?,?, 'down', ?, ?, ?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET rating='down', reason=excluded.reason, ai_body=excluded.ai_body, user_body=excluded.user_body, teaching_id=excluded.teaching_id, updated_at=excluded.updated_at")
+                        ->execute([$mid334, $conv334, $reason334, $aiBody334, $userBody334, $teachId334, time(), time()]);
+                    $msg = 'Não gostei registrado e já aprendido: essa resposta não se repete do mesmo jeito. O aprendizado entrou no Ensinar abaixo.';
+                }
+            }
+        }
     } elseif ($a === 'formats') {
         // Nº 285: caixinhas VÍDEO e IMAGEM — vale na hora, só exibição.
         set_setting('format_video_enabled', !empty($_POST['fmt_video']) ? '1' : '0');
@@ -366,6 +417,8 @@ if ($convSel !== '' && preg_match('/^(u-\d+|g-[a-f0-9]{6,64}|g-sem-chave)$/', $c
     else { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC"); $st->execute([substr($convSel, 2)]); }
     $convDetail = $st->fetchAll(PDO::FETCH_ASSOC);
 }
+// Nº 334: avaliações já dadas nesta conversa aberta (por message_id).
+$feedback334 = ($convDetail !== null && $convDetail) ? chat_feedback_map(array_column($convDetail, 'id')) : [];
 $teachings328 = chat_teachings_active();
 // Nº 331: BASE DE CONTATOS permanente — todo WhatsApp cadastrado
 // (conversa ou página de login), pra sempre, mesmo vencido.
@@ -633,12 +686,51 @@ foreach ($contacts331 as $ct331) {
 echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
    . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela. O selo <strong>ASSINANTE</strong> / <strong>NÃO ASSINANTE</strong> (nº 330) sai do estado real da conta na hora: pagou e está dentro da validade = ASSINANTE; nunca pagou ou venceu = NÃO ASSINANTE.</p>';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
+echo '<div class="a334-convlist">';
 foreach ($convs328 as $cv) {
-    $lastTxt = '';
-    if ($cv['last']) $lastTxt = $cv['last']['sender'] === 'preview' ? '[foto da Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[foto da Prévia 2 enviada]' : ($cv['last']['sender'] === 'uphoto' ? '[foto enviada pela pessoa]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 90, '…'))));
-    echo '<p class="a296-row a328-conv"><a class="a328-conv-link" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '"><strong>' . e($cv['label']) . ' ' . $convBadge330(!empty($cv['is_sub'])) . '</strong><span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante (sem cadastro)') . (!empty($cv['is_sub']) ? ' · assinatura ativa até ' . date('d/m/Y', (int)$cv['sub_until']) : ($cv['is_user'] && (int)($cv['sub_until'] ?? 0) > 0 ? ' · assinatura vencida em ' . date('d/m/Y', (int)$cv['sub_until']) : '')) . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . ' · começou ' . date('d/m H:i', $cv['fa']) . ' · última ' . date('d/m H:i', $cv['la']) . '</span><span class="a328-last">' . e($lastTxt) . '</span></a></p>';
+    // Nº 334: CARTÃO de conversa (não mais link corrido sublinhado):
+    // avatar, nome + horário da última mensagem na mesma linha, selo
+    // ASSINANTE/NÃO ASSINANTE, PRÉVIA da última mensagem (1 linha, com
+    // quem falou) e rodapé curto com nº de mensagens e validade.
+    $lastTxt = ''; $lastWho = '';
+    if ($cv['last']) {
+        $lastWho = in_array((string)$cv['last']['sender'], ['user', 'uphoto'], true) ? '' : 'Débora: ';
+        $lastTxt = $cv['last']['sender'] === 'preview' ? '[Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[Prévia 2 enviada]' : ($cv['last']['sender'] === 'uphoto' ? '[Foto enviada]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 110, '…'))));
+    }
+    $la334 = (int)$cv['la'];
+    $time334 = date('Y-m-d', $la334) === date('Y-m-d') ? date('H:i', $la334) : (date('Y-m-d', $la334) === date('Y-m-d', time() - 86400) ? 'Ontem' : date('d/m', $la334));
+    $ini334 = $cv['is_user'] ? mb_substr(preg_replace('/\D/', '', (string)$cv['label']), -2) : 'Ap';
+    if ($ini334 === '') $ini334 = 'Ap';
+    echo '<a class="a334-conv-card" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '">'
+       . '<span class="a334-conv-ava" aria-hidden="true">' . e($ini334) . '</span>'
+       . '<span class="a334-conv-main"><span class="a334-conv-top"><strong class="a334-conv-name">' . e($cv['label']) . '</strong><time class="a334-conv-time">' . e($time334) . '</time></span>'
+       . '<span class="a334-conv-prev">' . e($lastWho . $lastTxt) . '</span>'
+       . '<span class="a334-conv-meta">' . $convBadge330(!empty($cv['is_sub'])) . '<span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante') . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . (!empty($cv['is_sub']) ? ' · ativa até ' . date('d/m/Y', (int)$cv['sub_until']) : ($cv['is_user'] && (int)($cv['sub_until'] ?? 0) > 0 ? ' · venceu ' . date('d/m/Y', (int)$cv['sub_until']) : '')) . '</span></span></span></a>';
 }
-echo '</div>';
+echo '</div></div>';
+// Nº 334: barra de AVALIAÇÃO embaixo de cada resposta da IA — joinha
+// (marca acerto) e não gostei (abre o campo do motivo; salvar vira
+// ensinamento ativo e a fala entra na lista que a IA nunca repete).
+$fbBar334 = function (array $cm) use ($feedback334, $convSel): string {
+    $mid = (int)$cm['id'];
+    $f = $feedback334[$mid] ?? null;
+    $act = e(site_url('admin/?tab=conversas&conv=' . urlencode($convSel) . '#conversa'));
+    $hid = '<input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="message_id" value="' . $mid . '"><input type="hidden" name="conv" value="' . e($convSel) . '">';
+    $h = '<div class="a334-fb">';
+    if ($f && ($f['rating'] ?? '') === 'up') {
+        $h .= '<span class="a334-fb-state a334-fb-up">👍 Você marcou: resposta boa</span>';
+    } elseif ($f && ($f['rating'] ?? '') === 'down') {
+        $h .= '<span class="a334-fb-state a334-fb-down">👎 Não gostei — já aprendido</span><span class="a334-fb-reason">Motivo: ' . e((string)$f['reason']) . '</span>';
+    }
+    $h .= '<span class="a334-fb-btns">'
+       . '<form method="post" action="' . $act . '" class="a334-fb-form"><input type="hidden" name="action" value="msg_feedback_up">' . $hid . '<button type="submit" class="a334-fb-btn" title="Resposta boa — ela entende que acertou" aria-label="Joinha: resposta boa">👍</button></form>'
+       . '<details class="a334-fb-det"><summary class="a334-fb-btn" title="Não gostei — escrever o motivo pra ela aprender" aria-label="Não gostei: escrever o motivo">👎</summary>'
+       . '<form method="post" action="' . $act . '" class="a334-fb-form2"><input type="hidden" name="action" value="msg_feedback_down">' . $hid
+       . '<label>Por que você não gostou desta resposta?<textarea name="reason" rows="3" maxlength="600" required placeholder="Escreva o motivo — é isso que ela aprende…">' . e($f && ($f['rating'] ?? '') === 'down' ? (string)$f['reason'] : '') . '</textarea></label>'
+       . '<button type="submit" class="a334-fb-save">Salvar e ensinar</button></form></details>'
+       . '</span></div>';
+    return $h;
+};
 if ($convDetail !== null) {
     // Nº 329 (dono, 27/12): BALÕEZINHOS — o histórico inteiro em bolhas
     // de conversa, igual a ler um WhatsApp: PESSOA de um lado (direita,
@@ -650,7 +742,7 @@ if ($convDetail !== null) {
     // É desta leitura que o dono decide o que ensinar no Ensinar abaixo.
     echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2>' . $convBadge330($convDetailIsSub330) . '<a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
        . '<p class="hint">Categoria desta conversa (nº 330): ' . ($convDetailIsSub330 ? '<strong>ASSINANTE</strong> — assinatura paga e ativa até ' . date('d/m/Y', $convDetailSubUntil330) . '.' : '<strong>NÃO ASSINANTE</strong>' . ($convDetailSubUntil330 > 0 ? ' — a assinatura desta conta venceu em ' . date('d/m/Y', $convDetailSubUntil330) . '.' : ' — esta pessoa ainda não pagou uma assinatura.')) . '</p>'
-       . '<p class="hint">Histórico inteiro desta conversa, em ordem, em balõezinhos — só desta pessoa/aparelho. <strong>Direita (verde) = o que a pessoa escreveu</strong> · <strong>Esquerda (branca) = o que a Débora respondeu</strong>. Foto da prévia e botões aparecem marcados dentro da conversa, no ponto em que aconteceram.</p><div class="a329-thread">';
+       . '<p class="hint">Histórico inteiro desta conversa, em ordem, em balõezinhos — só desta pessoa/aparelho. <strong>Direita (verde) = o que a pessoa escreveu</strong> · <strong>Esquerda (branca) = o que a Débora respondeu</strong>. Foto da prévia e botões aparecem marcados dentro da conversa, no ponto em que aconteceram. <strong>Avalie cada resposta dela (nº 334):</strong> 👍 = resposta boa, ela entende que acertou; 👎 = abre o campo pra você escrever o motivo, e esse aprendizado entra no Ensinar e vale na hora — a resposta reprovada não se repete do mesmo jeito.</p><div class="a329-thread">';
     if (!$convDetail) echo '<p class="a329-empty">Nenhuma mensagem nesta conversa.</p>';
     $a329Day = '';
     foreach ($convDetail as $cm) {
@@ -669,17 +761,17 @@ if ($convDetail !== null) {
             $pf329 = basename((string)$cm['body']);
             $pImg329 = ($pf329 !== '' && is_file(__DIR__ . '/../uploads/' . $pf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $pf329)) . '" alt="Foto da prévia enviada" width="260" height="260" loading="lazy">' : '';
             $pLabel329 = $sender329 === 'preview' ? 'Prévia 1 enviada' : 'Prévia 2 enviada (fechamento)';
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag a329-tag-prev">' . $pLabel329 . '</span>' . $pImg329 . ($pImg329 === '' ? '<span class="a329-body">' . e($pf329) . '</span>' : '<span class="a329-file">' . e($pf329) . '</span>') . $time329 . '</div></div>';
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag a329-tag-prev">' . $pLabel329 . '</span>' . $pImg329 . ($pImg329 === '' ? '<span class="a329-body">' . e($pf329) . '</span>' : '<span class="a329-file">' . e($pf329) . '</span>') . $time329 . $fbBar334($cm) . '</div></div>';
         } elseif ($sender329 === 'pay' || $sender329 === 'quick') {
             $parts329 = explode('|', (string)$cm['body'], 2);
             $bLabel329 = trim((string)($parts329[0] ?? ''));
             $bLink329 = trim((string)($parts329[1] ?? ''));
             $bTag329 = $sender329 === 'pay' ? 'Botão enviado' : 'Botão de resposta rápida enviado';
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag">' . $bTag329 . '</span><span class="a329-btn">' . e($bLabel329 !== '' ? $bLabel329 : (string)$cm['body']) . '</span>' . ($bLink329 !== '' ? '<span class="a329-file">' . e($bLink329) . '</span>' : '') . $time329 . '</div></div>';
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag">' . $bTag329 . '</span><span class="a329-btn">' . e($bLabel329 !== '' ? $bLabel329 : (string)$cm['body']) . '</span>' . ($bLink329 !== '' ? '<span class="a329-file">' . e($bLink329) . '</span>' : '') . $time329 . $fbBar334($cm) . '</div></div>';
         } elseif ($sender329 === 'teaser') {
             echo '<div class="a329-day"><span>Mensagem antiga (teaser) — não é exibida na conversa atual</span></div>';
         } else {
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . '</div></div>';
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . $fbBar334($cm) . '</div></div>';
         }
     }
     echo '</div></div>';

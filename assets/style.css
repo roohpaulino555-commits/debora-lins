@@ -631,6 +631,33 @@ input,textarea,select{max-width:100%}
 .a329-img{display:block;width:100%;max-width:260px;height:auto;border-radius:8px;margin:2px 0 4px}
 .a329-file{display:block;font-size:11.5px;color:#667781;overflow-wrap:anywhere;margin-top:2px}
 .a329-btn{display:block;background:#fff;border:1.5px solid #e3006a;color:#e3006a;font-weight:700;text-align:center;border-radius:999px;padding:8px 14px;margin:2px 0 4px;overflow-wrap:anywhere}
+/* Nº 334: lista de conversas em CARTÕES limpos e separados (nada de
+   textão de links sublinhados) + avaliação por resposta nos balões */
+.a334-convlist{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.a334-conv-card{display:flex;gap:12px;align-items:flex-start;background:#fff;border:1px solid #f3dbe6;border-radius:16px;padding:13px 14px;text-decoration:none;color:#241a1e;box-shadow:0 2px 8px rgba(227,0,106,.06)}
+.a334-conv-card:active{background:#fff5f9}
+.a334-conv-ava{flex:none;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#f7257f,#e3006a);color:#fff;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center}
+.a334-conv-main{flex:1;min-width:0;display:block}
+.a334-conv-top{display:flex;align-items:baseline;gap:8px}
+.a334-conv-name{flex:1;min-width:0;font-size:16px;color:#241a1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a334-conv-time{flex:none;font-size:12px;color:#8a6b76;font-weight:600}
+.a334-conv-prev{display:block;margin-top:3px;font-size:14px;color:#5b4a52;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a334-conv-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:12.5px;color:#8a6b76}
+.a334-fb{margin-top:8px;border-top:1px dashed #e7ddd2;padding-top:7px;display:flex;flex-direction:column;gap:5px}
+.a334-fb-state{font-size:12.5px;font-weight:700}
+.a334-fb-up{color:#128c4a}
+.a334-fb-down{color:#b3261e}
+.a334-fb-reason{font-size:12.5px;color:#5b4a52;overflow-wrap:anywhere}
+.a334-fb-btns{display:flex;gap:8px;align-items:flex-start}
+.a334-fb-form{margin:0}
+.a334-fb-btn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:32px;border-radius:999px;border:1px solid #e3d3da;background:#fdf7fa;font-size:16px;cursor:pointer;line-height:1;padding:0}
+.a334-fb-det{position:relative}
+.a334-fb-det summary{list-style:none}
+.a334-fb-det summary::-webkit-details-marker{display:none}
+.a334-fb-form2{margin-top:8px;background:#fdf7fa;border:1px solid #f0d3e0;border-radius:12px;padding:10px;min-width:min(260px,68vw)}
+.a334-fb-form2 label{display:block;font-size:13px;font-weight:700;color:#241a1e}
+.a334-fb-form2 textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;border:1px solid #e3d3da;border-radius:10px;padding:8px;font:inherit;font-size:14px;background:#fff}
+.a334-fb-save{margin-top:8px;background:#e3006a;color:#fff;border:0;border-radius:999px;padding:8px 16px;font-weight:800;cursor:pointer}
 .a328-teach{border:2px solid #e3006a;background:linear-gradient(180deg,#fff5f9,#fff)}
 .a328-rule{border:1px solid #f0d3e0;border-radius:14px;background:#fff;padding:12px 14px;margin-top:12px}
 .a328-rule p{margin:4px 0}
