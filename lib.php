@@ -81,6 +81,8 @@ function db(): PDO {
     $pnames = array_column($pcols, 'name');
     if (!in_array('exclusive', $pnames, true)) $pdo->exec("ALTER TABLE posts ADD COLUMN exclusive INTEGER DEFAULT 0");
     if (!in_array('price_cents', $pnames, true)) $pdo->exec("ALTER TABLE posts ADD COLUMN price_cents INTEGER DEFAULT 0");
+    // Nº 296 (dono, 26/12): CARROSSEL — fotos extras da publicação (JSON de nomes de arquivo); a primeira foto continua em file/thumb.
+    if (!in_array('extra_files', $pnames, true)) $pdo->exec("ALTER TABLE posts ADD COLUMN extra_files TEXT DEFAULT ''");
     $pdo->exec("CREATE TABLE IF NOT EXISTS exclusive_purchases (
         id INTEGER PRIMARY KEY AUTOINCREMENT, uniq TEXT UNIQUE NOT NULL,
         user_id INTEGER NOT NULL, post_id INTEGER NOT NULL,
@@ -484,7 +486,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=293">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=296">';
     echo '</head><body>';
 }
 function foot(): void {

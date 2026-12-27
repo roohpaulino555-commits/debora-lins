@@ -87,10 +87,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                 }
             }
         }
+    } elseif ($a === 'post_carousel') {
+        // Nº 296: CARROSSEL — várias fotos numa publicação só. A primeira
+        // vira a foto principal (com borrado leve); as demais ficam em
+        // extra_files (JSON) e são servidas por media.php?idx=N com as
+        // mesmas regras de acesso da principal.
+        $locked = !empty($_POST['locked']) ? 1 : 0;
+        $isExclusive = !empty($_POST['exclusive']) ? 1 : 0;
+        $exPrice = (int)round(((float)str_replace(',', '.', $_POST['ex_price'] ?? '0')) * 100);
+        if ($isExclusive) $locked = 1;
+        $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
+        $savedList = [];
+        if (!empty($_FILES['files']['tmp_name']) && is_array($_FILES['files']['tmp_name'])) {
+            $mediaDir = __DIR__ . '/../data/media';
+            if (!is_dir($mediaDir)) mkdir($mediaDir, 0775, true);
+            foreach ($_FILES['files']['tmp_name'] as $fi => $tmpF) {
+                if ($tmpF && is_uploaded_file($tmpF)) {
+                    $sv = optimize_image($tmpF, $mediaDir . '/post-' . time() . '-' . $fi . '-' . bin2hex(random_bytes(2)), 1200, 1200);
+                    if ($sv) $savedList[] = $sv;
+                }
+            }
+        }
+        if ($savedList) {
+            $first = $savedList[0];
+            $src = imagecreatefromwebp($mediaDir . '/' . $first);
+            $w = imagesx($src); $h = imagesy($src);
+            $tiny = imagecreatetruecolor(36, 36); imagecopyresampled($tiny, $src, 0, 0, 0, 0, 36, 36, $w, $h);
+            $blur = imagecreatetruecolor($w, $h); imagecopyresampled($blur, $tiny, 0, 0, 0, 0, $w, $h, 36, 36);
+            $thumbName = 'blur-' . $first; imagewebp($blur, $mediaDir . '/' . $thumbName, 70);
+            $extras = array_slice($savedList, 1);
+            db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at, exclusive, price_cents, extra_files) VALUES ('photo',?,?,?,?,?,?,?,?)")
+                ->execute([$first, $thumbName, $caption, $locked, time(), $isExclusive, $exPrice, $extras ? json_encode($extras) : '']);
+            $msg = 'Carrossel publicado com ' . count($savedList) . ' fotos.';
+        } else $msg = 'Nenhuma imagem válida no carrossel.';
+    } elseif ($a === 'editpost') {
+        // Nº 296: EDITAR publicação pela grade (legenda/bloqueio/exclusivo/preço).
+        $locked = !empty($_POST['locked']) ? 1 : 0;
+        $isExclusive = !empty($_POST['exclusive']) ? 1 : 0;
+        $exPrice = (int)round(((float)str_replace(',', '.', $_POST['ex_price'] ?? '0')) * 100);
+        if ($isExclusive) $locked = 1;
+        $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
+        db()->prepare("UPDATE posts SET caption=?, locked=?, exclusive=?, price_cents=? WHERE id=?")
+            ->execute([$caption, $locked, $isExclusive, $exPrice, (int)$_POST['id']]);
+        $msg = 'Publicação atualizada.';
     } elseif ($a === 'delpost') {
         $st = db()->prepare("SELECT * FROM posts WHERE id=?"); $st->execute([(int)$_POST['id']]);
         if ($p = $st->fetch(PDO::FETCH_ASSOC)) {
             @unlink(__DIR__ . '/../data/media/' . basename($p['file']));
+            foreach ((array)json_decode((string)($p['extra_files'] ?? ''), true) as $xf) @unlink(__DIR__ . '/../data/media/' . basename((string)$xf));
             if ($p['thumb']) @unlink(__DIR__ . '/../data/media/' . basename($p['thumb']));
             db()->prepare("DELETE FROM posts WHERE id=?")->execute([$p['id']]);
             $msg = 'Publicação apagada.';
@@ -159,82 +203,206 @@ $plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_A
 $posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
 $chats = db()->query("SELECT cm.*, u.phone FROM chat_messages cm JOIN users u ON u.id=cm.user_id ORDER BY cm.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+// ===== Nº 296 (dono, 26/12): ADMIN EM ABAS no design APROVADO =====
+// Visão geral e Conteúdo IDÊNTICAS às imagens de referência
+// (debora-design-admin-inicial.webp / debora-design-admin-conteudo.webp).
+// Assinantes, Perfil e Configurações seguem a MESMA identidade (regra do
+// dono): fundo rosa claro, cartões brancos arredondados, rosa #e3006a,
+// círculos rosa claros com ícone, pílulas rosas. Números REAIS (sem a base
+// de exibição pública de 192 — admin nunca usa public_subscribers_count).
+$nowT = time();
+$testFilter = "COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'";
+$monthStart = (int)strtotime(date('Y-m-01 00:00:00', $nowT));
+$todayStart = (int)strtotime('today', $nowT);
+$yestStart = $todayStart - 86400;
+$revMonth = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$monthStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$monthStart AND $testFilter)")->fetchColumn();
+$revToday = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$todayStart AND $testFilter)")->fetchColumn();
+$revYest = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$yestStart AND o.paid_at<$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$yestStart AND x.paid_at<$todayStart AND $testFilter)")->fetchColumn();
+$salesCount = (int)db()->query("SELECT (SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND $testFilter) + (SELECT COUNT(*) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND $testFilter)")->fetchColumn();
+$activeSubs = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT));
+$expiring5 = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT && (int)$s['sub_until'] <= $nowT + 5 * 86400));
+$lastSales = db()->query("SELECT phone, label, amount_cents, paid_at FROM (
+    SELECT u.phone AS phone, COALESCE(pl.label, u.plan_label, 'Assinatura') AS label, o.amount_cents AS amount_cents, o.paid_at AS paid_at
+      FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN plans pl ON pl.id=o.plan_id
+     WHERE o.status='paid' AND $testFilter
+    UNION ALL
+    SELECT u.phone, 'Item exclusivo', x.amount_cents, x.paid_at
+      FROM exclusive_purchases x JOIN users u ON u.id=x.user_id
+     WHERE x.status='paid' AND $testFilter
+  ) ORDER BY paid_at DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);
+$nPhotosA = count(array_filter($posts, fn($p) => $p['kind'] === 'photo'));
+$nVideosA = count(array_filter($posts, fn($p) => $p['kind'] === 'video'));
+$nExclA = count(array_filter($posts, fn($p) => (int)($p['exclusive'] ?? 0) === 1));
+$editId = (int)($_GET['edit'] ?? 0);
+$editPost = null;
+if ($editId > 0) { foreach ($posts as $pp) if ((int)$pp['id'] === $editId) $editPost = $pp; }
+
+// Ícones SVG (desenhos, sem emoji) no traço do template
+$ic = function (string $paths, int $sz = 22): string {
+    return '<svg viewBox="0 0 24 24" width="' . $sz . '" height="' . $sz . '" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $paths . '</svg>';
+};
+$iHome = $ic('<path d="M3.5 10.8L12 3.8l8.5 7V20a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6h-5v6H5A1.5 1.5 0 0 1 3.5 20z"/>', 21);
+$iImg = $ic('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5.2-5.2a1.8 1.8 0 0 1 2.6 0L17 18"/>', 21);
+$iPeople = $ic('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="9.5" r="2.6"/><path d="M15.5 15.2c2.3.2 4.3 1.6 5 4.3"/>', 21);
+$iPerson = $ic('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4"/>', 21);
+$iGear = $ic('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8l1.2 2.7 2.9-.7 1 2.8 2.9.8-.7 2.9 2.2 2-2.2 2 .7 2.9-2.9.8-1 2.8-2.9-.7L12 21.2l-1.2-2.7-2.9.7-1-2.8-2.9-.8.7-2.9-2.2-2 2.2-2L4 5.8l2.9-.8 1-2.8 2.9.7z" stroke-width="1.4"/>', 21);
+$iBell = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.2 2.7a.6.6 0 0 1-.5.8H5.3a.6.6 0 0 1-.5-.8z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>';
+$iMoney = $ic('<rect x="2.8" y="6" width="13" height="12" rx="2"/><circle cx="9.3" cy="12" r="2.6"/><path d="M18.5 9.5h1.2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-1.2"/><path d="M5.8 9.2h.01M12.8 14.8h.01" stroke-width="2.6"/>');
+$iBag = $ic('<path d="M5 8h14l-1.2 12a1.8 1.8 0 0 1-1.8 1.6H8A1.8 1.8 0 0 1 6.2 20z"/><path d="M8.5 10.5V6.8a3.5 3.5 0 0 1 7 0v3.7"/>');
+$iClock = $ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>');
+$iChart = $ic('<path d="M4 20V10M9.5 20V4.5M15 20v-8M20 20V7" stroke-width="2.4"/><path d="M3.5 6.5L9 3.8l4 2.4 5.5-3.4" stroke-width="1.7"/>', 26);
+$iReceipt = $ic('<path d="M6 3.5h12V20l-2-1.4L14 20l-2-1.4L10 20l-2-1.4L6 20z"/><path d="M9 8h6M9 11.5h6" stroke-width="1.7"/>', 20);
+$iLockSm = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#5b4a52" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#5b4a52" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+$iPlaySm = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#fff" d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l10-6.2c.6-.4.6-1.4 0-1.8l-10-6.2c-.7-.4-1.6.1-1.6.9z"/></svg>';
+$iLayers = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#5b4a52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="#fff"/><path d="M4.5 15.5v-9A2.5 2.5 0 0 1 7 4h9"/></svg>';
+$iTrash = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M9.5 6V4.5A1.5 1.5 0 0 1 11 3h2a1.5 1.5 0 0 1 1.5 1.5V6M6.5 6.5l1 13A1.5 1.5 0 0 0 9 21h6a1.5 1.5 0 0 0 1.5-1.5l1-13"/></svg>';
+$iUpload = $ic('<circle cx="12" cy="12" r="9" stroke-width="1.6"/><path d="M12 16V8.5M8.8 11.3L12 8l3.2 3.3M8 16.5h8" stroke-width="1.7"/>', 44);
+$iChatIc = $ic('<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-.9L3 20l.9-5.5A8.5 8.5 0 1 1 21 11.5z"/>', 20);
+$iSpark = $ic('<path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/>');
+$iCheckSm = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>';
+$avatarF = trim(setting('avatar_file', ''));
 
 head('Admin — Débora Lins', 'Painel do dono do site Débora Lins.');
-echo '<main class="admin"><h1>Admin — Débora Lins</h1>';
+echo '<main class="admin admin296">';
+echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . ($avatarF ? 'style="background-image:url(' . e(site_url('uploads/' . $avatarF)) . ')"' : '') . '>' . ($avatarF ? '' : 'DL') . '</div>'
+   . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora</p></div></div>'
+   . '<button type="button" class="a296-bell" data-goto="geral" aria-label="Últimas vendas">' . $iBell . '<span class="a296-dot"></span></button></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
-// Nº 293: admin reorganizado em ABAS — Geral | Conteúdo (onde mora a
-// Prévia do chat) | Pacotes e pagamento | Conversas. Só exibição: cada
-// seção continua sendo o mesmo formulário/ação de antes, dentro da aba.
-echo '<nav class="admin-tabs" role="tablist" aria-label="Áreas do admin">'
-   . '<button type="button" class="atab on" data-atab="geral">Geral</button>'
-   . '<button type="button" class="atab" data-atab="conteudo">Conteúdo</button>'
-   . '<button type="button" class="atab" data-atab="pacotes">Pacotes e pagamento</button>'
-   . '<button type="button" class="atab" data-atab="conversas">Conversas</button></nav>';
-echo '<section data-panel="geral"><h2>Visão geral</h2><p>Receita confirmada: <strong>' . money($revenue) . '</strong> · Assinantes ativos: <strong>' . count(array_filter($subs, fn($s) => (int)$s['sub_until'] > time())) . '</strong></p>'
-   . (trim(setting('livepix_url', '')) === '' ? '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) em Configurações — é o único passo pendente para começar a vender.</p>' : '<p class="ok">Pagamento ligado e confirmando sozinho pelo aviso automático.</p>') . '</section>';
+if (trim(setting('livepix_url', '')) === '') echo '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) na aba Configurações — é o único passo pendente para começar a vender.</p>';
 
-echo '<section data-panel="conteudo"><h2>Formatos no site</h2><p class="hint">Marque o que aparece no site. Desmarcar esconde aquele formato na hora de tudo que é público (perfil, abas, Exclusivo) — nada é apagado e o conteúdo continua salvo aqui no admin. Marcar de novo traz de volta.</p>'
-   . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="formats">'
-   . '<label class="chk"><input type="checkbox" name="fmt_video" value="1" ' . (format_enabled('video') ? 'checked' : '') . '> Vídeo</label>'
-   . '<label class="chk"><input type="checkbox" name="fmt_photo" value="1" ' . (format_enabled('photo') ? 'checked' : '') . '> Imagem</label>'
-   . '<button class="btn-main">Salvar formatos</button></form></section>';
+echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
+   . '<button type="button" class="a296-tab on" data-atab="geral">' . $iHome . '<span>Visão geral</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="conteudo">' . $iImg . '<span>Conteúdo</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="assinantes">' . $iPeople . '<span>Assinantes</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="perfil">' . $iPerson . '<span>Perfil</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="config">' . $iGear . '<span>Configurações</span></button></nav>';
 
-echo '<section data-panel="conteudo"><h2>Perfil (capa, foto e bio)</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="profile">'
-   . '<label>Bio<textarea name="bio" maxlength="500">' . e(setting('bio', '')) . '</textarea></label>'
-   . '<label>Capa (foto não explícita)<input type="file" name="cover" accept="image/*"></label>'
-   . '<label>Foto de perfil (não explícita)<input type="file" name="avatar" accept="image/*"></label>'
-   . '<button class="btn-main">Salvar perfil</button></form></section>';
+// ---------- ABA VISÃO GERAL (idêntica à imagem) ----------
+echo '<section data-panel="geral"><div class="a296-stats">'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iMoney . '</span><span class="a296-lab">Receita confirmada</span><strong class="a296-num">' . money($revMonth) . '</strong><span class="a296-pill">Este mês</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iBag . '</span><span class="a296-lab">Vendas</span><strong class="a296-num">' . $salesCount . '</strong><span class="a296-pill">Total</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iPeople . '</span><span class="a296-lab">Assinantes ativos</span><strong class="a296-num">' . $activeSubs . '</strong><span class="a296-pill">Agora</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iClock . '</span><span class="a296-lab">Vence em até 5 dias</span><strong class="a296-num">' . $expiring5 . '</strong><span class="a296-pill">A vencer</span></div>'
+   . '</div>'
+   . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">&larr;&nbsp; Ontem: ' . money($revYest) . '</span></div></div>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';
+if (!$lastSales) {
+    echo '<div class="a296-empty"><span class="a296-empty-ico">' . $ic('<path d="M6 3.5h12V20l-2-1.4L14 20l-2-1.4L10 20l-2-1.4L6 20z"/><path d="M9 8h6M9 11.5h6M9 15h3" stroke-width="1.6"/>', 40) . '</span><p class="a296-empty-t">Nenhuma venda ainda.</p><p class="a296-empty-s">Quando alguém assinar, aparece aqui:<br>nome, plano e valor.</p></div>';
+} else {
+    foreach ($lastSales as $ls) echo '<p class="a296-row"><strong>' . e($ls['phone']) . '</strong><span>' . e($ls['label']) . '</span><strong>' . money((int)$ls['amount_cents']) . '</strong><small>' . date('d/m H:i', (int)$ls['paid_at']) . '</small></p>';
+}
+echo '</div>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iImg . '</span><h2>Resumo do conteúdo</h2><button type="button" class="a296-link" data-goto="conteudo">Gerenciar &rsaquo;</button></div>'
+   . '<div class="a296-summary"><div><span class="a296-ico">' . $iImg . '</span><strong>' . $nPhotosA . '</strong><span>Fotos</span></div>'
+   . '<div><span class="a296-ico">' . $ic('<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7z" fill="#e3006a" stroke="none"/>') . '</span><strong>' . $nVideosA . '</strong><span>Vídeos</span></div>'
+   . '<div><span class="a296-ico">' . $iSpark . '</span><strong>' . $nExclA . '</strong><span>no Exclusivo</span></div></div></div></section>';
 
+// ---------- ABA CONTEÚDO (idêntica à imagem) ----------
+echo '<section data-panel="conteudo"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iImg . '</span><h2>Conteúdo</h2><span class="a296-pill a296-pill-r">' . count($posts) . ' publicações</span></div>'
+   . '<form method="post" class="a296-formats"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="formats">'
+   . '<span>Mostrar no site:</span>'
+   . '<label class="a296-chk"><input type="checkbox" name="fmt_video" value="1" ' . (format_enabled('video') ? 'checked' : '') . '><span class="a296-box">' . $iCheckSm . '</span> Vídeo</label>'
+   . '<label class="a296-chk"><input type="checkbox" name="fmt_photo" value="1" ' . (format_enabled('photo') ? 'checked' : '') . '><span class="a296-box">' . $iCheckSm . '</span> Imagem</label>'
+   . '<button class="a296-mini">Salvar</button></form>'
+   . '<p class="hint">Desmarcar esconde o formato do site na hora — nada é apagado.</p>'
+   . '<h3 class="a296-sub">Nova publicação</h3>'
+   . '<div class="a296-ptypes" role="group" aria-label="Tipo de publicação">'
+   . '<button type="button" class="a296-ptype on" data-ptype="foto">' . $iImg . ' Foto única</button>'
+   . '<button type="button" class="a296-ptype" data-ptype="carrossel">' . $ic('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M4.5 15.5v-9A2.5 2.5 0 0 1 7 4h9"/>', 18) . ' Carrossel</button>'
+   . '<button type="button" class="a296-ptype" data-ptype="video">' . $ic('<circle cx="12" cy="12" r="8.5"/><path d="M10.2 9.3v5.4l4.8-2.7z" fill="#e3006a" stroke="none"/>', 18) . ' Vídeo</button></div>'
+   . '<form method="post" enctype="multipart/form-data" id="npForm"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" id="npAction" value="post"><input type="hidden" name="kind" id="npKind" value="photo">'
+   . '<div id="npSingle"><label>Arquivo<input type="file" name="file" id="npFile" accept="image/*"></label></div>'
+   . '<div id="npMulti" hidden><label>Fotos do carrossel (na ordem)<input type="file" name="files[]" id="npFiles" accept="image/*" multiple></label></div>'
+   . '<label>Legenda<input type="text" name="caption" maxlength="300"></label>'
+   . '<label class="chk"><input type="checkbox" name="locked" value="1" checked> Bloqueado (só assinantes veem)</label>'
+   . '<label class="chk"><input type="checkbox" name="exclusive" value="1"> Exclusivo (pago à parte, por item — nem assinante vê sem comprar)</label>'
+   . '<label>Preço do item exclusivo (R$)<input type="text" name="ex_price" placeholder="ex.: 19,90"></label>'
+   . '<button class="a296-bigbtn">+ Nova publicação</button></form></div>';
+
+if ($editPost) {
+    $exF = json_decode((string)($editPost['extra_files'] ?? ''), true);
+    $exN = is_array($exF) ? count($exF) : 0;
+    echo '<div class="a296-card" id="editar"><div class="a296-cardhead"><span class="a296-hico">' . $iImg . '</span><h2>Editar publicação #' . (int)$editPost['id'] . '</h2><a class="a296-link" href="' . e(site_url('admin/?tab=conteudo')) . '">Cancelar</a></div>'
+       . '<p class="hint">' . ($editPost['kind'] === 'video' ? 'Vídeo' : 'Foto') . ($exN ? ' · carrossel com ' . ($exN + 1) . ' fotos' : '') . ' · publicada em ' . date('d/m/Y', (int)$editPost['created_at']) . '</p>'
+       . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="editpost"><input type="hidden" name="id" value="' . (int)$editPost['id'] . '">'
+       . '<label>Legenda<input type="text" name="caption" maxlength="300" value="' . e($editPost['caption']) . '"></label>'
+       . '<label class="chk"><input type="checkbox" name="locked" value="1" ' . ((int)$editPost['locked'] ? 'checked' : '') . '> Bloqueado (só assinantes veem)</label>'
+       . '<label class="chk"><input type="checkbox" name="exclusive" value="1" ' . ((int)($editPost['exclusive'] ?? 0) ? 'checked' : '') . '> Exclusivo (pago à parte, por item)</label>'
+       . '<label>Preço do item exclusivo (R$)<input type="text" name="ex_price" value="' . number_format(((int)($editPost['price_cents'] ?? 0)) / 100, 2, ',', '.') . '"></label>'
+       . '<button class="a296-bigbtn">Salvar alterações</button></form></div>';
+}
+
+echo '<div class="a296-card"><div class="a296-cardhead"><h2>Grade de conteúdo</h2><button type="button" class="a296-link" id="gradeToggle">Ver tudo &rsaquo;</button></div><div class="a296-grid">';
+foreach ($posts as $i2 => $p) {
+    $exF = json_decode((string)($p['extra_files'] ?? ''), true);
+    $exN = is_array($exF) ? count($exF) : 0;
+    $isCar = $exN > 0;
+    echo '<div class="a296-item"' . ($i2 >= 6 ? ' data-extra="1" hidden' : '') . '><div class="a296-thumb">'
+       . '<img src="' . e(site_url('media.php?id=' . (int)$p['id'] . ($p['kind'] === 'video' ? '&thumb=1' : ''))) . '" alt="' . e($p['caption'] ?: 'Publicação') . '" width="200" height="200" loading="lazy">';
+    if ((int)($p['exclusive'] ?? 0) === 1) echo '<span class="a296-badge a296-badge-ex">&#9733; Exclusivo ' . money((int)($p['price_cents'] ?? 0)) . '</span>';
+    elseif ($p['kind'] === 'video') echo '<span class="a296-badge a296-badge-play">' . $iPlaySm . '</span>';
+    elseif ($isCar) echo '<span class="a296-badge a296-badge-w">' . $iLayers . '</span><span class="a296-count">1/' . ($exN + 1) . '</span>';
+    elseif ((int)$p['locked']) echo '<span class="a296-badge a296-badge-w">' . $iLockSm . '</span>';
+    echo '</div><div class="a296-item-btns"><a class="a296-edit" href="' . e(site_url('admin/?tab=conteudo&edit=' . (int)$p['id'])) . '">Editar</a>'
+       . '<form method="post" class="a296-del" onsubmit="return confirm(\'Apagar esta publicação?\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="delpost"><input type="hidden" name="id" value="' . (int)$p['id'] . '"><button type="submit">' . $iTrash . ' Apagar</button></form></div></div>';
+}
+if (!$posts) echo '<p>Nenhuma publicação ainda.</p>';
+echo '</div><p class="a296-note">&#9432;&nbsp; Toque em Editar para alterar ou Apagar para remover.</p></div>';
+
+// Prévia do chat (nº 293/294) — cartão no padrão da imagem
 $prevFile = trim(setting('chat_preview_file', ''));
 $photoPosts = array_values(array_filter($posts, fn($p) => ($p['kind'] ?? '') === 'photo'));
-echo '<section data-panel="conteudo"><h2>Prévia do chat</h2>'
-   . '<p class="hint">É a foto de gostinho (não explícita) que a Débora MANDA na conversa, no momento certo do papo — logo depois ela pergunta “e aí, quer ver mais um pouquinho, amor?” e conduz pra assinatura. Trocar a foto aqui troca na hora a prévia que a conversa usa.</p>';
+echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Prévia do chat</h2><span class="a296-opt">Opcional</span></div>'
+   . '<p class="hint">É a foto de gostinho (não explícita) que a Débora manda na conversa, no momento certo do papo, conduzindo pra assinatura. Trocar aqui troca na hora.</p>';
 if ($prevFile !== '') echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prevFile)) . '" alt="Prévia do chat atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia atual: ' . e($prevFile) . '</p>';
-else echo '<p class="err">Nenhuma prévia definida ainda: sem ela, a conversa só provoca nas palavras e não manda foto nenhuma.</p>';
 echo '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview">'
-   . '<label>Enviar uma foto nova de prévia<input type="file" name="preview_file" accept="image/*"></label>';
+   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a foto de prévia</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview_file" accept="image/*"></label>'
+   . '<p class="a296-rec">Recomendado: 1080 x 1080 px</p>';
 if ($photoPosts) {
     echo '<label>Ou escolher uma foto já publicada<select name="preview_post_id"><option value="0">— nenhuma —</option>';
     foreach ($photoPosts as $pp) echo '<option value="' . (int)$pp['id'] . '">#' . (int)$pp['id'] . ' — ' . e($pp['caption'] !== '' ? $pp['caption'] : 'foto sem legenda') . ' (' . date('d/m/Y', (int)$pp['created_at']) . ')</option>';
     echo '</select></label>';
 }
-echo '<button class="btn-main">Salvar prévia do chat</button></form>';
+echo '<button class="a296-bigbtn">Salvar prévia do chat</button></form>';
 if ($prevFile !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview" value="1"><button>Remover prévia</button></form>';
-echo '</section>';
+echo '</div></section>';
 
-echo '<section data-panel="conteudo"><h2>Nova publicação</h2><form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="post">'
-   . '<label>Tipo<select name="kind"><option value="photo">Foto</option><option value="video">Vídeo</option></select></label>'
-   . '<label>Arquivo<input type="file" name="file" required></label>'
-   . '<label>Legenda<input type="text" name="caption" maxlength="300"></label>'
-   . '<label class="chk"><input type="checkbox" name="locked" value="1" checked> Bloqueado (só assinantes veem)</label>'
-   . '<label class="chk"><input type="checkbox" name="exclusive" value="1"> Exclusivo (pago à parte, por item — nem assinante vê sem comprar)</label>'
-   . '<label>Preço do item exclusivo (R$)<input type="text" name="ex_price" placeholder="ex.: 19,90"></label>'
-   . '<button class="btn-main">Publicar</button></form>'
-   . '<h3>Publicações</h3>';
-foreach ($posts as $p) echo '<p>#' . (int)$p['id'] . ' ' . e($p['kind']) . ' — ' . ((int)($p['exclusive'] ?? 0) ? 'EXCLUSIVO ' . money((int)($p['price_cents'] ?? 0)) : ((int)$p['locked'] ? 'bloqueado' : 'livre')) . ' — ' . e($p['caption']) . ' <form method="post" class="inline"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="delpost"><input type="hidden" name="id" value="' . (int)$p['id'] . '"><button>Apagar</button></form></p>';
-echo '</section>';
+// ---------- ABA ASSINANTES (mesma identidade) ----------
+echo '<section data-panel="assinantes"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Assinantes</h2><span class="a296-pill a296-pill-r">' . $activeSubs . ' ativos</span></div>';
+if (!$subs) echo '<p>Nenhum assinante ainda.</p>';
+foreach ($subs as $s) echo '<p class="a296-row"><strong>' . e($s['phone']) . '</strong><span>' . e($s['plan_label']) . '</span><span>até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . '</span>' . ((int)$s['sub_until'] > $nowT ? '<span class="a296-pill">Ativo</span>' : '<span class="a296-pill a296-pill-off">Vencido</span>') . '</p>';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPerson . '</span><h2>Conta do dono/teste</h2></div>';
+if (!$testAccounts) echo '<p>Conta do dono/teste (celular 85991886568) ainda não cadastrada — ao ser criada com esse celular, ela é marcada automaticamente.</p>';
+foreach ($testAccounts as $t) echo '<p>' . e($t['phone']) . ' — <strong>conta do dono/teste</strong> — acesso grátis permanente, sem vencimento — <em>não conta como assinante pagante, não entra na receita nem nas estatísticas de vendas</em></p>';
+echo '</div>';
+$reminders = db()->query("SELECT r.*, u.phone FROM reminders r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iClock . '</span><h2>Lembretes de vencimento (WhatsApp)</h2></div>';
+if (!$reminders) echo '<p>Nenhum lembrete gerado ainda.</p>';
+foreach ($reminders as $r) echo '<p class="a296-row"><strong>' . e($r['phone']) . '</strong><span>' . ($r['kind'] === 'd3' ? '3 dias antes' : 'dia do vencimento') . '</span><span>vence ' . date('d/m/Y', (int)$r['sub_until']) . '</span><strong>' . e($r['status']) . '</strong></p>';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas do bate-papo</h2></div>';
+if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';
+foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['sender'] === 'preview' ? '[foto da prévia do chat enviada: ' . $cm['body'] . ']' : $cm['body']) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+echo '</div></section>';
 
-echo '<section data-panel="pacotes"><h2>Pacotes de assinatura</h2>';
+// ---------- ABA PERFIL (mesma identidade) ----------
+$coverF = trim(setting('cover_file', ''));
+echo '<section data-panel="perfil"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPerson . '</span><h2>Perfil (capa, foto e bio)</h2></div>'
+   . '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="profile">'
+   . '<label>Bio<textarea name="bio" maxlength="500">' . e(setting('bio', '')) . '</textarea></label>'
+   . '<label>Capa (foto não explícita)<input type="file" name="cover" accept="image/*"></label>' . ($coverF ? '<p class="hint">Capa atual: ' . e($coverF) . '</p>' : '')
+   . '<label>Foto de perfil (não explícita)<input type="file" name="avatar" accept="image/*"></label>' . ($avatarF ? '<p class="hint">Foto atual: ' . e($avatarF) . '</p>' : '')
+   . '<button class="a296-bigbtn">Salvar perfil</button></form></div></section>';
+
+// ---------- ABA CONFIGURAÇÕES (mesma identidade) ----------
+echo '<section data-panel="config"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iBag . '</span><h2>Pacotes de assinatura</h2></div>';
 foreach ($plans as $pl) echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="plan"><input type="hidden" name="id" value="' . (int)$pl['id'] . '">'
    . '<input name="label" value="' . e($pl['label']) . '"><input name="days" type="number" value="' . (int)$pl['days'] . '" title="dias"><input name="price" value="' . number_format($pl['price_cents'] / 100, 2, ',', '.') . '" title="preço R$">'
    . '<label class="chk"><input type="checkbox" name="active" value="1" ' . ($pl['active'] ? 'checked' : '') . '> ativo</label><button>Salvar</button></form>';
 echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="plan">'
-   . '<input name="label" placeholder="Novo pacote"><input name="days" type="number" placeholder="dias"><input name="price" placeholder="preço R$"><button>Criar pacote</button></form></section>';
-
-echo '<section data-panel="geral"><h2>Conta do dono/teste</h2>';
-if (!$testAccounts) echo '<p>Conta do dono/teste (celular 85991886568) ainda não cadastrada — ao ser criada com esse celular, ela é marcada automaticamente.</p>';
-foreach ($testAccounts as $t) echo '<p>' . e($t['phone']) . ' — <strong>conta do dono/teste</strong> — acesso grátis permanente, sem vencimento — <em>não conta como assinante pagante, não entra na receita nem nas estatísticas de vendas</em></p>';
-echo '</section>';
-
-echo '<section data-panel="geral"><h2>Assinantes</h2>';
-if (!$subs) echo '<p>Nenhum assinante ainda.</p>';
-foreach ($subs as $s) echo '<p>' . e($s['phone']) . ' — ' . e($s['plan_label']) . ' — válido até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . ((int)$s['sub_until'] > time() ? ' (ativo)' : ' (vencido)') . '</p>';
-echo '</section>';
+   . '<input name="label" placeholder="Novo pacote"><input name="days" type="number" placeholder="dias"><input name="price" placeholder="preço R$"><button>Criar pacote</button></form></div>';
 
 if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
-$reminders = db()->query("SELECT r.*, u.phone FROM reminders r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
-echo '<section data-panel="pacotes"><h2>Configurações e pagamento</h2><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
+echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGear . '</span><h2>Configurações e pagamento</h2></div><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
    . '<label>Link da página de PAGAMENTO ÚNICO (LivePix, R$ 29,90 — NÃO é link de assinatura)<input type="url" name="livepix_url" value="' . e(setting('livepix_url', '')) . '" placeholder="https://livepix.gg/..."></label>'
    . '<p class="hint">Modelo avulso (nº 270): o botão Pagar/Renovar abre essa página de pagamento único; só o pagamento confirmado libera +30 dias. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
@@ -243,30 +411,32 @@ echo '<section data-panel="pacotes"><h2>Configurações e pagamento</h2><form me
    . '<label>Número do chip WhatsApp (o que o dono vai providenciar)<input type="tel" name="wa_chip" value="' . e(setting('wa_chip', '')) . '" placeholder="85 99999-9999"></label>'
    . '<label>Endereço (URL) da API desse chip<input type="url" name="wa_api_url" value="' . e(setting('wa_api_url', '')) . '" placeholder="https://.../send"></label>'
    . '<label>Token da API do chip<input type="password" name="wa_api_token" value="' . e(setting('wa_api_token', '')) . '" autocomplete="off"></label>'
-   . '<p class="hint">Sem a URL da API preenchida, os lembretes ficam registrados como “na fila” abaixo — nada é fingido como enviado. Endereço do cron dos lembretes: <code>' . e(site_url('lembretes.php?key=' . setting('reminder_key', ''))) . '</code> (rodar 1x ao dia).</p>'
+   . '<p class="hint">Sem a URL da API preenchida, os lembretes ficam registrados como “na fila” — nada é fingido como enviado. Endereço do cron dos lembretes: <code>' . e(site_url('lembretes.php?key=' . setting('reminder_key', ''))) . '</code> (rodar 1x ao dia).</p>'
    . '<label class="chk"><input type="checkbox" name="chat_enabled" value="1" ' . (setting('chat_enabled', '1') === '1' ? 'checked' : '') . '> Bate-papo com a Débora ligado</label>'
    . '<label>Tom do bate-papo<select name="chat_tone"><option value="provocante">Provocante</option><option value="carinhosa">Carinhosa</option><option value="direta">Direta</option></select></label>'
-   . '<button class="btn-main">Salvar configurações</button></form></section>';
-
-echo '<section data-panel="geral"><h2>Lembretes de vencimento (WhatsApp)</h2>';
-if (!$reminders) echo '<p>Nenhum lembrete gerado ainda.</p>';
-foreach ($reminders as $r) echo '<p>' . e($r['phone']) . ' — ' . ($r['kind'] === 'd3' ? '3 dias antes' : 'dia do vencimento') . ' — vence ' . date('d/m/Y', (int)$r['sub_until']) . ' — <strong>' . e($r['status']) . '</strong> <small>' . date('d/m H:i', (int)$r['created_at']) . '</small></p>';
-echo '</section>';
-
-echo '<section data-panel="conversas"><h2>Conversas do bate-papo</h2>';
-if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';
-foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['sender'] === 'preview' ? '[foto da prévia do chat enviada: ' . $cm['body'] . ']' : $cm['body']) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
-echo '</section>';
-
-echo '<section data-panel="pacotes"><h2>Registro de pagamentos</h2>';
+   . '<button class="a296-bigbtn">Salvar configurações</button></form></div>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Registro de pagamentos</h2></div>';
 foreach ($logs as $l) echo '<p>' . e($l['msg']) . ' <small>' . date('d/m H:i', (int)$l['created_at']) . '</small></p>';
-echo '</section></main>';
-echo '<script>document.querySelector("select[name=chat_tone]").value="' . e(setting('chat_tone', 'provocante')) . '";'
-   . '(function(){var tabs=document.querySelectorAll(".atab"),panels=document.querySelectorAll("[data-panel]");'
+if (!$logs) echo '<p>Nenhum registro ainda.</p>';
+echo '</div></section></main>';
+echo '<script>var toneSel=document.querySelector("select[name=chat_tone]");if(toneSel)toneSel.value="' . e(setting('chat_tone', 'provocante')) . '";'
+   . '(function(){var tabs=document.querySelectorAll(".a296-tab"),panels=document.querySelectorAll("[data-panel]");'
    . 'function show(name){tabs.forEach(function(b){b.classList.toggle("on",b.getAttribute("data-atab")===name)});'
    . 'panels.forEach(function(s){s.style.display=(s.getAttribute("data-panel")===name)?"":"none"});'
    . 'try{localStorage.setItem("dlAdminTab",name)}catch(e){}}'
+   . 'window.dlShowTab=show;'
    . 'tabs.forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-atab"))})});'
+   . 'document.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-goto"))})});'
    . 'var last="geral";try{last=localStorage.getItem("dlAdminTab")||"geral"}catch(e){}'
-   . 'if(!document.querySelector(".atab[data-atab=\\""+last+"\\"]"))last="geral";show(last);})();</script>';
+   . 'var q=new URLSearchParams(location.search);if(q.get("tab"))last=q.get("tab");'
+   . 'if(!document.querySelector(".a296-tab[data-atab=\\""+last+"\\"]"))last="geral";show(last);'
+   . 'var gt=document.getElementById("gradeToggle");'
+   . 'if(gt){var extras=document.querySelectorAll("[data-extra]");if(!extras.length)gt.style.display="none";'
+   . 'gt.addEventListener("click",function(){var open=extras.length&&extras[0].hidden;extras.forEach(function(x){x.hidden=!open});gt.innerHTML=open?"Ver menos &rsaquo;":"Ver tudo &rsaquo;";});}'
+   . 'var pt=document.querySelectorAll(".a296-ptype"),npA=document.getElementById("npAction"),npK=document.getElementById("npKind"),npS=document.getElementById("npSingle"),npM=document.getElementById("npMulti"),npF=document.getElementById("npFile"),npFs=document.getElementById("npFiles");'
+   . 'pt.forEach(function(b){b.addEventListener("click",function(){pt.forEach(function(x){x.classList.toggle("on",x===b)});var t=b.getAttribute("data-ptype");'
+   . 'if(t==="carrossel"){npA.value="post_carousel";npK.value="photo";npS.hidden=true;npM.hidden=false;npF.required=false;npFs.required=true;}'
+   . 'else if(t==="video"){npA.value="post";npK.value="video";npS.hidden=false;npM.hidden=true;npF.accept="video/*,.mp4,.webm,.mov";npF.required=true;npFs.required=false;}'
+   . 'else{npA.value="post";npK.value="photo";npS.hidden=false;npM.hidden=true;npF.accept="image/*";npF.required=true;npFs.required=false;}})});'
+   . '})();</script>';
 foot();

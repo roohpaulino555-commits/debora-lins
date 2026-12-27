@@ -113,12 +113,15 @@ if (!$posts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($posts as $p) {
     // Visitante: grade TODA borrada, cadeado circular no canto (mockup).
     $locked = !$sub;
+    // Nº 296: selo do CARROSSEL (1/N) na grade pública
+    $exF296 = json_decode((string)($p['extra_files'] ?? ''), true);
+    $carBadge296 = (is_array($exF296) && $exF296) ? '<span class="car-count">1/' . (count($exF296) + 1) . '</span>' : '';
     echo '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
-            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
+            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span>' . $carBadge296 . '</div>';
         } else {
-            echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy"></div>';
+            echo '<div class="media"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
         }
     } else {
         if ($locked) {

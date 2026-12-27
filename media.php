@@ -25,6 +25,13 @@ if ((int)($p['exclusive'] ?? 0) !== 1 && !has_active_sub($user) && !$thumb && !i
     http_response_code(403); exit('Conteúdo exclusivo para assinantes.');
 }
 $file = $thumb && $p['thumb'] ? $p['thumb'] : $p['file'];
+// Nº 296: foto extra do CARROSSEL (idx>=1) — mesmas regras de acesso acima.
+$idx = (int)($_GET['idx'] ?? 0);
+if ($idx > 0 && !$thumb) {
+    $extra = json_decode((string)($p['extra_files'] ?? ''), true);
+    if (is_array($extra) && isset($extra[$idx - 1])) $file = $extra[$idx - 1];
+    else { http_response_code(404); exit; }
+}
 // Mídia das publicações fica em data/media/ (pasta protegida, fora do acesso
 // público direto): só este script serve, depois de conferir a assinatura.
 $path = __DIR__ . '/data/media/' . basename($file);
