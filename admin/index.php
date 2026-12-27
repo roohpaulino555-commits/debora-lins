@@ -32,6 +32,26 @@ if (!owner_exists()) {
 if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
 if (!is_owner($user)) { http_response_code(403); head('Acesso negado', 'Área restrita.'); echo '<main class="auth"><h1>Acesso negado</h1><p>Esta área é só do dono do site.</p></main>'; foot(); exit; }
 
+// Nº 353 (dono, 27/12): ADMIN SEMPRE ATUALIZADO — regra permanente.
+// (a) O painel NUNCA é servido de cache: no-store em toda resposta do
+// admin, pra o número que ele vê ser o do banco neste segundo.
+// (b) Endpoint AO VIVO (?live=1, só do dono): devolve a foto fresca de
+// todos os números (admin_live_snapshot, lib.php) em JSON; a página
+// aberta consulta sozinha a cada 15s e atualiza os cartões no lugar,
+// sem recarregar, sem trocar de aba e sem perder a rolagem.
+// (c) A reconciliação de vendas pendentes roda AQUI, antes de QUALQUER
+// soma ou listagem do admin (antes ela rodava no meio da página e a
+// receita total/do mês e a lista de assinantes podiam ficar de fora).
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
+if (($_GET['live'] ?? '') === '1' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(admin_live_snapshot());
+    exit;
+}
+reconcile_recent_pending_sales();
+
 // Ações
 // Nº 297: flash de mensagem (o envio com progresso recarrega a página e a
 // mensagem do servidor aparece aqui) + resposta JSON pro envio via XHR.
@@ -537,15 +557,14 @@ $monthStart = (int)strtotime(date('Y-m-01 00:00:00', $nowT));
 $todayStart = (int)strtotime('today', $nowT);
 $yestStart = $todayStart - 86400;
 $revMonth = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$monthStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$monthStart AND $testFilter)")->fetchColumn();
-// Nº 345 (dono, 27/12): VENDIDO HOJE — (a) ANTES de somar, reconcilia as
-// vendas pendentes recentes (assinatura e Exclusivo): venda confirmada
-// no provedor conta AQUI no mesmo momento, mesmo se o webhook atrasou;
+// Nº 345 (dono, 27/12): VENDIDO HOJE — (a) as vendas pendentes recentes
+// já foram reconciliadas NO TOPO desta página (nº 353: antes de qualquer
+// soma ou listagem, pra receita total, do mês e de hoje nascerem iguais);
 // (b) a soma do dia NÃO usa o $testFilter: a compra de TESTE do dono
 // também conta (é venda confirmada do dia — nº 344 só a marcava na
 // listagem, mas ela sumia deste total); só a conta do dono (is_owner)
 // fica fora, como sempre; (c) o valor exibido é o LÍQUIDO do dono:
 // soma bruta do dia menos os 5% da taxa do LivePix (net_after_livepix).
-reconcile_recent_pending_sales();
 $todayFilter345 = "COALESCE(u.is_owner,0)=0";
 $revTodayGross345 = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$todayStart AND $todayFilter345) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$todayStart AND $todayFilter345)")->fetchColumn();
 $revToday = net_after_livepix_cents($revTodayGross345);
@@ -619,13 +638,13 @@ $notifs323 = owner_notifications_list(12);
 $notifUnread323 = owner_notifications_unread();
 $notifSeen323 = (int)setting('owner_notif_seen_id', '0');
 echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . ($avatarF ? 'style="background-image:url(' . e(site_url('uploads/' . $avatarF)) . ')"' : '') . '>' . ($avatarF ? '' : 'DL') . '</div>'
-   . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora</p></div></div>'
+   . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora · <span id="liveStamp353">dados ao vivo</span></p></div></div>'
    . '<div class="a296-bellwrap"><button type="button" class="a296-bell" id="notifBtn" aria-label="Notificações" aria-haspopup="true" aria-expanded="false" aria-controls="notifPanel">' . $iBell . ($notifUnread323 > 0 ? '<span class="a296-dot a323-dot">' . $notifUnread323 . '</span>' : '') . '</button>'
    . '<div class="a296-notif" id="notifPanel" hidden role="menu" aria-label="Notificações"><p class="a296-notif-t">Notificações</p>';
 if (!$notifs323) echo '<p class="a296-notif-i"><strong>Nenhum aviso ainda.</strong><span>Quando entrar um novo inscrito ou uma assinatura paga for confirmada, cai aqui na hora, com quem foi e quando.</span></p>';
 foreach ($notifs323 as $n323) echo '<p class="a296-notif-i' . ((int)$n323['id'] > $notifSeen323 ? ' a323-new' : '') . '"><strong>' . e($n323['title']) . '</strong><span>' . e($n323['body']) . '</span></p>';
 if ($expiring5 > 0) echo '<p class="a296-notif-i"><strong>' . $expiring5 . ($expiring5 === 1 ? ' assinante vence' : ' assinantes vencem') . ' em até 5 dias</strong><span>Confira na aba Assinantes.</span></p>';
-echo '<p class="a296-notif-i"><strong>Hoje: ' . $stats305['visits_today'] . ' visitas · ' . $stats305['buy_today'] . ' cliques em comprar</strong><span>Vendido hoje: ' . money($revToday) . ' · Assinantes ativos: ' . $activeSubs . '</span></p>'
+echo '<p class="a296-notif-i"><strong>Hoje: <span data-live="visits_today">' . $stats305['visits_today'] . '</span> visitas · <span data-live="buy_today">' . $stats305['buy_today'] . '</span> cliques em comprar</strong><span>Vendido hoje: <span data-live="rev_today_net">' . money($revToday) . '</span> · Assinantes ativos: <span data-live="active_subs">' . $activeSubs . '</span></span></p>'
    . '<div class="a296-notif-opts"><button type="button" data-goto="geral">Visão geral</button><button type="button" data-goto="assinantes">Assinantes</button><button type="button" data-goto="conteudo">Conteúdo</button></div>'
    . '</div></div></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
@@ -656,13 +675,13 @@ echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
 // (funnel_numbers(), nº 338). Substitui o funil empilhado do nº 338,
 // cujo texto saiu todo grudado.
 $funnelSteps348 = [
-    ['n' => '1', 'ico' => $iClick, 'label' => 'Clicaram no botão', 'today' => $funnel338['buy_today'], 'total' => $funnel338['buy_total']],
-    ['n' => '2', 'ico' => $iReceipt, 'label' => 'Foram pro checkout', 'today' => $funnel338['checkout_today'], 'total' => $funnel338['checkout_total']],
-    ['n' => '3', 'ico' => $iMoney, 'label' => 'Pagaram de verdade', 'today' => $funnel338['paid_today'], 'total' => $funnel338['paid_total']],
+    ['n' => '1', 'ico' => $iClick, 'label' => 'Clicaram no botão', 'today' => $funnel338['buy_today'], 'total' => $funnel338['buy_total'], 'kt' => 'funnel_buy_today', 'ktt' => 'funnel_buy_total'],
+    ['n' => '2', 'ico' => $iReceipt, 'label' => 'Foram pro checkout', 'today' => $funnel338['checkout_today'], 'total' => $funnel338['checkout_total'], 'kt' => 'funnel_checkout_today', 'ktt' => 'funnel_checkout_total'],
+    ['n' => '3', 'ico' => $iMoney, 'label' => 'Pagaram de verdade', 'today' => $funnel338['paid_today'], 'total' => $funnel338['paid_total'], 'kt' => 'funnel_paid_today', 'ktt' => 'funnel_paid_total'],
 ];
 $funnelBoxes348 = [];
 foreach ($funnelSteps348 as $fs348) {
-    $funnelBoxes348[] = '<div class="a348-box"><span class="a348-n">' . $fs348['n'] . '</span><span class="a348-ico">' . $fs348['ico'] . '</span><strong class="a348-label">' . $fs348['label'] . '</strong><div class="a348-nums"><div><span>Hoje</span><strong>' . $fs348['today'] . '</strong></div><div><span>Total</span><strong>' . $fs348['total'] . '</strong></div></div></div>';
+    $funnelBoxes348[] = '<div class="a348-box"><span class="a348-n">' . $fs348['n'] . '</span><span class="a348-ico">' . $fs348['ico'] . '</span><strong class="a348-label">' . $fs348['label'] . '</strong><div class="a348-nums"><div><span>Hoje</span><strong data-live="' . $fs348['kt'] . '">' . $fs348['today'] . '</strong></div><div><span>Total</span><strong data-live="' . $fs348['ktt'] . '">' . $fs348['total'] . '</strong></div></div></div>';
 }
 $lostToday348 = max(0, (int)$funnel338['buy_today'] - (int)$funnel338['checkout_today']);
 $lostTotal348 = max(0, (int)$funnel338['buy_total'] - (int)$funnel338['checkout_total']);
@@ -675,25 +694,27 @@ $read2_348 = ($pctTotal348 !== null || $pctToday348 !== null)
 $funnelHtml338 = '<div class="a296-card a348-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChart . '</span><h2>Funil de compras</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
     . '<p class="a348-intro">O caminho de quem compra, pra você ver onde as pessoas desistem.</p>'
     . '<div class="a348-row">' . implode('<span class="a348-arrow" aria-hidden="true">&rarr;</span>', $funnelBoxes348) . '</div>'
-    . '<div class="a348-reads">' . $read1_348 . $read2_348 . '</div></div>';
+    . '<div class="a348-reads" id="funnelReads353">' . $read1_348 . $read2_348 . '</div></div>';
 
 // ---------- ABA VISÃO GERAL (idêntica à imagem) ----------
 echo '<section data-panel="geral"><div class="a296-stats">'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iMoney . '</span><span class="a296-lab">Receita confirmada</span><strong class="a296-num">' . money($revMonth) . '</strong><span class="a296-pill">Este mês</span></div>'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iBag . '</span><span class="a296-lab">Vendas</span><strong class="a296-num">' . $salesCount . '</strong><span class="a296-pill">Total</span></div>'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iPeople . '</span><span class="a296-lab">Assinantes ativos</span><strong class="a296-num">' . $activeSubs . '</strong><span class="a296-pill">Agora</span></div>'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iClock . '</span><span class="a296-lab">Vence em até 5 dias</span><strong class="a296-num">' . $expiring5 . '</strong><span class="a296-pill">A vencer</span></div>'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iEye . '</span><span class="a296-lab">Visitas hoje</span><strong class="a296-num">' . $stats305['visits_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['visits_total'] . '</span></div>'
-   . '<div class="a296-stat"><span class="a296-ico">' . $iClick . '</span><span class="a296-lab">Cliques em comprar hoje</span><strong class="a296-num">' . $stats305['buy_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['buy_total'] . '</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iMoney . '</span><span class="a296-lab">Receita confirmada</span><strong class="a296-num" data-live="rev_month">' . money($revMonth) . '</strong><span class="a296-pill">Este mês</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iBag . '</span><span class="a296-lab">Vendas</span><strong class="a296-num" data-live="sales_count">' . $salesCount . '</strong><span class="a296-pill">Total</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iPeople . '</span><span class="a296-lab">Assinantes ativos</span><strong class="a296-num" data-live="active_subs">' . $activeSubs . '</strong><span class="a296-pill">Agora</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iClock . '</span><span class="a296-lab">Vence em até 5 dias</span><strong class="a296-num" data-live="expiring5">' . $expiring5 . '</strong><span class="a296-pill">A vencer</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iEye . '</span><span class="a296-lab">Visitas hoje</span><strong class="a296-num" data-live="visits_today">' . $stats305['visits_today'] . '</strong><span class="a296-pill">Total: <span data-live="visits_total">' . $stats305['visits_total'] . '</span></span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iClick . '</span><span class="a296-lab">Cliques em comprar hoje</span><strong class="a296-num" data-live="buy_today">' . $stats305['buy_today'] . '</strong><span class="a296-pill">Total: <span data-live="buy_total">' . $stats305['buy_total'] . '</span></span></div>'
    . '</div>'
-   . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje (líquido)</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">Já sem os 5% do LivePix &middot; Ontem: ' . money($revYest) . '</span></div></div>'
+   . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje (líquido)</span><strong class="a296-num a296-num-big" data-live="rev_today_net">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">Já sem os 5% do LivePix &middot; Ontem: <span data-live="rev_yest">' . money($revYest) . '</span></span></div></div>'
    . $funnelHtml338
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';
+echo '<div id="lastSales353">';
 if (!$lastSales) {
     echo '<div class="a296-empty"><span class="a296-empty-ico">' . $ic('<path d="M6 3.5h12V20l-2-1.4L14 20l-2-1.4L10 20l-2-1.4L6 20z"/><path d="M9 8h6M9 11.5h6M9 15h3" stroke-width="1.6"/>', 40) . '</span><p class="a296-empty-t">Nenhuma venda ainda.</p><p class="a296-empty-s">Quando alguém assinar, aparece aqui:<br>nome, plano e valor.</p></div>';
 } else {
     foreach ($lastSales as $ls) echo '<p class="a296-row"><strong>' . e($ls['phone']) . '</strong><span>' . e($ls['label']) . '</span><strong>' . money((int)$ls['amount_cents']) . '</strong><small>' . date('d/m H:i', (int)$ls['paid_at']) . '</small></p>';
 }
+echo '</div>';
 echo '</div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iImg . '</span><h2>Resumo do conteúdo</h2><button type="button" class="a296-link" data-goto="conteudo">Gerenciar &rsaquo;</button></div>'
    . '<div class="a296-summary"><div><span class="a296-ico">' . $iImg . '</span><strong>' . $nPhotosA . '</strong><span>Fotos</span></div>'
@@ -843,8 +864,8 @@ echo '<section data-panel="conversas" class="a351-convpage">';
 // WhatsApps pra marketing futuro: número, categoria (selo nº 330, do
 // estado real da conta na hora) e de onde veio o cadastro. Contato
 // NUNCA sai daqui: assinatura vencida só muda o selo pra NÃO ASSINANTE.
-echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Base de contatos (WhatsApp)</h2><span class="a296-pill a296-pill-r">' . count($contacts331) . (count($contacts331) === 1 ? ' contato' : ' contatos') . '</span></div>'
-   . '<p class="hint">Todo WhatsApp que o site pega fica guardado <strong>pra sempre</strong> nesta base — cadastro feito <strong>na conversa</strong> e cadastro feito <strong>na página de login</strong> — mesmo se a assinatura vencer (o contato fica, só o selo muda pra NÃO ASSINANTE). É a sua base pra enviar marketing no futuro: <strong>' . count($contacts331) . ' contatos</strong> · ' . $contactsSub331 . ' assinantes · ' . (count($contacts331) - $contactsSub331) . ' não assinantes. Nada apaga contato daqui.</p>';
+echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Base de contatos (WhatsApp)</h2><span class="a296-pill a296-pill-r"><span data-live="contacts_total">' . count($contacts331) . '</span>' . (count($contacts331) === 1 ? ' contato' : ' contatos') . '</span></div>'
+   . '<p class="hint">Todo WhatsApp que o site pega fica guardado <strong>pra sempre</strong> nesta base — cadastro feito <strong>na conversa</strong> e cadastro feito <strong>na página de login</strong> — mesmo se a assinatura vencer (o contato fica, só o selo muda pra NÃO ASSINANTE). É a sua base pra enviar marketing no futuro: <strong><span data-live="contacts_total">' . count($contacts331) . '</span> contatos</strong> · <span data-live="contacts_subs">' . $contactsSub331 . '</span> assinantes · <span data-live="contacts_nonsubs">' . (count($contacts331) - $contactsSub331) . '</span> não assinantes. Nada apaga contato daqui.</p>';
 if (!$contacts331) echo '<p>Nenhum contato ainda — o primeiro cadastro do site já entra aqui sozinho.</p>';
 foreach ($contacts331 as $ct331) {
     $subTxt331 = !empty($ct331['is_sub'])
@@ -852,7 +873,7 @@ foreach ($contacts331 as $ct331) {
         : ((int)($ct331['sub_until'] ?? 0) > 0 ? ' · assinatura vencida em ' . date('d/m/Y', (int)$ct331['sub_until']) : ' · ainda não assinou');
     echo '<p class="a296-row"><strong>' . e($ct331['phone']) . '</strong> ' . $convBadge330(!empty($ct331['is_sub'])) . '<span>' . e($ct331['origin_label']) . $subTxt331 . ' · na base desde ' . date('d/m/Y', (int)$ct331['first_at']) . '</span></p>';
 }
-echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r"><span data-live="convs_total">' . count($convs328) . '</span>' . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 echo '<div class="a334-convlist">';
 foreach ($convs328 as $cv) {
@@ -1204,5 +1225,38 @@ echo '<script>(function(){'
    . 'xhr.onerror=function(){showErr(form,"O envio falhou — confira sua internet e tente de novo. Nada foi publicado.");};'
    . 'xhr.ontimeout=function(){showErr(form,"O envio demorou demais (mais de 2 minutos) e foi cancelado. Tente com uma foto menor ou numa internet melhor.");};'
    . 'xhr.send(new FormData(form));}'
+   . '})();</script>';
+// Nº 353: ATUALIZAÇÃO AO VIVO do painel — a cada 15s (e ao voltar pra
+// aba/janela) busca ?live=1 com cache desligado e troca SÓ os números
+// marcados com data-live, as leituras do funil e a lista de últimas
+// vendas — sem recarregar a página, sem trocar de aba, sem perder a
+// rolagem nem o que o dono está fazendo. Falha de rede é silenciosa:
+// a próxima rodada tenta de novo e os números da tela seguem os últimos
+// confirmados pelo servidor.
+echo '<script>(function(){'
+   . 'var stamp=document.getElementById("liveStamp353");'
+   . 'function setLive(k,v){document.querySelectorAll("[data-live=\\""+k+"\\"]").forEach(function(el){el.textContent=v;});}'
+   . 'function reads(d){var box=document.getElementById("funnelReads353");if(!box)return;'
+   . 'var lt=Math.max(0,d.funnel_buy_total-d.funnel_checkout_total),ld=Math.max(0,d.funnel_buy_today-d.funnel_checkout_today);'
+   . 'var pt=d.funnel_buy_total>0?Math.round(d.funnel_checkout_total/d.funnel_buy_total*100):null,pd=d.funnel_buy_today>0?Math.round(d.funnel_checkout_today/d.funnel_buy_today*100):null;'
+   . 'var r1=document.createElement("p");r1.className="a348-read";r1.textContent=lt+(lt===1?" pessoa clicou":" pessoas clicaram")+" e não foram pro checkout no total. Hoje: "+ld+".";'
+   . 'var r2=document.createElement("p");r2.className="a348-read";'
+   . 'r2.textContent=(pt!==null||pd!==null)?("De quem clicou, "+(pt!==null?pt+"% chegaram no checkout no total":"")+(pt!==null&&pd!==null?" e ":"")+(pd!==null?pd+"% hoje":"")+"."):"De quem clicou, ninguém chegou no checkout ainda.";'
+   . 'box.textContent="";box.appendChild(r1);box.appendChild(r2);}'
+   . 'function sales(d){var box=document.getElementById("lastSales353");if(!box||!d.last_sales)return;'
+   . 'var key=JSON.stringify(d.last_sales);if(box.getAttribute("data-k")===key)return;box.setAttribute("data-k",key);box.textContent="";'
+   . 'if(!d.last_sales.length){var p=document.createElement("p");p.textContent="Nenhuma venda ainda.";box.appendChild(p);return;}'
+   . 'd.last_sales.forEach(function(s){var row=document.createElement("p");row.className="a296-row";'
+   . 'var a=document.createElement("strong");a.textContent=s.phone;var b=document.createElement("span");b.textContent=s.label;'
+   . 'var c=document.createElement("strong");c.textContent=s.amount;var e=document.createElement("small");e.textContent=s.when;'
+   . 'row.appendChild(a);row.appendChild(b);row.appendChild(c);row.appendChild(e);box.appendChild(row);});}'
+   . 'function tick(){if(document.hidden)return;'
+   . 'fetch(location.pathname+"?live=1",{cache:"no-store",credentials:"same-origin",headers:{"Accept":"application/json"}})'
+   . '.then(function(r){return r.ok?r.json():null;}).then(function(d){if(!d)return;'
+   . 'Object.keys(d).forEach(function(k){if(typeof d[k]==="number"||typeof d[k]==="string")setLive(k,d[k]);});'
+   . 'reads(d);sales(d);if(stamp)stamp.textContent="ao vivo · atualizado às "+d.server_time;}).catch(function(){});}'
+   . 'setInterval(tick,15000);'
+   . 'document.addEventListener("visibilitychange",function(){if(!document.hidden)tick();});'
+   . 'window.addEventListener("focus",tick);'
    . '})();</script>';
 foot();

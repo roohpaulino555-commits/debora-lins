@@ -999,6 +999,72 @@ function funnel_numbers(): array {
         'paid_today' => $paidToday, 'paid_total' => $paidTotal,
     ];
 }
+// ---------- Nº 353 (dono, 27/12): ADMIN SEMPRE ATUALIZADO, NA HORA ----------
+// Regra permanente: NENHUM número do admin é congelado nem vem de cache.
+// (1) Toda leitura é consulta NOVA ao banco no momento em que é pedida
+// (site_stats_numbers/funnel_numbers já eram assim; esta função junta
+// TODOS os números do painel numa foto única e fresca).
+// (2) ANTES de somar, reconcilia as vendas pendentes recentes: pagamento
+// confirmado no provedor com webhook atrasado entra na receita, nas
+// vendas e no funil NESTE instante — não na virada do dia.
+// (3) O admin pede esta foto sozinho a cada poucos segundos (endpoint
+// ?live=1, só do dono, com cabeçalho no-store) e atualiza os cartões
+// NO LUGAR, sem recarregar a página e sem tirar o dono da aba/rolagem.
+// Vale pro funil, pros cartões da Visão geral, pras análises, pra
+// receita, pros cadastros, pras conversas e pros contatos.
+function admin_live_snapshot(): array {
+    reconcile_recent_pending_sales();
+    $nowT = time();
+    $todayStart = (int)strtotime('today', $nowT);
+    $yestStart = $todayStart - 86400;
+    $monthStart = (int)strtotime(date('Y-m-01 00:00:00', $nowT));
+    $testFilter = "COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'";
+    $stats = site_stats_numbers();
+    $funnel = funnel_numbers();
+    $revSql = "SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND %s) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND %s)";
+    $revTotal = (int)db()->query(sprintf($revSql, $testFilter, $testFilter))->fetchColumn();
+    $revMonth = (int)db()->query(sprintf($revSql, "o.paid_at>=$monthStart AND $testFilter", "x.paid_at>=$monthStart AND $testFilter"))->fetchColumn();
+    $revYest = (int)db()->query(sprintf($revSql, "o.paid_at>=$yestStart AND o.paid_at<$todayStart AND $testFilter", "x.paid_at>=$yestStart AND x.paid_at<$todayStart AND $testFilter"))->fetchColumn();
+    $todayFilter = "COALESCE(u.is_owner,0)=0";
+    $revTodayGross = (int)db()->query(sprintf($revSql, "o.paid_at>=$todayStart AND $todayFilter", "x.paid_at>=$todayStart AND $todayFilter"))->fetchColumn();
+    $salesCount = (int)db()->query("SELECT (SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND $testFilter) + (SELECT COUNT(*) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND $testFilter)")->fetchColumn();
+    $activeSubs = (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=0 AND sub_until>$nowT")->fetchColumn();
+    $expiring5 = (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=0 AND sub_until>$nowT AND sub_until<=" . ($nowT + 5 * 86400))->fetchColumn();
+    $regTotal = (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=0")->fetchColumn();
+    $regToday = (int)db()->query("SELECT COUNT(*) FROM users WHERE is_owner=0 AND created_at>=$todayStart")->fetchColumn();
+    $contacts = contacts_list();
+    $contactsTotal = count($contacts);
+    $contactsSubs = count(array_filter($contacts, fn($c) => !empty($c['is_sub'])));
+    $convTotal = (int)db()->query("SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages GROUP BY CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END)")->fetchColumn();
+    $msgToday = (int)db()->query("SELECT COUNT(*) FROM chat_messages WHERE created_at>=$todayStart")->fetchColumn();
+    $lastSales = db()->query("SELECT phone, label, amount_cents, paid_at FROM (
+        SELECT u.phone AS phone, COALESCE(pl.label, u.plan_label, 'Assinatura') AS label, o.amount_cents AS amount_cents, o.paid_at AS paid_at
+          FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN plans pl ON pl.id=o.plan_id
+         WHERE o.status='paid' AND $testFilter
+        UNION ALL
+        SELECT u.phone, 'Item exclusivo', x.amount_cents, x.paid_at
+          FROM exclusive_purchases x JOIN users u ON u.id=x.user_id
+         WHERE x.status='paid' AND $testFilter
+      ) ORDER BY paid_at DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);
+    $lastOut = [];
+    foreach ($lastSales as $ls) $lastOut[] = ['phone' => (string)$ls['phone'], 'label' => (string)$ls['label'], 'amount' => money((int)$ls['amount_cents']), 'when' => date('d/m H:i', (int)$ls['paid_at'])];
+    return [
+        'ts' => $nowT, 'server_time' => date('H:i:s', $nowT),
+        'visits_today' => $stats['visits_today'], 'visits_total' => $stats['visits_total'],
+        'buy_today' => $stats['buy_today'], 'buy_total' => $stats['buy_total'],
+        'funnel_buy_today' => $funnel['buy_today'], 'funnel_buy_total' => $funnel['buy_total'],
+        'funnel_checkout_today' => $funnel['checkout_today'], 'funnel_checkout_total' => $funnel['checkout_total'],
+        'funnel_paid_today' => $funnel['paid_today'], 'funnel_paid_total' => $funnel['paid_total'],
+        'rev_month' => money($revMonth), 'rev_total' => money($revTotal),
+        'rev_today_net' => money(net_after_livepix_cents($revTodayGross)), 'rev_yest' => money($revYest),
+        'sales_count' => $salesCount, 'active_subs' => $activeSubs, 'expiring5' => $expiring5,
+        'reg_today' => $regToday, 'reg_total' => $regTotal,
+        'contacts_total' => $contactsTotal, 'contacts_subs' => $contactsSubs, 'contacts_nonsubs' => $contactsTotal - $contactsSubs,
+        'convs_total' => $convTotal, 'msgs_today' => $msgToday,
+        'notif_unread' => owner_notifications_unread(),
+        'last_sales' => $lastOut,
+    ];
+}
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
 }
