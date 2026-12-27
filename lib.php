@@ -1223,11 +1223,11 @@ function login_url_for(string $next): string {
     $n = safe_next_path($next);
     return site_url('entrar.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
 }
-// ---------- Nº 301 (dono, 27/12): +18 na PORTA DO CONTEÚDO ----------
-// A entrada do site passa a ser a CONVERSA (chat.php, sem +18 na frente).
-// A confirmação de idade NÃO some: ela mora na página própria idade.php e
-// aparece ao entrar na página de vendas/perfil (index/assinar/exclusivo/
-// entrar), ANTES de ver a grade. O destino pós-confirmação é validado numa
+// ---------- Nº 301 + Nº 354 (dono, 27/12): +18 na PORTA DO CONTEÚDO ----------
+// Desde o nº 354 a entrada do site é o PERFIL (index). A confirmação de
+// idade NÃO some: ela mora na página própria idade.php e aparece ao
+// entrar na página de vendas/perfil (index/assinar/exclusivo/entrar),
+// ANTES de ver a grade. O destino pós-confirmação é validado numa
 // lista fechada de páginas internas — nunca um endereço livre.
 function age_next_path(string $next): string {
     $next = trim($next);
@@ -1245,21 +1245,16 @@ function age_gate_url(string $next = ''): string {
     $n = age_next_path($next);
     return site_url('idade.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
 }
-// ---------- Nº 307 (dono, 27/12): chat só na PRIMEIRA visita ----------
-// Complementa o nº 301: a CONVERSA é a entrada só de quem entra pela
-// PRIMEIRA vez neste aparelho/navegador. Da SEGUNDA vez em diante, a
-// entrada padrão (index) cai na página do PERFIL (fotos/perfil com o
-// botão de assinar, que leva ao checkout) — esclarecimento do nº 337
-// (dono, 27/12): NÃO volta pro chat e NÃO vai direto pra página de
-// compra (assinar.php). O reconhecimento é por cookie
-// persistente neste aparelho/navegador, na mesma base dos demais cookies
-// longos do site (login persistente de 120 dias / dl_vid e chat_guest de
-// 1 ano): vale o marcador próprio dl_seen E, pra quem já visitava o site
-// antes desta regra, os sinais que a primeira visita já deixou gravados
-// (dl_vid da visita, chat_guest da conversa, age18 da porta do conteúdo
-// ou o remember do login). Quem chega ao chat.php pelo LINK DIRETO
-// continua abrindo a conversa normalmente (histórico salvo, nº 295) —
-// esta regra muda só a ENTRADA padrão. Assinante segue sem chat (nº 283).
+// ---------- Nº 307 (dono, 27/12) — SUPERADO pelo Nº 354 ----------
+// O nº 354 (dono, 27/12) acabou com a entrada pelo chat: a entrada
+// padrão (index) passou a ser o PERFIL pra TODO MUNDO, em qualquer
+// visita. entry_seen_before()/entry_mark_seen() ficam mantidos só como
+// marcador de visita conhecida neste aparelho/navegador (cookie dl_seen
+// e sinais antigos: dl_vid, chat_guest, age18, remember) — NÃO decidem
+// mais pra onde a entrada vai. Quem chega ao chat.php pelo LINK DIRETO
+// (nº 304) ou pelo botão verde 'Conversar comigo no WhatsApp' do perfil
+// (nº 347/350) continua abrindo a conversa normalmente (histórico
+// salvo, nº 295). Assinante segue sem chat (nº 283).
 function entry_seen_before(): bool {
     if ((string)($_COOKIE['dl_seen'] ?? '') === '1') return true;
     if (!empty($_COOKIE['dl_vid']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['dl_vid'])) return true;

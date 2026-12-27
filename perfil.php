@@ -1,12 +1,13 @@
 <?php
-// Nº 346 (dono, 27/12): LINK DIRETO E FIXO DO PERFIL — /perfil
+// Nº 346 (dono, 27/12) + Nº 354: LINK DIRETO E FIXO DO PERFIL — /perfil
 // Endereço fixo da VITRINE dela (capa, foto, contadores, grade e o
-// botão Assinar), pra divulgar sem depender da regra de entrada.
-// A regra de entrada do index (nº 301/307/337: 1ª vez no chat, demais
-// vezes no perfil) NÃO vale aqui: quem abre /perfil (reescrito pra
-// esta página pelo .htaccess) ou perfil.php cai SEMPRE no perfil,
-// nunca no chat e nunca direto no checkout (assinar.php) — a compra
-// continua sendo pelo botão Assinar desta página.
+// botão Assinar). O nº 354 absorveu o nº 346: o endereço PRINCIPAL do
+// site (index) também passou a ser o perfil, pra todo mundo. Quem abre
+// /perfil (reescrito pra esta página pelo .htaccess) ou perfil.php cai
+// SEMPRE no perfil, nunca no chat e nunca direto no checkout
+// (assinar.php) — a compra continua sendo pelo botão Assinar desta
+// página, e o chat se alcança pelo botão WhatsApp do perfil ou pelo
+// link direto chat.php.
 // A confirmação de idade 18+ continua na porta do conteúdo: sem ela,
 // a pessoa passa por idade.php e volta pra cá (perfil.php entra na
 // lista fechada de destinos de age_next_path(), em lib.php).

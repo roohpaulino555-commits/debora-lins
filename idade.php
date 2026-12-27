@@ -1,10 +1,10 @@
 <?php
-// Nº 301 (dono, 27/12): confirmação de idade 18+ na PORTA DO CONTEÚDO.
-// Antes ela ficava na frente do site inteiro (index); agora a entrada é a
-// conversa (chat.php) e esta página aparece só quando a pessoa vai entrar
-// na página de vendas/perfil (perfil, assinar, exclusivo, entrar), antes
-// de ver a grade. Confirmou: grava sessão + cookie de 30 dias (mesmo
-// padrão de antes) e segue pro destino validado (age_next_path()).
+// Nº 301 + Nº 354 (dono, 27/12): confirmação de idade 18+ na PORTA DO
+// CONTEÚDO. A entrada do site é o PERFIL (nº 354) e esta página aparece
+// quando a pessoa vai entrar na página de vendas/perfil (perfil,
+// assinar, exclusivo, entrar), antes de ver a grade. Confirmou: grava
+// sessão + cookie de 30 dias (mesmo padrão de antes) e segue pro
+// destino validado (age_next_path()).
 require __DIR__ . '/lib.php';
 start_session();
 $next = age_next_path((string)($_POST['next'] ?? $_GET['next'] ?? ''));
