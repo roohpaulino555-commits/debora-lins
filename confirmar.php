@@ -5,13 +5,66 @@ if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
 $uniq = preg_replace('/[^a-zA-Z0-9]/', '', (string)($_GET['o'] ?? ''));
 $st = db()->prepare("SELECT o.*, p.label FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.uniq=? AND o.user_id=?");
 $st->execute([$uniq, $user['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
+
+// Nº 336: conferência automática (AJAX) — a página esperando pergunta
+// sozinha a cada poucos segundos e troca pra tela de sucesso na hora
+// que confirma, sem a pessoa precisar recarregar nem adivinhar nada.
+if (isset($_GET['check'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['paid' => ($o && $o['status'] === 'paid')]);
+    exit;
+}
+
+$paid = $o && $o['status'] === 'paid';
 head('Confirmando pagamento — Débora Lins', 'Confirmação automática da sua assinatura.');
-echo '<main class="auth"><h1>' . ($o && $o['status'] === 'paid' ? 'Assinatura ativa!' : 'Confirmando seu pagamento') . '</h1>';
-if (!$o) echo '<p>Pedido não encontrado nesta conta.</p>';
-elseif ($o['status'] === 'paid') echo '<p class="sub-ok">Pagamento confirmado e assinatura liberada. Aproveite!</p><a class="btn-main" href="' . e(site_url('')) . '">Ver o perfil</a>';
-else {
-    echo '<p>Assim que o pagamento cair, sua assinatura do plano ' . e($o['label']) . ' (' . money((int)$o['amount_cents']) . ') libera sozinha aqui — pode deixar esta página aberta, ela confere a cada poucos segundos.</p>';
-    echo '<script>setTimeout(function(){location.reload()}, 6000);</script>';
+echo '<main class="auth paywait">';
+
+if (!$o) {
+    echo '<h1 class="pw-title">Pedido não encontrado</h1>'
+       . '<p class="pw-text">Não encontrei esse pagamento nesta conta.</p>'
+       . '<a class="btn-main pw-bigbtn" href="' . e(site_url('assinar.php')) . '">Voltar para assinar</a>';
+} elseif ($paid) {
+    // ESTADO 2 — CONFIRMOU (servidor): sucesso na voz dela + 1 botão grande.
+    echo '<div id="pw-done">'
+       . '<p class="pw-heart" aria-hidden="true">✓</p>'
+       . '<h1 class="pw-title">Pagamento confirmado, meu amor!</h1>'
+       . '<p class="pw-text">Sua assinatura está liberada.</p>'
+       . '<p class="pw-love">Divirta-se, meu amor</p>'
+       . '<a class="btn-main pw-bigbtn" href="' . e(site_url('')) . '">Acessar minhas fotos</a>'
+       . '</div>';
+} else {
+    // ESTADO 1 — ESPERANDO: temporizador/progresso visível, letras
+    // grandes e super explicativo; confere sozinho a cada 3 segundos.
+    $checkUrl = site_url('confirmar.php?o=' . urlencode($uniq) . '&check=1');
+    $profileUrl = site_url('');
+    echo '<div id="pw-wait" data-check="' . e($checkUrl) . '" data-profile="' . e($profileUrl) . '">'
+       . '<div class="pw-spinner" aria-hidden="true"></div>'
+       . '<h1 class="pw-title">Confirmando seu pagamento</h1>'
+       . '<p class="pw-text">Estamos confirmando seu pagamento, leva só uns instantes.</p>'
+       . '<p class="pw-text pw-warn">Não feche esta página.</p>'
+       . '<p class="pw-text">Seu plano: <strong>' . e($o['label']) . ' (' . money((int)$o['amount_cents']) . ')</strong></p>'
+       . '<div class="pw-bar" role="progressbar" aria-label="Confirmando seu pagamento"><span id="pw-bar-fill"></span></div>'
+       . '<p class="pw-timer">Tempo esperando: <strong id="pw-elapsed">0:00</strong></p>'
+       . '<p class="pw-text pw-next">Vou conferir de novo em <strong id="pw-count">3</strong> segundos…</p>'
+       . '</div>'
+       // Molde do estado de sucesso, montado pelo script na hora que confirma.
+       . '<div id="pw-done" hidden>'
+       . '<p class="pw-heart" aria-hidden="true">✓</p>'
+       . '<h1 class="pw-title">Pagamento confirmado, meu amor!</h1>'
+       . '<p class="pw-text">Sua assinatura está liberada.</p>'
+       . '<p class="pw-love">Divirta-se, meu amor</p>'
+       . '<a class="btn-main pw-bigbtn" id="pw-go" href="' . e($profileUrl) . '">Acessar minhas fotos</a>'
+       . '</div>'
+       . '<script>(function(){'
+       . 'var box=document.getElementById("pw-wait"),done=document.getElementById("pw-done");'
+       . 'var el=document.getElementById("pw-elapsed"),cd=document.getElementById("pw-count"),fill=document.getElementById("pw-bar-fill");'
+       . 'var start=Date.now(),left=3;'
+       . 'function fmt(s){return Math.floor(s/60)+":" + ("0"+(s%60)).slice(-2);}'
+       . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(el)el.textContent=fmt(s);if(fill)fill.style.width=Math.min(92,8+s*2)+"%";},500);'
+       . 'setInterval(function(){left--;if(left<=0){left=3;check();}if(cd)cd.textContent=left;},1000);'
+       . 'function check(){fetch(box.getAttribute("data-check"),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.json();}).then(function(j){if(j&&j.paid){box.hidden=true;done.hidden=false;window.scrollTo(0,0);}}).catch(function(){});}'
+       . 'check();'
+       . '})();</script>';
 }
 echo '</main>';
 foot();

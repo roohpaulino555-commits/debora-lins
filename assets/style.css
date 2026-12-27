@@ -740,3 +740,21 @@ body:has(.loginpage) .foot{display:none}
 .a335-readonly{display:flex;align-items:center;gap:9px;background:#fdf0f5;border:1px solid #f3dbe6;border-radius:14px;padding:10px 14px;margin-top:12px;color:#8a6b76}
 .a335-readonly strong{display:block;color:#5b4a52;font-size:14px}
 .a335-readonly small{display:block;font-size:12px}
+
+/* Nº 336: pós-pagamento em dois estados — esperando com temporizador
+   visível e confirmado com botão gigante, letras grandes pro público
+   mais velho, nenhum passo pra adivinhar. */
+.paywait{text-align:center}
+.pw-title{font-size:34px;line-height:1.2;margin:18px 0 10px;color:#241a1e}
+.pw-text{font-size:21px;line-height:1.5;margin:10px 0;color:#4a3540}
+.pw-warn{font-weight:800;color:#b00057;font-size:23px}
+.pw-love{font-size:24px;font-weight:800;color:#e3006a;margin:14px 0 6px}
+.pw-heart{width:84px;height:84px;margin:10px auto 4px;border-radius:50%;background:#e7f7ec;border:2px solid #9fd8ae;color:#1e7d32;font-size:44px;font-weight:800;display:flex;align-items:center;justify-content:center;line-height:1}
+.pw-spinner{width:64px;height:64px;margin:14px auto 6px;border-radius:50%;border:7px solid #fbe3ee;border-top-color:#e3006a;animation:pw-spin 1s linear infinite}
+@keyframes pw-spin{to{transform:rotate(360deg)}}
+.pw-bar{height:18px;background:#fbe4ee;border-radius:999px;overflow:hidden;margin:22px 0 12px}
+.pw-bar span{display:block;height:100%;width:8%;background:linear-gradient(92deg,#fb2b7c,#e3006a);border-radius:999px;transition:width .6s ease}
+.pw-timer{font-size:22px;margin:8px 0;color:#241a1e}
+.pw-next{color:#8a6b76}
+.pw-bigbtn{display:block;width:100%;text-align:center;font-size:26px;padding:20px 16px;border-radius:999px;margin-top:22px;line-height:1.25}
+@media (max-width:380px){.pw-title{font-size:29px}.pw-text{font-size:19px}.pw-bigbtn{font-size:23px}}
