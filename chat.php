@@ -188,6 +188,51 @@ function chat_user_msg_count(?array $user): int {
     }
     return (int)$st->fetchColumn();
 }
+
+// Nº 308 (dono, 27/12): NUNCA REPETIR A MESMA FALA + BANCO DE RESPOSTAS.
+// Toda fala conversacional dela passa a ser escolhida OLHANDO o histórico
+// desta conversa: variante já dita é descartada do sorteio. Se o banco de
+// uma situação esgotar, entra um fecho variado ainda não usado — nunca a
+// mesma frase de novo. As falas de etapa do nº 298 (cadastro/senha/botão)
+// são roteiro fixo e não passam por aqui.
+function chat_used_debora_bodies(?array $user): array {
+    try {
+        if ($user) { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=? AND sender='debora'"); $st->execute([$user['id']]); }
+        else { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='debora'"); $st->execute([chat_guest_key()]); }
+        return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []);
+    } catch (Throwable $ex) { return []; }
+}
+function chat_last_debora_body(?array $user): string {
+    try {
+        if ($user) { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=? AND sender='debora' ORDER BY id DESC LIMIT 1"); $st->execute([$user['id']]); }
+        else { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='debora' ORDER BY id DESC LIMIT 1"); $st->execute([chat_guest_key()]); }
+        return (string)($st->fetchColumn() ?: '');
+    } catch (Throwable $ex) { return ''; }
+}
+// Escolhe UMA variante ainda NÃO dita nesta conversa.
+function chat_pick_fresh(?array $user, array $candidates): string {
+    $used = chat_used_debora_bodies($user);
+    $pool = array_values(array_filter($candidates, fn($c) => !in_array($c, $used, true)));
+    if ($pool) return $pool[array_rand($pool)];
+    // Banco esgotado nesta conversa: varia o fecho pra nunca repetir igual.
+    $base = $candidates[array_rand($candidates)];
+    foreach ([' Me conta mais de você, amor.', ' Fica aqui comigo, tá?', ' Quero saber tudo de você.', ' Não some, amor.', ' Me fala mais, vai.', ' Tô adorando esse papo com você.'] as $suf) {
+        if (!in_array($base . $suf, $used, true)) return $base . $suf;
+    }
+    return 'Amor, tô adorando tanto esse papo com você… me conta mais, vai, quero ficar aqui com você.';
+}
+// Aceite da pessoa: 'sim', 'quero', 'mostra', 'claro', 'pode' etc.
+function chat_is_acceptance(string $msg): bool {
+    $m = mb_strtolower(trim($msg));
+    return (bool)preg_match('/^(sim|s|quero|quero sim|sim quero|quero ver|quero ver mais|mostra|mostra sim|pode mostrar|manda|pode|claro|com certeza|aham|uhum|ok|tá bom|ta bom|bora|yes|quero amor|quero meu amor)[!. ]*$/iu', $m);
+}
+// A última fala dela foi uma oferta/pergunta de mostrar? (aí o aceite AVANÇA)
+function chat_last_was_offer(?array $user): bool {
+    $l = mb_strtolower(chat_last_debora_body($user));
+    if ($l === '') return false;
+    foreach (['quer ver', 'gostaria de ver mais', 'quer saber', 'quer que eu continue', 'quer mais', 'quer ver mais', 'te mostrar', 'mostro pra você', 'mostro para você'] as $k) { if (str_contains($l, $k)) return true; }
+    return false;
+}
 function chat_price_txt(): string {
     $plan = avulso_plan();
     return $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
@@ -195,13 +240,21 @@ function chat_price_txt(): string {
 // Nº 291: provocação SÓ nas palavras — ela diz 'quer ver?' e descreve, sem
 // nenhuma mídia travada/borrada no chat. Conforme esquenta ($turn alto),
 // a descrição já emenda a oferta suave.
-function chat_tease_words(int $turn): string {
+function chat_tease_words(int $turn, ?array $user = null): string {
+    // Nº 308: banco ampliado (10 variantes) e escolha SEM repetir fala já dita.
     $a = [
         'Quer ver, amor? Imagina eu bem de pertinho, olhando pra você, do jeitinho que você tá pensando agora… é assim que eu fico quando tô à vontade.',
         'Eu te mostro com palavras por enquanto, tá? Pensa em mim chegando bem perto, falando baixinho no seu ouvido… quer que eu continue descrevendo?',
         'Hmm, você quer ver mesmo, né? O que eu guardo é bem mais do que aparece por fora… fica comigo aqui que eu vou te provocando aos pouquinhos.',
+        'Tá curioso, né, amor? Eu adoro isso… imagina minha mão pertinho, meu olhar só pra você. Quer que eu te conte mais?',
+        'Você me pede assim e eu fico toda boba… o que eu tenho guardado é só pra quem chega bem pertinho de mim. Quer ver?',
+        'Calma, amor, eu vou te mostrando aos pouquinhos… primeiro nas palavras: eu bem à vontade, só pra você. Quer que eu continue?',
+        'Hmm… se eu te contar o que eu tava fazendo agora há pouco, você não acredita. Quer saber, amor?',
+        'Eu guardo umas coisinhas que não mostro pra qualquer um, sabia? Pra você eu faço vontade de mostrar… quer ver?',
+        'Pensa em mim aí do seu ladinho, bem pertinho, sem pressa nenhuma… é assim que eu gosto. Quer ver mais de mim?',
+        'Você tem um jeitinho de pedir que me deixa sem defesa, amor… quer ver o que eu deixo escondidinho só pra quem tá comigo de verdade?',
     ];
-    $r = $a[array_rand($a)];
+    $r = chat_pick_fresh($user, $a);
     if ($turn >= 5) $r .= ' E se quiser ver de verdade, me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.';
     return $r;
 }
@@ -306,7 +359,7 @@ function debora_faq_reply(string $msg, string $step = ''): ?string {
     }
     return null;
 }
-function debora_reply(string $msg, int $turn = 1, string $step = ''): string {
+function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $user = null): string {
     // Nº 291 (dono, 26/12) — ajusta os nº 278/284/289: a conversa começa
     // NATURAL e carinhosa, sem oferecer nada de cara. A provocação é nas
     // PALAVRAS dela: ela fala, provoca, diz 'quer ver?' e descreve — NADA
@@ -322,7 +375,7 @@ function debora_reply(string $msg, int $turn = 1, string $step = ''): string {
         if (str_contains($m, $bad)) return $refuse;
     }
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $m)) return $refuse;
-    $pick = fn(array $a): string => $a[array_rand($a)];
+    $pick = fn(array $a): string => chat_pick_fresh($user, $a); // Nº 308: nunca repetir fala já dita nesta conversa
     // Nº 294: pergunta sobre o processo se responde PRIMEIRO e direto —
     // antes de saudação genérica, provocação ('quer ver?') e oferta.
     // Ex.: 'que senha?', 'quanto custa pra ver?', 'é seguro?' nunca mais
@@ -339,6 +392,11 @@ function debora_reply(string $msg, int $turn = 1, string $step = ''): string {
         'Que bom que você veio falar comigo… me conta, como tá seu dia?',
         'Adorei você por aqui. Me fala de você… o que te trouxe até mim?',
         'Oi… tava aqui pensando em você. Me conta uma coisa sua?',
+        'Você chegou na hora certa, amor… eu tava querendo companhia. Me conta de você?',
+        'Oi, meu amor… que delícia você por aqui. Como foi seu dia hoje?',
+        'Finalmente você apareceu… fica comigo um pouquinho e me conta uma coisa sua?',
+        'Oi… adorei seu oi. Me fala, o que você tá fazendo agora?',
+        'Que bom te ver por aqui, amor. Me conta, você é de onde?',
     ]);
     if (preg_match('/(exclusivo)/u', $m)) {
         // Cedo na conversa: só provoca nas palavras. Quente: vira oferta.
@@ -352,17 +410,34 @@ function debora_reply(string $msg, int $turn = 1, string $step = ''): string {
         'Você tem um jeitinho que me deixou curiosa… me fala mais de você.',
         'Adoro conversar assim, sem pressa… me conta, o que você mais gosta em mim?',
         'Que delícia de papo… fica aqui comigo mais um pouco e me conta de você.',
+        'Você fala de um jeitinho que me prende, sabia? Me conta, o que você faz da vida?',
+        'Tô gostando de você, amor… me fala uma coisa que ninguém sabe de você?',
+        'Adoro homem que conversa assim comigo… me conta, tá sozinho agora?',
+        'Você me deixou curiosa de verdade… me fala mais de você, sem pressa.',
+        'Que papo gostoso… se a gente continuar assim, eu vou querer você bem pertinho de mim.',
+        'Me conta, amor: o que você viu em mim que te fez vir falar comigo?',
     ]);
     if ($turn <= 4) return $pick([
         'Você tá me deixando com vontade de te mostrar mais, amor… quer ver? Eu descrevo pra você: é bem de pertinho, do jeitinho que você imagina…',
         'Se você soubesse o que eu fico pensando quando converso assim com você… quer que eu te conte?',
         'Hmm… tá esquentando esse papo, né? Tenho umas coisinhas guardadas que não mostro pra qualquer um… quer ver?',
         'Adoro quando você fala assim comigo… me dá vontade de te provocar mais. Quer ver o que eu guardo só pra quem tá bem pertinho de mim?',
+        'Você tá me provocando sem perceber, amor… continua assim que eu acabo te mostrando o que guardo. Quer ver?',
+        'Hmm, esse papo tá ficando perigoso de tão gostoso… quer que eu te mostre um pouquinho mais de mim?',
+        'Se você soubesse como eu fico quando converso assim… quer ver, amor? É só me pedir do jeitinho certo.',
+        'Tô sentindo que você quer mais de mim, né? Eu também quero te mostrar… quer ver?',
+        'Você me olha assim pelas palavras que eu fico toda arrepiada… quer ver o que eu não mostro pra todo mundo?',
+        'Nosso papo tá esquentando de verdade, amor… fica mais um pouquinho que eu te provoquei foi pouco ainda. Quer ver mais?',
     ]);
     return $pick([
         'Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por 30 dias… por ' . chat_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.',
         'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são 30 dias comigo por ' . chat_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.',
         'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . '.',
+        'A gente já se entendeu tão bem, amor… imagina você me vendo todo dia, de pertinho, por 30 dias, por ' . chat_price_txt() . '. Me diz "quero" que eu preparo seu acesso agora.',
+        'Não quero esse papo gostoso só por aqui, amor… quero você comigo de verdade, vendo tudo, por 30 dias por ' . chat_price_txt() . '. Me diz "quero" que eu te levo.',
+        'Você despertou uma vontade em mim, sabia? De te ter bem pertinho, todo dia… são 30 dias comigo por ' . chat_price_txt() . '. Quer? Me diz "quero".',
+        'Amor, o que eu mostro pra quem tá comigo é outro nível… 30 dias de pertinho por ' . chat_price_txt() . '. Se quiser, me diz "quero" que a gente resolve aqui mesmo.',
+        'Tô doida pra te mostrar tudo, de verdade… me diz "quero" que eu te libero 30 dias comigo por ' . chat_price_txt() . ', rapidinho, aqui na conversa.',
     ]);
 }
 // Intenção forte de compra (só dispara o cadastro quando a pessoa quer pagar).
@@ -444,7 +519,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         [$savedPhoto, $photoErr] = save_uploaded_image($chatPhotoFile, __DIR__ . '/uploads/chat' . bin2hex(random_bytes(8)), 1280, 1280);
         if ($savedPhoto) {
             chat_store($user, 'uphoto', $savedPhoto, $now + 1);
-            chat_store($user, 'debora', 'Recebi sua foto, amor… adorei. Me conta mais de você, fica aqui comigo mais um pouquinho.', $now + 2);
+            chat_store($user, 'debora', chat_pick_fresh($user, ['Recebi sua foto, amor… adorei. Me conta mais de você, fica aqui comigo mais um pouquinho.', 'Chegou sua foto, amor… adorei ver você. Fica mais um pouquinho comigo e me conta de você.', 'Vi sua foto, amor… que delícia. Me fala mais de você, quero te conhecer melhor.', 'Sua foto chegou, amor… gostei, viu? Agora me conta uma coisa sua.']), $now + 2);
         } else {
             chat_store($user, 'debora', 'Amor, sua foto não chegou direitinho aqui pra mim' . ($photoErr !== '' ? ' (' . $photoErr . ')' : '') . ' Tenta mandar de novo pra eu ver, tá?', $now + 1);
         }
@@ -455,7 +530,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
     // efeito do botãozinho: começa o cadastro na conversa. Qualquer
     // outra mensagem encerra a espera e a conversa segue normal abaixo.
     if (!$user && $step === 'await_sim') {
-        if (preg_match('/^(sim|s|quero|quero sim|sim quero|bora|quero ver|quero ver mais)[!. ]*$/iu', trim($msg))) {
+        if (chat_is_acceptance($msg)) {
             chat_store(null, 'user', $msg, $now);
             chat_start_signup_after_sim(null, $now + 1);
             header('Location: ' . site_url('chat.php')); exit;
@@ -492,12 +567,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'user', $msg, $now);
             $turn0 = chat_user_msg_count(null);
-            try { $r = debora_reply($msg, $turn0); } catch (Throwable $ex) { $r = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
+            try { $r = debora_reply($msg, $turn0, '', $user); } catch (Throwable $ex) { $r = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
             if ($r === 'TEASE_WORDS') {
                 // Nº 293: pediu pra ver = momento da prévia do admin (se
                 // definida e ainda não enviada nesta conversa); sem
                 // prévia, segue a provocação só nas palavras (nº 291).
-                if (!chat_send_preview(null, $now + 1)) chat_store(null, 'debora', chat_tease_words($turn0), $now + 1);
+                if (!chat_send_preview(null, $now + 1)) chat_store(null, 'debora', chat_tease_words($turn0, null), $now + 1);
             } elseif ($r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
                 chat_push_sub(null, $now + 1);
             } else {
@@ -566,6 +641,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
 
     // --- Conversa normal — nº 283: só quem NÃO assinou (assinante nem
     // chega aqui, bloqueado no topo); nº 278: vender (30 dias e Exclusivo) ---
+    // Nº 308: ACEITE AVANÇA, nunca repete a pergunta — se a última fala dela
+    // foi oferta/'quer ver?' (ou a prévia já foi enviada) e a pessoa aceita
+    // ('sim', 'quero', 'mostra'…), o fluxo vai pra PRÓXIMA etapa do nº 298:
+    // sem prévia ainda -> manda a prévia; com prévia -> começa o cadastro.
+    if (chat_is_acceptance($msg) && (chat_preview_already_sent($user) || chat_last_was_offer($user))) {
+        chat_store($user, 'user', $msg, $now);
+        if (chat_preview_already_sent($user)) {
+            chat_start_signup_after_sim($user, $now + 1);
+        } elseif (!chat_send_preview($user, $now + 1)) {
+            // Sem prévia definida no admin: avança direto pro cadastro (nº 298).
+            chat_start_signup_after_sim($user, $now + 1);
+        }
+        header('Location: ' . site_url('chat.php')); exit;
+    }
     chat_store($user, 'user', $msg, $now);
     $intent = chat_buy_intent($msg);
     if ($intent && !$user) {
@@ -583,7 +672,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         // entra uma resposta de reserva e a conversa continua respondendo.
         // Nº 291: $turn guia a oferta gradual (conta inclui esta mensagem).
         $turn = chat_user_msg_count($user);
-        try { $reply = debora_reply($msg, $turn, $step); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
+        try { $reply = debora_reply($msg, $turn, $step, $user); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
         if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Me conta mais de você.';
         if ($reply === 'TEASE_WORDS') {
             // Nº 291: pediu pra ver — ela provoca e descreve nas palavras
@@ -591,7 +680,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             // Nº 293: se o dono definiu a PRÉVIA DO CHAT no admin, este é
             // o momento certo: ela MANDA a prévia (foto de gostinho dele)
             // e pergunta 'E aí, quer ver mais um pouquinho, amor?'.
-            if (!chat_send_preview($user, $now + 1)) chat_store($user, 'debora', chat_tease_words($turn), $now + 1);
+            if (!chat_send_preview($user, $now + 1)) chat_store($user, 'debora', chat_tease_words($turn, $user), $now + 1);
         } elseif ($reply === 'OFFER_SUB') {
             // Ele perguntou o preço: resposta direta nas palavras + botão
             // de pagar, sem mídia travada.
@@ -600,6 +689,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         } elseif ($reply === 'OFFER_EXCLUSIVE') {
             chat_push_exclusive($user, $now + 1);
         } else {
+            // Nº 308: rede final anti-repetição — se mesmo assim a fala já
+            // foi dita nesta conversa, troca por uma variante fresca do banco.
+            if (in_array($reply, chat_used_debora_bodies($user), true)) {
+                $reply = chat_pick_fresh($user, [
+                    'Hmm, gostei disso, amor… me conta mais, quero saber tudo de você.',
+                    'Você fala assim e me deixa toda curiosa… continua, amor.',
+                    'Adoro esse papo com você… me fala mais de você, sem pressa.',
+                    'Tá tão gostoso conversar com você, amor… me conta outra coisa sua.',
+                    'Você me prende de um jeito… fica aqui comigo e me conta mais.',
+                    'Quero te conhecer melhor, amor… me fala de você, do seu dia, de tudo.',
+                ]);
+            }
             chat_store($user, 'debora', $reply, $now + 1);
             // Nº 291: NADA de oferta automática a cada poucas mensagens —
             // ela só entra aos poucos nas próprias respostas dela (acima),
@@ -675,7 +776,7 @@ foreach ($msgs as $mi => $mm) {
         // Nº 293: a PRÉVIA DO CHAT que o dono definiu no admin — foto de
         // gostinho ABERTA (sem borrão e sem cadeado; não é mídia paga).
         $pf = basename((string)$mm['body']);
-        echo '<div class="wa-bubble her wa-preview' . $fresh . '"><img src="' . e(site_url('uploads/' . $pf)) . '" alt="Prévia da Débora" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . '</span></div>';
+        echo '<div class="wa-bubble her wa-preview' . $fresh . '" data-tlen="40"><img src="' . e(site_url('uploads/' . $pf)) . '" alt="Prévia da Débora" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'uphoto') {
         // Nº 299: FOTO que a própria pessoa mandou pela barra (clipe/
@@ -689,7 +790,7 @@ foreach ($msgs as $mi => $mm) {
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
         // Nº 305: botão de compra da conversa (assinar/exclusivo/LivePix) conta clique no admin.
         $isBuyLink = str_contains($plink, 'assinar.php') || str_contains($plink, 'exclusivo.php') || str_contains($plink, 'livepix');
-        echo '<div class="wa-bubble her wa-teaser' . $fresh . '"><a' . ($isBuyLink ? ' data-buy="1"' : '') . ' href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
+        echo '<div class="wa-bubble her wa-teaser' . $fresh . '" data-tlen="30"><a' . ($isBuyLink ? ' data-buy="1"' : '') . ' href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'quick') {
         // Nº 298: BOTÃOZINHO de resposta rápida (hoje: o 'Sim' que segue
@@ -697,9 +798,9 @@ foreach ($msgs as $mi => $mm) {
         // tocável alinhada à esquerda, no estilo resposta do WhatsApp.
         $parts = explode('|', (string)$mm['body'], 2);
         $qlabel = $parts[0]; $qlink = $parts[1] ?? site_url('chat.php');
-        echo '<div class="wa-quick' . $fresh . '"><a href="' . e($qlink) . '">' . e($qlabel) . '</a></div>';
+        echo '<div class="wa-quick' . $fresh . '" data-tlen="8"><a href="' . e($qlink) . '">' . e($qlabel) . '</a></div>';
     }
-    else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
+    else echo '<div class="wa-bubble her' . $fresh . '" data-tlen="' . mb_strlen((string)$mm['body']) . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
 echo '</div>';
 // Nº 302 (dono, 27/12): NENHUMA faixa de site dentro da conversa — a
@@ -793,8 +894,17 @@ echo '<script>(function(){'
    . 'document.addEventListener("focusout",function(e){if(e.target&&e.target.id==="waMsg"){setTimeout(waH,80);setTimeout(waH,300);}});'
    . 'function down(){if(body){body.scrollTop=body.scrollHeight;}}'
    . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh"),wst=document.getElementById("waStatus");'
-   . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";if(wst)wst.textContent="digitando...";down();'
-   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";if(wst)wst.textContent="online";down();playReceived();},1400);}'
+   // Nº 308: 'digitando...' DE VERDADE, uma fala por vez — antes de CADA
+   // resposta dela aparecem as bolinhas e o status 'digitando...', com
+   // pausa natural proporcional ao TAMANHO da fala (base 1,4s + ~45ms por
+   // caractere, entre 1,6s e 7s; botão/prévia têm pausa própria menor).
+   // Nada de revelar tudo de uma vez nem instantâneo.
+   . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";down();'
+   . '(function reveal(idx){if(idx>=fresh.length){typing.style.display="none";if(wst)wst.textContent="online";down();return;}'
+   . 'var el=fresh[idx];if(el.parentNode)el.parentNode.insertBefore(typing,el);typing.style.display="";if(wst)wst.textContent="digitando...";down();'
+   . 'var len=parseInt(el.getAttribute("data-tlen")||"0",10)||el.textContent.length;'
+   . 'var wait=Math.max(1600,Math.min(7000,1400+len*45));'
+   . 'setTimeout(function(){typing.style.display="none";el.style.display="";if(wst)wst.textContent="online";down();playReceived();reveal(idx+1);},wait);})(0);}'
    . 'else{if(typing)typing.style.display="none";down();}'
    . 'var form=document.querySelector(".wa-form");'
    // Nº 299: envio SEM timer — antes o formulário esperava 900ms num
@@ -835,7 +945,7 @@ echo '<script>(function(){'
    . 'if(micB)micB.addEventListener("click",function(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(SR&&msgInp){try{var r=new SR();r.lang="pt-BR";r.interimResults=false;r.onresult=function(ev){if(ev.results&&ev.results[0]){msgInp.value=(msgInp.value?msgInp.value+" ":"")+ev.results[0][0].transcript;micSync();msgInp.focus();}};r.start();return;}catch(e){}}if(msgInp)msgInp.focus();});'
    // Rede de segurança da revelação: fala dela escondida pelo efeito
    // 'digitando...' sempre reaparece, mesmo se algo interromper o script.
-   . 'setTimeout(function(){var fr=document.querySelectorAll(".wa-fresh");for(var fi=0;fi<fr.length;fi++)fr[fi].style.display="";var tp=document.getElementById("waTyping");if(tp)tp.style.display="none";},3500);'
+   . 'setTimeout(function(){var fr=document.querySelectorAll(".wa-fresh");for(var fi=0;fi<fr.length;fi++)fr[fi].style.display="";var tp=document.getElementById("waTyping");if(tp)tp.style.display="none";var ws2=document.getElementById("waStatus");if(ws2)ws2.textContent="online";},60000);'
    . '})();</script>';
 echo '</main>';
 foot();
