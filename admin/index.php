@@ -638,33 +638,36 @@ echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab" data-atab="perfil">' . $iPerson . '<span>Perfil</span></button>'
    . '<button type="button" class="a296-tab" data-atab="config">' . $iGear . '<span>Configurações</span></button></nav>';
 
-// Nº 338: linhas do FUNIL na ordem do caminho da pessoa + onde desiste.
-// Desistência = diferença entre uma etapa e a próxima (nunca negativa na
-// exibição); % = quanto da etapa anterior chegou nesta (só quando há base).
-$funnelRows338 = [];
-$funnelSteps338 = [
-    ['n' => '1', 'ico' => $iClick, 'label' => 'Clicaram no botão de comprar', 'sub' => 'Botão Assinar na página do perfil', 'today' => $funnel338['buy_today'], 'total' => $funnel338['buy_total'], 'prev_today' => null, 'prev_total' => null],
-    ['n' => '2', 'ico' => $iReceipt, 'label' => 'Foram pro checkout', 'sub' => 'Chegaram na página de pagar', 'today' => $funnel338['checkout_today'], 'total' => $funnel338['checkout_total'], 'prev_today' => $funnel338['buy_today'], 'prev_total' => $funnel338['buy_total'], 'lost' => 'clicaram e não foram pro checkout'],
-    ['n' => '3', 'ico' => $iMoney, 'label' => 'Pagaram de verdade', 'sub' => 'Assinatura confirmada pelo pagamento', 'today' => $funnel338['paid_today'], 'total' => $funnel338['paid_total'], 'prev_today' => $funnel338['checkout_today'], 'prev_total' => $funnel338['checkout_total'], 'lost' => 'foram pro checkout e não pagaram'],
+// Nº 348 (dono, 27/12): FUNIL DE COMPRAS aprovado — EXATAMENTE como o
+// desenho files/design-mockups/debora-design-funil-compra.webp: cartão
+// branco, título 'Funil de compras' + selo Análises, subtítulo curto,
+// TRÊS quadradinhos rosa LADO A LADO com setinhas entre eles (1 mão
+// tocando: Clicaram no botão; 2 recibo: Foram pro checkout; 3 dinheiro:
+// Pagaram de verdade), cada um com Hoje e Total em números grandes, e
+// embaixo DUAS linhas de leitura separadas. Números REAIS do site
+// (funnel_numbers(), nº 338). Substitui o funil empilhado do nº 338,
+// cujo texto saiu todo grudado.
+$funnelSteps348 = [
+    ['n' => '1', 'ico' => $iClick, 'label' => 'Clicaram no botão', 'today' => $funnel338['buy_today'], 'total' => $funnel338['buy_total']],
+    ['n' => '2', 'ico' => $iReceipt, 'label' => 'Foram pro checkout', 'today' => $funnel338['checkout_today'], 'total' => $funnel338['checkout_total']],
+    ['n' => '3', 'ico' => $iMoney, 'label' => 'Pagaram de verdade', 'today' => $funnel338['paid_today'], 'total' => $funnel338['paid_total']],
 ];
-foreach ($funnelSteps338 as $fs338) {
-    $pctT = ($fs338['prev_today'] !== null && $fs338['prev_today'] > 0) ? round($fs338['today'] / $fs338['prev_today'] * 100) : null;
-    $pctA = ($fs338['prev_total'] !== null && $fs338['prev_total'] > 0) ? round($fs338['total'] / $fs338['prev_total'] * 100) : null;
-    $meta338 = '';
-    if (isset($fs338['lost'])) {
-        $lostT = max(0, (int)$fs338['prev_today'] - $fs338['today']);
-        $lostA = max(0, (int)$fs338['prev_total'] - $fs338['total']);
-        $meta338 = '<span class="a338-lost">Hoje: ' . $lostT . ' ' . $fs338['lost'] . ' · Total: ' . $lostA . '</span>';
-    }
-    $conv338 = ($pctT !== null || $pctA !== null) ? '<span class="a338-conv">' . ($pctT !== null ? $pctT . '% de quem clicou hoje' : '') . ($pctT !== null && $pctA !== null ? ' · ' : '') . ($pctA !== null ? $pctA . '% no total' : '') . '</span>' : '';
-    // Na etapa 3 a conversão é sobre quem foi ao checkout, não quem clicou.
-    if (($fs338['n'] ?? '') === '3') $conv338 = ($pctT !== null || $pctA !== null) ? '<span class="a338-conv">' . ($pctT !== null ? $pctT . '% de quem foi ao checkout hoje' : '') . ($pctT !== null && $pctA !== null ? ' · ' : '') . ($pctA !== null ? $pctA . '% no total' : '') . '</span>' : '';
-    $funnelRows338[] = '<div class="a338-step"><span class="a296-ico">' . $fs338['ico'] . '</span><span class="a338-n">' . $fs338['n'] . '</span><div class="a338-main"><strong class="a338-label">' . $fs338['label'] . '</strong><span class="a338-sub">' . $fs338['sub'] . '</span>' . $meta338 . $conv338 . '</div><div class="a338-nums"><div><span>Hoje</span><strong>' . $fs338['today'] . '</strong></div><div><span>Total</span><strong>' . $fs338['total'] . '</strong></div></div></div>';
+$funnelBoxes348 = [];
+foreach ($funnelSteps348 as $fs348) {
+    $funnelBoxes348[] = '<div class="a348-box"><span class="a348-n">' . $fs348['n'] . '</span><span class="a348-ico">' . $fs348['ico'] . '</span><strong class="a348-label">' . $fs348['label'] . '</strong><div class="a348-nums"><div><span>Hoje</span><strong>' . $fs348['today'] . '</strong></div><div><span>Total</span><strong>' . $fs348['total'] . '</strong></div></div></div>';
 }
-$funnelHtml338 = '<div class="a296-card a338-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChart . '</span><h2>Funil de compra</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
-    . '<p class="a338-intro">O caminho de quem compra, um passo embaixo do outro, pra você ver onde as pessoas desistem. Números reais, contados pelo próprio site.</p>'
-    . implode('<div class="a338-arrow" aria-hidden="true">&darr;</div>', $funnelRows338)
-    . '<p class="hint">As idas ao checkout começaram a ser contadas nesta atualização; pagamentos e cliques já vinham sendo contados e valem desde o começo.</p></div>';
+$lostToday348 = max(0, (int)$funnel338['buy_today'] - (int)$funnel338['checkout_today']);
+$lostTotal348 = max(0, (int)$funnel338['buy_total'] - (int)$funnel338['checkout_total']);
+$pctToday348 = (int)$funnel338['buy_today'] > 0 ? round((int)$funnel338['checkout_today'] / (int)$funnel338['buy_today'] * 100) : null;
+$pctTotal348 = (int)$funnel338['buy_total'] > 0 ? round((int)$funnel338['checkout_total'] / (int)$funnel338['buy_total'] * 100) : null;
+$read1_348 = '<p class="a348-read">' . $lostTotal348 . ($lostTotal348 === 1 ? ' pessoa clicou' : ' pessoas clicaram') . ' e não foram pro checkout no total. Hoje: ' . $lostToday348 . '.</p>';
+$read2_348 = ($pctTotal348 !== null || $pctToday348 !== null)
+    ? '<p class="a348-read">De quem clicou, ' . ($pctTotal348 !== null ? $pctTotal348 . '% chegaram no checkout no total' : '') . ($pctTotal348 !== null && $pctToday348 !== null ? ' e ' : '') . ($pctToday348 !== null ? $pctToday348 . '% hoje' : '') . '.</p>'
+    : '<p class="a348-read">De quem clicou, ninguém chegou no checkout ainda.</p>';
+$funnelHtml338 = '<div class="a296-card a348-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChart . '</span><h2>Funil de compras</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
+    . '<p class="a348-intro">O caminho de quem compra, pra você ver onde as pessoas desistem.</p>'
+    . '<div class="a348-row">' . implode('<span class="a348-arrow" aria-hidden="true">&rarr;</span>', $funnelBoxes348) . '</div>'
+    . '<div class="a348-reads">' . $read1_348 . $read2_348 . '</div></div>';
 
 // ---------- ABA VISÃO GERAL (idêntica à imagem) ----------
 echo '<section data-panel="geral"><div class="a296-stats">'
