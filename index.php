@@ -85,6 +85,8 @@ if ($user) {
 echo '</div></div></div>';
 echo '<div class="avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div>';
 echo '<h1 class="profile-name">Débora Lins ' . $icoBadge . '</h1><p class="handle">@deboralins</p>';
+// Nº 322: barrinha de dias restantes também no perfil do assinante/permanente (visível sem precisar abrir a conta)
+if ($user && $sub) echo sub_bar_html($user);
 if (!$sub) {
     // VISITANTE (mockup): contadores fotos / vídeos / assinantes com divisórias
     echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
