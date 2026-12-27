@@ -403,3 +403,24 @@ body:has(.wa) .foot{display:none}
 .wa-preview,.wa-uphoto{padding:4px 4px 5px}
 .wa-preview img,.wa-uphoto img{border-radius:6px}
 @media (max-width:680px){.wa{max-width:none;box-shadow:none}body:has(.wa){background:#efeae2}}
+/* nº 303 (dono, 27/12): CHAT ESTÁTICO E RESPONSIVO — estrutura de aplicativo.
+   Cabeçalho fixo no topo, barra de digitar fixa embaixo e SÓ a área das
+   mensagens rola. O corpo da página nunca rola nem balança junto, e abrir
+   o teclado não empurra nem deforma o layout.
+   Como funciona: a casca .wa fica FIXA na tela (position:fixed, inset:0)
+   com a altura real da área visível (--wa-h, definida no chat.php a partir
+   do visualViewport; sem JS vale 100dvh/100svh). Dentro dela, tudo é
+   flex-column com min-height:0: head e form são flex:none e .wa-body é o
+   único elemento com overflow-y:auto. */
+html:has(.wa),body:has(.wa){height:100%;overflow:hidden;overscroll-behavior:none}
+body:has(.wa){position:fixed;inset:0;width:100%;padding-bottom:0!important;background:#efeae2}
+body:has(.wa).cb-open{padding-bottom:0!important}
+.wa{position:fixed;inset:0;margin:0 auto;width:100%;max-width:680px;height:var(--wa-h,100dvh);max-height:var(--wa-h,100dvh);min-height:0;display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:none}
+.wa-head{flex:none;position:relative}
+.wa-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
+.wa-cta{flex:none}
+.wa-emojis{flex:none;max-height:38%;overflow-y:auto}
+.wa-form{flex:none;position:relative}
+@supports (height:100svh){.wa{height:var(--wa-h,100svh);max-height:var(--wa-h,100svh)}}
+@media (max-width:430px){.wa-bubble{max-width:88%}.wa-head-icos{gap:16px}}
+@media (max-width:360px){.wa-head-icos{gap:12px}.wa-body{padding-left:10px;padding-right:10px}}

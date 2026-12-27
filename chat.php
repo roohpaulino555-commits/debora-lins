@@ -758,7 +758,14 @@ echo '<script>(function(){'
    . 'function unlock(){var c=actxGet();if(c&&pendingRecv){if(c.state==="running"){pendingRecv=false;recvTones(c);}else if(c.resume){c.resume().then(function(){if(pendingRecv&&c.state==="running"){pendingRecv=false;recvTones(c);}}).catch(function(){});}}}'
    . 'document.addEventListener("pointerdown",unlock);document.addEventListener("keydown",unlock);document.addEventListener("touchstart",unlock,{passive:true});'
    . 'var body=document.getElementById("waBody");'
-   . 'function down(){if(body){var last=body.lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:"end"});}window.scrollTo(0,document.documentElement.scrollHeight);}'
+   // Nº 303: rolagem SÓ dentro da área de mensagens — nada de
+   // scrollIntoView/window.scrollTo (eram eles que faziam a página
+   // inteira pular/deslocar). E a altura da casca (--wa-h) segue a área
+   // VISÍVEL real (visualViewport): abrir o teclado encolhe só a área
+   // de mensagens, sem empurrar nem deformar cabeçalho/barra.
+   . 'function waH(){var vv=window.visualViewport;var h=vv?vv.height:window.innerHeight;document.documentElement.style.setProperty("--wa-h",h+"px");}'
+   . 'waH();if(window.visualViewport){window.visualViewport.addEventListener("resize",waH);window.visualViewport.addEventListener("scroll",waH);}window.addEventListener("resize",waH);window.addEventListener("orientationchange",function(){setTimeout(waH,60);});'
+   . 'function down(){if(body){body.scrollTop=body.scrollHeight;}}'
    . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh"),wst=document.getElementById("waStatus");'
    . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";if(wst)wst.textContent="digitando...";down();'
    . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";if(wst)wst.textContent="online";down();playReceived();},1400);}'

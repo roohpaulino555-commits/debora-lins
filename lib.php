@@ -586,7 +586,7 @@ function save_uploaded_image(array $f, string $destNoExt, int $maxW, int $maxH):
 function head(string $title, string $desc, string $path = ''): void {
     $c = cfg(); $url = site_url($path);
     echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">';
-    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">';
     echo '<title>' . e($title) . '</title>';
     echo '<meta name="description" content="' . e($desc) . '">';
     echo '<link rel="canonical" href="' . e($url) . '">';
@@ -595,7 +595,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=302">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=303">';
     echo '</head><body>';
 }
 function foot(): void {
