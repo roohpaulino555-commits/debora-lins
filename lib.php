@@ -192,6 +192,25 @@ function login_user(int $uid, bool $remember = true): void {
             'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
     }
 }
+// ---------- Nº 300 (dono, 27/12): gerar o Pix EXIGE conta ----------
+// Quem clica pra gerar o Pix sem estar logado cai na PÁGINA DE LOGIN
+// (WhatsApp + senha; quem não tem conta cria na mesma tela) e, ao entrar,
+// VOLTA pra página de pagamento pra gerar o Pix. Quem fez o cadastro na
+// conversa (nº 298) já chega logado e vai direto pro Pix, sem ver o login.
+// Ninguém paga sem conta: é a conta que recebe os 30 dias.
+// O retorno (next) é validado numa lista fechada de páginas internas de
+// pagamento — nunca um endereço livre (sem redirecionamento aberto).
+function safe_next_path(string $next): string {
+    $next = trim($next);
+    if ($next === '') return '';
+    if (preg_match('#^assinar\.php(\?[a-zA-Z0-9_=&%\-]*)?$#', $next)) return $next;
+    if (preg_match('#^exclusivo\.php\?id=\d+$#', $next)) return $next;
+    return '';
+}
+function login_url_for(string $next): string {
+    $n = safe_next_path($next);
+    return site_url('entrar.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
+}
 function logout_user(): void {
     start_session();
     if (!empty($_COOKIE['remember'])) {

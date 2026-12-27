@@ -11,6 +11,8 @@ if (is_owner_test($user)) {
     echo '<main class="plans"><h1>Acesso liberado</h1><p class="sub-ok">Conta do dono (teste): acesso grátis permanente a todo o conteúdo, sem vencimento e sem pagamento.</p><a class="btn-main" href="' . e(site_url('')) . '">Voltar ao perfil</a></main>';
     foot(); exit;
 }
+// Nº 300: POST sem login nunca gera Pix — manda pra página de login com retorno.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$user) { header('Location: ' . login_url_for('assinar.php')); exit; }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
     // Compra duplicada não cobra duas vezes: pedido pendente é REUSADO (reserva)
     // e reaberto no polling de confirmação, em vez de gerar outro pagamento.
@@ -90,11 +92,14 @@ echo '<div class="ck-pricebox"><p class="ck-price">' . e($priceTxt) . ' <span cl
    . '<p class="ck-perday">' . $icoHeart . '<span>menos de R$ 1 por dia</span></p></div>';
 echo '<p class="ck-discreet">' . $icoShield . '<span>Pagamento discreto via Pix, ninguém fica sabendo</span></p>';
 // Botão verde do template — pagamento único do LivePix (modelo nº 270):
-// logado, o POST cria/reusa o pedido pendente e leva ao LivePix com ref;
-// sem conta, a conversa faz o cadastro na hora de pagar e leva ao mesmo botão.
+// logado, o POST cria/reusa o pedido pendente e leva ao LivePix com ref.
+// Nº 300 (dono, 27/12): SEM conta/logado, o botão leva à PÁGINA DE LOGIN
+// (WhatsApp + senha; quem não tem conta cria ali, na mesma tela) com
+// retorno pra esta página — logou, volta e gera o Pix. Quem fez o cadastro
+// na conversa (nº 298) já chega logado e vai direto pro Pix, sem ver login.
 if ($plan) {
     if ($user) echo '<form method="post" class="ck-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button type="submit" class="ck-pay">' . $icoPix . '<span>Pagar com Pix</span></button></form>';
-    else echo '<a class="ck-pay" href="' . e(site_url('chat.php?buy=sub')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
+    else echo '<a class="ck-pay" href="' . e(login_url_for('assinar.php')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
 }
 echo '<div class="ck-notes">'
    . '<p>' . $icoBolt . '<span>Acesso liberado na hora que o Pix confirma</span></p>'
@@ -105,6 +110,6 @@ echo '<div class="ck-trust">'
    . '<div>' . $icoCard . '<span>Via Pix</span></div>'
    . '<div>' . $icoEyeOff . '<span>100% discreto</span></div>'
    . '</div>';
-if (!$user) echo '<p class="ck-login">Já tem conta? <a href="' . e(site_url('entrar.php')) . '">Entre aqui</a></p>';
+if (!$user) echo '<p class="ck-login">Já tem conta? <a href="' . e(login_url_for('assinar.php')) . '">Entre aqui</a></p>';
 echo '</main>';
 foot();
