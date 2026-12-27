@@ -697,13 +697,29 @@ function chat_pix_link(array $user, array $buy): string {
 // (provider_id) amarrado àquele pedido/conta e manda a pessoa pro
 // redirectUrl DESSA cobrança (livepix.gg/pay/<id>), onde o valor já vem
 // pronto e não muda. Credenciais (client_id/client_secret do app) vivem SÓ
-// no config.php do servidor — nunca no GitHub, no chat ou no banco.
+// no servidor: no config.php OU no banco do servidor via admin (nº 325) —
+// nunca no GitHub nem no chat.
 function livepix_api_base(): string {
     $b = trim((string)(cfg()['livepix_api_base'] ?? ''));
     return rtrim($b !== '' ? $b : 'https://api.livepix.gg', '/');
 }
+function livepix_client_id(): string {
+    // Nº 325 (dono, 27/12): credenciais do app do LivePix podem vir do
+    // config.php do servidor OU do que o dono salvar no admin
+    // (Configurações > Pagamento), que fica SÓ no banco do servidor —
+    // nunca no GitHub, no chat ou em arquivo comum. Antes só havia o
+    // config.php: sem acesso ao gerenciador de arquivos da hospedagem,
+    // as chaves nunca eram ligadas e TODA cobrança falhava com
+    // 'Pagamento indisponível'.
+    $v = trim((string)(cfg()['livepix_client_id'] ?? ''));
+    return $v !== '' ? $v : trim(setting('livepix_client_id', ''));
+}
+function livepix_client_secret(): string {
+    $v = trim((string)(cfg()['livepix_client_secret'] ?? ''));
+    return $v !== '' ? $v : trim(setting('livepix_client_secret', ''));
+}
 function livepix_configured(): bool {
-    return trim((string)(cfg()['livepix_client_id'] ?? '')) !== '' && trim((string)(cfg()['livepix_client_secret'] ?? '')) !== '';
+    return livepix_client_id() !== '' && livepix_client_secret() !== '';
 }
 function livepix_http(string $method, string $url, array $headers, ?string $body): array {
     $headers[] = 'Accept: application/json';
@@ -726,33 +742,49 @@ function livepix_access_token(bool $force = false): ?string {
     if (!$force) {
         $tok = trim(setting('livepix_token', '')); $exp = (int)setting('livepix_token_exp', '0');
         if ($tok !== '' && $exp > time() + 60) return $tok;
+    } else {
+        // Token forçado = o guardado não serve mais: apaga ANTES de pedir
+        // outro, pra um token ruim nunca ficar preso no cache (nº 325).
+        set_setting('livepix_token', ''); set_setting('livepix_token_exp', '0');
     }
-    $cid = trim((string)cfg()['livepix_client_id']); $sec = trim((string)cfg()['livepix_client_secret']);
-    $scope = 'payments:create payments:read';
-    // Caminho 1 (SDK oficial v2): oauth.livepix.gg/oauth2/token, form com credenciais.
+    $cid = livepix_client_id(); $sec = livepix_client_secret();
+    // Nº 325 — CAUSA RAIZ do 'Pagamento indisponível': o código pedia o
+    // escopo 'payments:create', que NÃO existe na API v2 do LivePix.
+    // Os escopos oficiais v2 são 'payments:read' e 'payments:write'
+    // (criar cobrança = payments:write). Pedir escopo inexistente (ou
+    // escopo que o app não recebeu) faz o servidor OAuth recusar o
+    // token INTEIRO (invalid_scope) — sem token, nenhuma cobrança era
+    // criada. Correção em camadas, nesta ordem, parando no 1º sucesso:
+    // (1) endpoint oficial + escopos oficiais v2 no corpo do form;
+    // (2) endpoint oficial SEM escopo (o servidor concede os escopos
+    //     que o app 'Site Débora Lins' realmente tem);
+    // (3) endpoint oficial com credenciais em Basic + escopos oficiais;
+    // (4) endpoint legado da API com Basic, com e sem escopo.
+    $scope = 'payments:read payments:write';
     $tokenUrl = trim((string)(cfg()['livepix_token_url'] ?? ''));
     $attempts = [];
-    if ($tokenUrl !== '') $attempts[] = [$tokenUrl, 'form'];
-    $attempts[] = ['https://oauth.livepix.gg/oauth2/token', 'form'];
-    $attempts[] = ['https://api.livepix.gg/oauth/token', 'basic'];
-    foreach ($attempts as [$url, $mode]) {
-        if ($mode === 'form') {
-            $body = http_build_query(['grant_type' => 'client_credentials', 'client_id' => $cid, 'client_secret' => $sec, 'scope' => $scope]);
-            $headers = ['Content-Type: application/x-www-form-urlencoded'];
-        } else {
-            $body = http_build_query(['grant_type' => 'client_credentials', 'scope' => $scope]);
-            $headers = ['Content-Type: application/x-www-form-urlencoded', 'Authorization: Basic ' . base64_encode($cid . ':' . $sec)];
-        }
-        [$code, $res] = livepix_http('POST', $url, $headers, $body);
+    if ($tokenUrl !== '') $attempts[] = [$tokenUrl, 'form', $scope];
+    $attempts[] = ['https://oauth.livepix.gg/oauth2/token', 'form', $scope];
+    $attempts[] = ['https://oauth.livepix.gg/oauth2/token', 'form', ''];
+    $attempts[] = ['https://oauth.livepix.gg/oauth2/token', 'basic', $scope];
+    $attempts[] = ['https://api.livepix.gg/oauth/token', 'basic', $scope];
+    $attempts[] = ['https://api.livepix.gg/oauth/token', 'basic', ''];
+    foreach ($attempts as [$url, $mode, $scp]) {
+        $fields = ['grant_type' => 'client_credentials'];
+        $headers = ['Content-Type: application/x-www-form-urlencoded'];
+        if ($mode === 'form') { $fields['client_id'] = $cid; $fields['client_secret'] = $sec; }
+        else $headers[] = 'Authorization: Basic ' . base64_encode($cid . ':' . $sec);
+        if ($scp !== '') $fields['scope'] = $scp;
+        [$code, $res] = livepix_http('POST', $url, $headers, http_build_query($fields));
         $j = json_decode($res, true) ?: [];
         $tok = (string)($j['access_token'] ?? $j['data']['access_token'] ?? '');
         if ($code >= 200 && $code < 300 && $tok !== '') {
-            $expIn = (int)($j['expires_in'] ?? 3600);
+            $expIn = (int)($j['expires_in'] ?? $j['data']['expires_in'] ?? 3600);
             set_setting('livepix_token', $tok);
             set_setting('livepix_token_exp', (string)(time() + max(60, $expIn - 60)));
             return $tok;
         }
-        pay_log('LivePix token falhou (' . $url . ', HTTP ' . $code . '): ' . substr($res, 0, 200));
+        pay_log('LivePix token falhou (' . $url . ', ' . $mode . ', escopo "' . ($scp !== '' ? $scp : '(nenhum)') . '", HTTP ' . $code . '): ' . substr($res, 0, 200));
     }
     return null;
 }
@@ -761,11 +793,11 @@ function livepix_access_token(bool $force = false): ?string {
 function livepix_create_payment(int $amountCents, string $redirectUrl): ?array {
     if ($amountCents <= 0) { pay_log('LivePix: valor inválido pra cobrança (' . $amountCents . ')'); return null; }
     $tok = livepix_access_token();
-    if (!$tok) { pay_log('LivePix: sem token — credenciais da API ausentes ou recusadas no config.php do servidor'); return null; }
+    if (!$tok) { pay_log('LivePix: sem token — credenciais da API ausentes ou recusadas (config.php do servidor ou admin nº 325); ver as tentativas de token logo acima no registro'); return null; }
     $payload = json_encode(['amount' => $amountCents, 'currency' => 'BRL', 'redirectUrl' => $redirectUrl]);
     [$code, $res] = livepix_http('POST', livepix_api_base() . '/v2/payments',
         ['Authorization: Bearer ' . $tok, 'Content-Type: application/json'], $payload);
-    if ($code === 401) { // token vencido no meio do caminho: renova 1 vez
+    if ($code === 401 || $code === 403) { // nº 325: token vencido OU sem o escopo da cobrança em cache: renova 1 vez já sem o token guardado
         $tok = livepix_access_token(true);
         if ($tok) [$code, $res] = livepix_http('POST', livepix_api_base() . '/v2/payments',
             ['Authorization: Bearer ' . $tok, 'Content-Type: application/json'], $payload);
@@ -773,7 +805,7 @@ function livepix_create_payment(int $amountCents, string $redirectUrl): ?array {
     $j = json_decode($res, true) ?: [];
     $d = $j['data'] ?? $j;
     $id = (string)($d['id'] ?? $d['reference'] ?? '');
-    $url = (string)($d['redirectUrl'] ?? '');
+    $url = (string)($d['redirectUrl'] ?? $d['redirect_url'] ?? $d['checkoutUrl'] ?? $d['url'] ?? '');
     if ($code >= 200 && $code < 300 && $id !== '' && $url !== '' && str_starts_with($url, 'https://')) {
         return ['id' => $id, 'url' => $url];
     }
@@ -787,7 +819,7 @@ function livepix_get_payment(string $paymentId): ?array {
     if (!$tok || $paymentId === '') return null;
     [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId),
         ['Authorization: Bearer ' . $tok], null);
-    if ($code === 401) {
+    if ($code === 401 || $code === 403) {
         $tok = livepix_access_token(true);
         if ($tok) [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId),
             ['Authorization: Bearer ' . $tok], null);

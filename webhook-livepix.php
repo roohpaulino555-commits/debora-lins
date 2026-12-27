@@ -19,6 +19,7 @@
 require __DIR__ . '/lib.php';
 $raw = file_get_contents('php://input') ?: '';
 $secret = (string)(cfg()['livepix_webhook_secret'] ?? '');
+if ($secret === '') $secret = trim(setting('livepix_webhook_secret', '')); // nº 325: segredo salvo pelo dono no admin (banco do servidor)
 $given = $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? ($_GET['secret'] ?? '');
 if ($secret !== '' && !hash_equals($secret, (string)$given)) {
     pay_log('webhook recusado: segredo não confere');

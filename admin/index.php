@@ -247,6 +247,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $msg = 'Pacote salvo. Vale na hora no site e no checkout; quem já pagou não perde nada.';
     } elseif ($a === 'settings') {
         // Nº 319: livepix_url (página genérica) NÃO é mais usado pra vender — não salvar.
+        // Nº 325: chaves do app do LivePix salvas PELO DONO aqui no admin —
+        // ficam SÓ no banco do servidor (nunca no GitHub/chat). Campo de
+        // segredo VAZIO = mantém o que já está salvo. Trocar qualquer
+        // chave apaga o token em cache, pra próxima cobrança já nascer
+        // com a credencial nova.
+        $lpId = trim((string)($_POST['livepix_client_id'] ?? ''));
+        $lpSec = trim((string)($_POST['livepix_client_secret'] ?? ''));
+        $lpHook = trim((string)($_POST['livepix_webhook_secret'] ?? ''));
+        $lpChanged = false;
+        if ($lpId !== '' && $lpId !== trim(setting('livepix_client_id', ''))) { set_setting('livepix_client_id', $lpId); $lpChanged = true; }
+        if ($lpSec !== '' && $lpSec !== trim(setting('livepix_client_secret', ''))) { set_setting('livepix_client_secret', $lpSec); $lpChanged = true; }
+        if ($lpHook !== '' && $lpHook !== trim(setting('livepix_webhook_secret', ''))) { set_setting('livepix_webhook_secret', $lpHook); $lpChanged = true; }
+        if ($lpChanged) { set_setting('livepix_token', ''); set_setting('livepix_token_exp', '0'); }
         set_setting('wa_reminders', !empty($_POST['wa_reminders']) ? '1' : '0');
         set_setting('wa_api_url', trim((string)($_POST['wa_api_url'] ?? '')));
         set_setting('wa_api_token', trim((string)($_POST['wa_api_token'] ?? '')));
@@ -365,7 +378,7 @@ echo '<p class="a296-notif-i"><strong>Hoje: ' . $stats305['visits_today'] . ' vi
    . '</div></div></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
 if ($errMsg) echo '<p class="err">' . e($errMsg) . '</p>';
-if (!livepix_configured()) echo '<p class="err">Pagamento (nº 319): a API do LivePix ainda não está ligada no servidor — faltam o client_id e o client_secret do app do LivePix no config.php do servidor. Sem isso o site NÃO vende (e nunca manda ninguém pra página genérica de valor livre).</p>';
+if (!livepix_configured()) echo '<p class="err">Pagamento (nº 325): a API do LivePix ainda não está ligada — faltam o Client ID e o Client Secret do app “Site Débora Lins”. Cole os dois em Configurações &gt; Configurações e pagamento (ficam só no servidor) ou no config.php do servidor. Sem isso o site NÃO vende (e nunca manda ninguém pra página genérica de valor livre).</p>';
 
 echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab on" data-atab="geral">' . $iHome . '<span>Visão geral</span></button>'
@@ -539,7 +552,12 @@ echo '<form method="post" class="plan-edit"><input type="hidden" name="csrf" val
 
 if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGear . '</span><h2>Configurações e pagamento</h2></div><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
-   . '<p class="hint"><strong>Pagamento (nº 319/320): cobrança pela API do LivePix, valor travado no preço do admin.</strong> ' . (livepix_configured() ? 'API ligada: cada compra cria a cobrança com o valor ATUAL do plano salvo aqui no admin (ou do preço do item do Exclusivo) amarrada ao pedido da pessoa, e ela paga nessa cobrança, sem poder mudar o valor. Mudou o preço aqui, as próximas cobranças já saem com o valor novo.' : 'API NÃO ligada: faltam client_id/client_secret do app do LivePix no config.php do servidor (só lá, nunca aqui nem no chat).') . '</p>'
+   . '<p class="hint"><strong>Pagamento (nº 319/320/325): cobrança pela API do LivePix, valor travado no preço do admin.</strong> ' . (livepix_configured() ? 'API ligada: cada compra cria a cobrança com o valor ATUAL do plano salvo aqui no admin (ou do preço do item do Exclusivo) amarrada ao pedido da pessoa, e ela paga nessa cobrança, sem poder mudar o valor. Mudou o preço aqui, as próximas cobranças já saem com o valor novo.' : 'API NÃO ligada: cole abaixo o Client ID e o Client Secret do app “Site Débora Lins” do LivePix — eles ficam guardados SÓ no servidor deste site, nunca no GitHub nem no chat.') . '</p>'
+   . '<h3>Chaves do app do LivePix (Site Débora Lins)</h3>'
+   . '<label>Client ID<input type="text" name="livepix_client_id" value="' . e(livepix_client_id()) . '" autocomplete="off" placeholder="Client ID do app no LivePix"></label>'
+   . '<label>Client Secret<input type="password" name="livepix_client_secret" value="" autocomplete="new-password" placeholder="' . (livepix_client_secret() !== '' ? 'Já salvo no servidor — deixe vazio pra manter' : 'Client Secret do app no LivePix') . '"></label>'
+   . '<label>Segredo do webhook (se você criou um no LivePix)<input type="password" name="livepix_webhook_secret" value="" autocomplete="new-password" placeholder="' . ((trim((string)(cfg()['livepix_webhook_secret'] ?? '')) !== '' || trim(setting('livepix_webhook_secret', '')) !== '') ? 'Já salvo — deixe vazio pra manter' : 'Opcional') . '"></label>'
+   . '<p class="hint">O app precisa ter permissão de pagamentos (ler e criar cobranças). Se a cobrança falhar, o motivo exato da API fica no “Registro de pagamentos” aqui embaixo. Trocar as chaves vale na hora: o token antigo é apagado e a próxima compra já usa as novas.</p>'
    . '<p class="hint">A página genérica do LivePix (valor livre) não é mais usada pra vender. Só o pagamento confirmado DAQUELA cobrança e DAQUELE valor libera +30 dias; outro valor não libera nada. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
    . '<h3>Lembrete de vencimento no WhatsApp (3 dias antes e no dia)</h3>'

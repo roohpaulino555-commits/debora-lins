@@ -19,7 +19,7 @@ return [
     // cobrança pela API com o valor TRAVADO do pedido (preço atual do plano
     // no admin / preço do item do Exclusivo), nunca pra página de valor livre.
     // client_id/client_secret vivem SÓ neste config.php do servidor.
-    'livepix_client_id' => '', // dono cola no config.php do servidor, nunca por chat
-    'livepix_client_secret' => '', // dono cola no config.php do servidor, nunca por chat
+    'livepix_client_id' => '', // dono cola no config.php do servidor OU no admin (Configurações, nº 325 — fica só no banco do servidor), nunca por chat
+    'livepix_client_secret' => '', // idem; o site lê daqui primeiro e, vazio aqui, lê do que o dono salvou no admin
     'db_name' => '', 'db_host' => 'localhost', 'db_user' => '', 'db_pass' => '', // vazio = SQLite em data/ (fora do deploy)
 ];
