@@ -11,6 +11,7 @@ $entryUser = current_user();
 if (!$entryUser) { header('Location: ' . site_url('chat.php')); exit; }
 if (!age_confirmed()) { header('Location: ' . age_gate_url('')); exit; }
 $user = current_user();
+track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 $sub = has_active_sub($user);
 $cover = setting('cover_file');
 $avatar = setting('avatar_file');
@@ -76,7 +77,7 @@ if (!$sub) {
     echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
        . '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>'
        . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
-    echo '<div class="cta-stack"><a class="btn-subscribe" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
+    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar · ' . e($priceTxt) . '</a>'
        . '<p class="cta-note">Acesso a 30 dias de conteúdos diários</p>'
        . '<a class="btn-chat" href="' . e(site_url('chat.php')) . '">' . $icoChat . '<span>Conversar comigo</span></a></div>';
 } else {
@@ -128,7 +129,7 @@ foreach ($exclusivePosts as $p) {
     } else {
         echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo à venda" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         echo '<p class="ex-price">' . money((int)($p['price_cents'] ?? 0)) . '</p>'
-           . '<a class="btn-small" href="' . e(site_url('exclusivo.php?id=' . (int)$p['id'])) . '">Liberar por ' . money((int)($p['price_cents'] ?? 0)) . '</a>';
+           . '<a class="btn-small" data-buy="1" href="' . e(site_url('exclusivo.php?id=' . (int)$p['id'])) . '">Liberar por ' . money((int)($p['price_cents'] ?? 0)) . '</a>';
     }
     echo '</article>';
 }

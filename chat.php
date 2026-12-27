@@ -56,6 +56,7 @@ if (!ob_get_level()) ob_start();
 // abre SEM a confirmação de +18 na frente. O +18 mudou de lugar: aparece
 // na porta do conteúdo (idade.php), ao entrar na página de vendas/perfil.
 $user = current_user();
+track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 $sub = has_active_sub($user);
 // Nº 283: assinante NÃO tem chat — bloqueio no servidor (não é só esconder
 // o botão): quem tem assinatura ativa e abre/manda mensagem no chat.php
@@ -682,7 +683,9 @@ foreach ($msgs as $mi => $mm) {
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
-        echo '<div class="wa-bubble her wa-teaser' . $fresh . '"><a href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
+        // Nº 305: botão de compra da conversa (assinar/exclusivo/LivePix) conta clique no admin.
+        $isBuyLink = str_contains($plink, 'assinar.php') || str_contains($plink, 'exclusivo.php') || str_contains($plink, 'livepix');
+        echo '<div class="wa-bubble her wa-teaser' . $fresh . '"><a' . ($isBuyLink ? ' data-buy="1"' : '') . ' href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'quick') {
         // Nº 298: BOTÃOZINHO de resposta rápida (hoje: o 'Sim' que segue

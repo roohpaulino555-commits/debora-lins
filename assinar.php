@@ -3,6 +3,7 @@ require __DIR__ . '/lib.php';
 // Nº 301: página de vendas é porta do conteúdo — +18 (idade.php) antes dela.
 if (!age_confirmed()) { header('Location: ' . age_gate_url('assinar.php')); exit; }
 $user = current_user();
+track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 // MODELO NOVO nº 270: pagamento AVULSO único — 30 dias, sem assinatura recorrente.
 $plan = avulso_plan();
 $livepix = trim(setting('livepix_url', ''));
@@ -99,8 +100,8 @@ echo '<p class="ck-discreet">' . $icoShield . '<span>Pagamento discreto via Pix,
 // retorno pra esta página — logou, volta e gera o Pix. Quem fez o cadastro
 // na conversa (nº 298) já chega logado e vai direto pro Pix, sem ver login.
 if ($plan) {
-    if ($user) echo '<form method="post" class="ck-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button type="submit" class="ck-pay">' . $icoPix . '<span>Pagar com Pix</span></button></form>';
-    else echo '<a class="ck-pay" href="' . e(login_url_for('assinar.php')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
+    if ($user) echo '<form method="post" class="ck-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button type="submit" class="ck-pay" data-buy="1">' . $icoPix . '<span>Pagar com Pix</span></button></form>';
+    else echo '<a class="ck-pay" data-buy="1" href="' . e(login_url_for('assinar.php')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
 }
 echo '<div class="ck-notes">'
    . '<p>' . $icoBolt . '<span>Acesso liberado na hora que o Pix confirma</span></p>'

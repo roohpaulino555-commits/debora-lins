@@ -7,6 +7,7 @@ $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 // Nº 301: item do Exclusivo é porta do conteúdo — +18 (idade.php) antes dele.
 if (!age_confirmed()) { header('Location: ' . age_gate_url('exclusivo.php?id=' . $id)); exit; }
 $user = current_user();
+track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 // Nº 277 mandava quem não tinha conta pra CONVERSA na hora de pagar.
 // Nº 300 (dono, 27/12) ATUALIZA: gerar o Pix sem estar logado cai na
 // PÁGINA DE LOGIN (WhatsApp + senha; quem não tem conta cria ali, na mesma
@@ -44,6 +45,6 @@ echo '<main class="plans"><h1>Conteúdo exclusivo</h1>'
    . '<p class="price-big">' . money((int)$p['price_cents']) . '</p>'
    . '<p>Pagamento avulso só deste item. Ele libera só pra sua conta e fica seu — a assinatura não inclui este conteúdo.</p>'
    . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="id" value="' . $id . '">'
-   . '<button class="btn-main">Pagar e liberar este item</button></form>'
+   . '<button class="btn-main" data-buy="1">Pagar e liberar este item</button></form>'
    . '<p class="hint">Depois de pagar, a confirmação é automática e o item libera sozinho aqui — sem comprovante e sem espera.</p></main>';
 foot();

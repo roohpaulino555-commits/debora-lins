@@ -261,6 +261,8 @@ $revMonth = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FRO
 $revToday = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$todayStart AND $testFilter)")->fetchColumn();
 $revYest = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.paid_at>=$yestStart AND o.paid_at<$todayStart AND $testFilter) + (SELECT COALESCE(SUM(x.amount_cents),0) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND x.paid_at>=$yestStart AND x.paid_at<$todayStart AND $testFilter)")->fetchColumn();
 $salesCount = (int)db()->query("SELECT (SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND $testFilter) + (SELECT COUNT(*) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND $testFilter)")->fetchColumn();
+// Nº 305: visitas e cliques no botão de comprar — REAIS, contados pelo site (site_stats).
+$stats305 = site_stats_numbers();
 $activeSubs = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT));
 $expiring5 = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT && (int)$s['sub_until'] <= $nowT + 5 * 86400));
 $lastSales = db()->query("SELECT phone, label, amount_cents, paid_at FROM (
@@ -293,6 +295,8 @@ $iMoney = $ic('<rect x="2.8" y="6" width="13" height="12" rx="2"/><circle cx="9.
 $iBag = $ic('<path d="M5 8h14l-1.2 12a1.8 1.8 0 0 1-1.8 1.6H8A1.8 1.8 0 0 1 6.2 20z"/><path d="M8.5 10.5V6.8a3.5 3.5 0 0 1 7 0v3.7"/>');
 $iClock = $ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>');
 $iChart = $ic('<path d="M4 20V10M9.5 20V4.5M15 20v-8M20 20V7" stroke-width="2.4"/><path d="M3.5 6.5L9 3.8l4 2.4 5.5-3.4" stroke-width="1.7"/>', 26);
+$iEye = $ic('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>');
+$iClick = $ic('<path d="M9 9.5V6a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v5.5l3.2 1.6c.8.4 1.2 1.3.9 2.2l-1.3 4A3 3 0 0 1 15 20.5H10a3 3 0 0 1-2.6-1.4L4.6 14a1.6 1.6 0 0 1 2.2-2.1L9 13z" stroke-width="1.6"/>');
 $iReceipt = $ic('<path d="M6 3.5h12V20l-2-1.4L14 20l-2-1.4L10 20l-2-1.4L6 20z"/><path d="M9 8h6M9 11.5h6" stroke-width="1.7"/>', 20);
 $iLockSm = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#5b4a52" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#5b4a52" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 $iPlaySm = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="#fff" d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l10-6.2c.6-.4.6-1.4 0-1.8l-10-6.2c-.7-.4-1.6.1-1.6.9z"/></svg>';
@@ -326,6 +330,8 @@ echo '<section data-panel="geral"><div class="a296-stats">'
    . '<div class="a296-stat"><span class="a296-ico">' . $iBag . '</span><span class="a296-lab">Vendas</span><strong class="a296-num">' . $salesCount . '</strong><span class="a296-pill">Total</span></div>'
    . '<div class="a296-stat"><span class="a296-ico">' . $iPeople . '</span><span class="a296-lab">Assinantes ativos</span><strong class="a296-num">' . $activeSubs . '</strong><span class="a296-pill">Agora</span></div>'
    . '<div class="a296-stat"><span class="a296-ico">' . $iClock . '</span><span class="a296-lab">Vence em até 5 dias</span><strong class="a296-num">' . $expiring5 . '</strong><span class="a296-pill">A vencer</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iEye . '</span><span class="a296-lab">Visitas hoje</span><strong class="a296-num">' . $stats305['visits_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['visits_total'] . '</span></div>'
+   . '<div class="a296-stat"><span class="a296-ico">' . $iClick . '</span><span class="a296-lab">Cliques em comprar hoje</span><strong class="a296-num">' . $stats305['buy_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['buy_total'] . '</span></div>'
    . '</div>'
    . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">&larr;&nbsp; Ontem: ' . money($revYest) . '</span></div></div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';

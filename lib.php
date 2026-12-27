@@ -76,6 +76,14 @@ function db(): PDO {
         updated_at INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    // Nº 305 (dono, 27/12): MOVIMENTO REAL do site pro admin — visitas e
+    // cliques no botão de comprar, contados pelo PRÓPRIO site (nada
+    // estimado/inflado): site_stats guarda os totais por dia e
+    // site_visit_days deduplica a visita (1 por visitante por dia).
+    $pdo->exec("CREATE TABLE IF NOT EXISTS site_stats (
+        day TEXT PRIMARY KEY, visits INTEGER DEFAULT 0, buy_clicks INTEGER DEFAULT 0)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS site_visit_days (
+        day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (day, visitor))");
     // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
     $pcols = $pdo->query("PRAGMA table_info(posts)")->fetchAll(PDO::FETCH_ASSOC);
     $pnames = array_column($pcols, 'name');
@@ -147,6 +155,63 @@ function format_enabled(string $kind): bool {
     if ($kind === 'video') return setting('format_video_enabled', '1') !== '0';
     if ($kind === 'photo') return setting('format_photo_enabled', '1') !== '0';
     return true;
+}
+// ---------- Nº 305: visitas e cliques no botão de comprar (REAIS) ----------
+// Visita = 1 por visitante (cookie persistente dl_vid) por DIA, contada
+// nas páginas públicas (conversa, perfil, assinar e item exclusivo), em
+// pedido GET. Dono/conta de teste e robôs NÃO contam. Clique em comprar =
+// cada toque num botão/link de comprar marcado com data-buy (perfil
+// Assinar, Liberar item, Renovar, Pagar com Pix, botão de compra do chat),
+// enviado por beacon pra track.php — cada clique conta 1, sem dedup.
+function stats_visitor_key(): string {
+    start_session();
+    $k = '';
+    if (!empty($_COOKIE['dl_vid']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['dl_vid'])) $k = (string)$_COOKIE['dl_vid'];
+    if ($k === '') $k = bin2hex(random_bytes(32));
+    if ((string)($_COOKIE['dl_vid'] ?? '') !== $k) {
+        if (!headers_sent() && PHP_SAPI !== 'cli') {
+            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+            setcookie('dl_vid', $k, ['expires' => time() + 60*60*24*365, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        $_COOKIE['dl_vid'] = $k;
+    }
+    return $k;
+}
+function stats_is_bot(): bool {
+    $ua = strtolower((string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+    if ($ua === '') return true;
+    foreach (['bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless', 'facebookexternalhit', 'preview'] as $b) {
+        if (str_contains($ua, $b)) return true;
+    }
+    return false;
+}
+function track_visit(): void {
+    try {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || stats_is_bot()) return;
+        $u = current_user();
+        if ($u && (is_owner($u) || is_owner_test($u))) return;
+        $day = date('Y-m-d');
+        $st = db()->prepare("INSERT OR IGNORE INTO site_visit_days (day, visitor) VALUES (?,?)");
+        $st->execute([$day, stats_visitor_key()]);
+        if ($st->rowCount() > 0) {
+            db()->prepare("INSERT INTO site_stats (day, visits, buy_clicks) VALUES (?,1,0) ON CONFLICT(day) DO UPDATE SET visits=visits+1")->execute([$day]);
+        }
+    } catch (Throwable $ex) {}
+}
+function track_buy_click(): void {
+    try {
+        if (stats_is_bot()) return;
+        $u = current_user();
+        if ($u && (is_owner($u) || is_owner_test($u))) return;
+        db()->prepare("INSERT INTO site_stats (day, visits, buy_clicks) VALUES (?,0,1) ON CONFLICT(day) DO UPDATE SET buy_clicks=buy_clicks+1")->execute([date('Y-m-d')]);
+    } catch (Throwable $ex) {}
+}
+function site_stats_numbers(): array {
+    $today = date('Y-m-d');
+    $st = db()->prepare("SELECT visits, buy_clicks FROM site_stats WHERE day=?"); $st->execute([$today]);
+    $t = $st->fetch(PDO::FETCH_ASSOC) ?: ['visits' => 0, 'buy_clicks' => 0];
+    $tot = db()->query("SELECT COALESCE(SUM(visits),0) AS v, COALESCE(SUM(buy_clicks),0) AS b FROM site_stats")->fetch(PDO::FETCH_ASSOC) ?: ['v' => 0, 'b' => 0];
+    return ['visits_today' => (int)$t['visits'], 'visits_total' => (int)$tot['v'], 'buy_today' => (int)$t['buy_clicks'], 'buy_total' => (int)$tot['b']];
 }
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
@@ -633,5 +698,8 @@ function foot(): void {
         . 'cookieChoice("custom:analise="+(a?"1":"0")+",anuncios="+(d?"1":"0"))});'
         . 'if(saved()){hide()}else{show()}'
         . '})();</script>';
+    // Nº 305: clique REAL no botão de comprar (qualquer elemento com
+    // data-buy) vai por beacon pra track.php e conta no admin.
+    echo '<script>(function(){document.addEventListener("click",function(ev){var el=ev.target&&ev.target.closest?ev.target.closest("[data-buy]"):null;if(!el)return;var u="' . e(site_url('track.php?kind=buy')) . '";try{if(navigator.sendBeacon){navigator.sendBeacon(u)}else{fetch(u,{method:"POST",keepalive:true}).catch(function(){})}}catch(e){}});})();</script>';
     echo '</body></html>';
 }
