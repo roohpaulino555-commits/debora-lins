@@ -19,7 +19,7 @@ $p = $st->fetch(PDO::FETCH_ASSOC);
 if (!$p) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
 // Nº 285: item de formato desmarcado no admin some também do Exclusivo público.
 if (!format_enabled((string)$p['kind']) && !is_owner($user)) { http_response_code(404); exit('Conteúdo exclusivo não encontrado.'); }
-if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('') . '#exclusivo'); exit; }
+if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('exclusivo-lista.php')); exit; }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
     $st->execute([$user['id'], $id]); $buy = $st->fetch(PDO::FETCH_ASSOC);

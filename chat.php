@@ -342,7 +342,7 @@ function chat_push_exclusive(?array $user, int $ts): void {
         chat_store($user, 'pay', chat_buy_label($buy) . '|' . chat_buy_link($buy), $ts + 1);
     } else {
         chat_store($user, 'debora', 'Fica de olho no meu Exclusivo, amor… é lá que eu deixo o que não vai pro feed.', $ts);
-        chat_store($user, 'pay', 'Ver meu Exclusivo|' . site_url('') . '#exclusivo', $ts + 1);
+        chat_store($user, 'pay', 'Ver meu Exclusivo|' . site_url('exclusivo-lista.php'), $ts + 1);
     }
 }
 // Nº 294 (dono, 26/12): IA do chat mais inteligente — ela CRIA a resposta
