@@ -752,6 +752,13 @@ body:has(.loginpage) .foot{display:none}
 .a335-readonly strong{display:block;color:#5b4a52;font-size:14px}
 .a335-readonly small{display:block;font-size:12px}
 
+/* Nº 351: página PRÓPRIA da conversa aberta — sem a lista em cima:
+   a conversa ocupa a tela (largura de leitura confortável, centrada)
+   e a barra de abas some neste modo (a volta é o botão do cabeçalho). */
+.a351-convmode .a296-tabs{display:none}
+.a351-convpage{display:block}
+.a351-convpage .a335-conv{max-width:880px;margin:0 auto;min-height:70vh}
+
 /* Nº 336: pós-pagamento em dois estados — esperando com temporizador
    visível e confirmado com botão gigante, letras grandes pro público
    mais velho, nenhum passo pra adivinhar. */

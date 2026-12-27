@@ -601,7 +601,10 @@ $iCheckSm = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke=
 $avatarF = trim(setting('avatar_file', ''));
 
 head('Admin — Débora Lins', 'Painel do dono do site Débora Lins.');
-echo '<main class="admin admin296">';
+// Nº 351: conversa aberta (?conv= válido) = página própria da conversa:
+// a <main> ganha a classe a351-convmode (CSS esconde a barra de abas e
+// a conversa ocupa a tela cheia, com o botão de voltar pra lista).
+echo '<main class="admin admin296' . ($convDetail !== null ? ' a351-convmode' : '') . '">';
 // Nº 321 (dono, 27/12): clicar no sino ABRE a caixinha de notificações.
 // Nº 323 (dono, 27/12): o sino vira a CENTRAL DE AVISOS DO DONO de verdade
 // — a lista vem da tabela DURÁVEL owner_notifications (lib.php), gravada
@@ -629,6 +632,11 @@ if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
 if ($errMsg) echo '<p class="err">' . e($errMsg) . '</p>';
 if (!livepix_configured()) echo '<p class="err">Pagamento (nº 325): a API do LivePix ainda não está ligada — faltam o Client ID e o Client Secret do app “Site Débora Lins”. Cole os dois em Configurações &gt; Configurações e pagamento (ficam só no servidor) ou no config.php do servidor. Sem isso o site NÃO vende (e nunca manda ninguém pra página genérica de valor livre).</p>';
 
+// Nº 351: na página própria da conversa, a barra de abas fica
+// ESCONDIDA pelo CSS (.a351-convmode .a296-tabs) — ela continua no
+// HTML porque o script de abas no fim da página a usa pra saber qual
+// painel mostrar; a tela visível é só da conversa, com a volta pra
+// lista no cabeçalho dela (nº 335).
 echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab on" data-atab="geral">' . $iHome . '<span>Visão geral</span></button>'
    . '<button type="button" class="a296-tab" data-atab="conteudo">' . $iImg . '<span>Conteúdo</span></button>'
@@ -820,6 +828,17 @@ echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-
    . '<p><button type="button" class="a296-mini" data-goto="conversas">Abrir a aba Conversas &rsaquo;</button></p></div></section>';
 
 // ---------- ABA CONVERSAS (nº 328: separadas por aparelho/pessoa + Ensinar) ----------
+// Nº 351 (dono, 27/12): CONVERSA ABERTA É PÁGINA PRÓPRIA — com ?conv=
+// válido ($convDetail !== null), esta seção NÃO renderiza a base de
+// contatos, a lista de conversas, a inteligência nem o Ensinar: só a
+// conversa aberta, em tela cheia, com o botão de voltar pra lista do
+// cabeçalho dela (nº 335). Sem ?conv=, a aba é SÓ lista + contatos e
+// nenhuma conversa abre embaixo dela (era o erro: o detalhe saía no
+// fim da página e o dono precisava rolar a lista inteira pra ler).
+$convPage351 = ($convDetail !== null);
+if ($convPage351) {
+echo '<section data-panel="conversas" class="a351-convpage">';
+} else {
 // Nº 331: BASE DE CONTATOS no topo da aba — a lista permanente de
 // WhatsApps pra marketing futuro: número, categoria (selo nº 330, do
 // estado real da conta na hora) e de onde veio o cadastro. Contato
@@ -862,6 +881,7 @@ foreach ($convs328 as $cv) {
        . '<span class="a334-conv-meta">' . $chatIco335 . '<span>' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . '</span></span></span></a>';
 }
 echo '</div></div>';
+} // Nº 351: fim do modo LISTA — com conversa aberta, contatos e lista NÃO são renderizados.
 // Nº 334: barra de AVALIAÇÃO embaixo de cada resposta da IA — joinha
 // (marca acerto) e não gostei (abre o campo do motivo; salvar vira
 // ensinamento ativo e a fala entra na lista que a IA nunca repete).
@@ -949,6 +969,9 @@ if ($convDetail !== null) {
     echo '</div><div class="a335-readonly"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span><strong>Somente leitura</strong><small>Conversa apenas para visualização</small></span></div></div>';
 }
 
+// Nº 351: inteligência e Ensinar só existem no modo LISTA — na página
+// própria da conversa, a tela é só da conversa.
+if (!$convPage351) {
 // Nº 342: PAINEL DA INTELIGÊNCIA — ela aprende com tudo (Ensinar,
 // joinha e não gostei), ACUMULA de todas as conversas e se autocorrige;
 // este cartão mostra os números REAIS desse aprendizado e da
@@ -988,8 +1011,11 @@ echo '<div class="a296-card a328-teach"><div class="a296-cardhead"><span class="
 if (!$teachings328) echo '<p class="hint">Nenhum ensinamento ainda. O primeiro que você salvar já vale na próxima conversa.</p>';
 foreach ($teachings328 as $t328) echo '<div class="a328-rule"><p><strong>' . e(ucfirst((string)$t328['category'])) . '</strong> <span class="a296-pill">' . e($t328['mode'] === 'fala' ? 'Fala ensinada' : ($t328['mode'] === 'evitar' ? 'Evitar' : ($t328['mode'] === 'acerto' ? 'Jeito aprovado (joinha)' . ((int)($t328['strength'] ?? 1) > 1 ? ' ×' . (int)$t328['strength'] : '') : 'Comportamento'))) . '</span> <small>' . date('d/m H:i', (int)$t328['created_at']) . '</small></p><p>' . e($t328['rule']) . '</p><p class="hint">Você escreveu: ' . e($t328['raw']) . '</p><form method="post" onsubmit="return confirm(\'Apagar este ensinamento? A IA para de usar essa regra.\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach_del"><input type="hidden" name="id" value="' . (int)$t328['id'] . '"><button class="a318-remove" type="submit">Apagar ensinamento</button></form></div>';
 echo '</div></section>';
-
-
+} else {
+// Nº 351: modo página da conversa — fecha só a seção (o cartão da
+// conversa já fechou a si mesmo no bloco do detalhe, nº 335).
+echo '</section>';
+}
 // ---------- ABA SIMULADOR (nº 343: conversa de TESTE com a Débora) ----------
 // O dono conversa COMO SE FOSSE um cliente, no mesmo estilo WhatsApp do
 // site, e ela responde com a mesma inteligência (sim_handle_message /
