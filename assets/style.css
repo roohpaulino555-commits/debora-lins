@@ -471,3 +471,27 @@ body:has(.wa).cb-open{padding-bottom:0!important}
 .lightbox .lb-prev{left:10px;top:50%;transform:translateY(-50%)}
 .lightbox .lb-next{right:10px;top:50%;transform:translateY(-50%)}
 @media (max-width:420px){.lightbox .lb-btn{width:42px;height:42px}.lightbox .lb-prev{left:6px}.lightbox .lb-next{right:6px}}
+
+/* nº 313 (dono, 27/12): ORGANIZAÇÃO DAS ABAS — Postagens é FEED, Mídias e
+   Exclusivo são GRADE PINTEREST.
+   1) POSTAGENS (.feed-vertical): UMA publicação debaixo da outra, em
+   coluna única de largura cheia, estilo feed do Instagram (uma foto por
+   vez) — sem columns, sem grade. Vale borrado (visitante) e liberado.
+   2) MÍDIAS (.feed-masonry): mantém a grade Pinterest do nº 311 (CSS
+   columns, 2 lado a lado, alturas naturais variadas).
+   3) EXCLUSIVO (.feed-exclusive.feed-masonry): idem Pinterest; sem
+   nenhum item, entra o cartão 'Em breve' (.soon-card) no lugar. */
+.profile .section-title{font-size:21px;font-weight:800;color:#241a1e;margin:26px 0 4px;text-align:center}
+.profile .postagens-sec .section-title{margin-top:22px}
+.profile .feed-vertical{display:flex;flex-direction:column;column-count:auto;gap:18px;margin-top:14px;text-align:left}
+.profile .feed-vertical .post{display:block;width:100%;margin:0;break-inside:auto;background:none;border:0;border-radius:0;overflow:visible}
+.profile .feed-vertical .media{position:relative;border-radius:17px;overflow:hidden;line-height:0;aspect-ratio:auto}
+.profile .feed-vertical .media img,.profile .feed-vertical .media video{width:100%;height:auto;aspect-ratio:auto;object-fit:cover;display:block}
+.profile .feed-vertical .media.locked img{filter:blur(16px) saturate(1.15);transform:scale(1.12)}
+.profile .feed-vertical .empty{column-span:none}
+.profile .feed-masonry:empty{display:none}
+.profile .midias-sec .tabs{margin-top:6px}
+.soon-card{margin:16px auto 4px;max-width:520px;background:#fff0f6;border:1.8px dashed #f78fb8;border-radius:22px;padding:30px 20px 26px;text-align:center}
+.soon-star{display:inline-flex;width:52px;height:52px;border-radius:50%;background:#ffeef5;color:#e3006a;align-items:center;justify-content:center;line-height:0}
+.soon-title{font-size:24px;font-weight:800;color:#e3006a;margin:12px 0 4px}
+.soon-sub{color:#8a6b76;font-size:14.5px;margin:0}

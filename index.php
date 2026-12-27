@@ -97,43 +97,57 @@ if (!$sub) {
     // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão
     // 'Conversar comigo' nesta página (a regra falada do dono vale mais que
     // a imagem 2 aprovada, que tinha o botão). Só as abas Fotos / Vídeos.
-    // Nº 285: aba de formato desmarcado também some.
-    echo '<nav class="tabs" id="midias">'
-       . (format_enabled('photo') ? '<a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>' : '')
-       . (format_enabled('video') ? '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a>' : '')
-       . '</nav>';
+    // Nº 313: as abas Fotos/Vídeos do assinante passam a viver DENTRO da
+    // seção Mídias (abaixo), não mais soltas acima das Postagens.
 }
-if (!$sub) echo '<span id="midias"></span>';
-echo '<section class="feed' . ($sub ? ' feed-unlocked' : ' feed-locked') . '" id="postagens">';
-if (!$posts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
-foreach ($posts as $p) {
-    // Visitante: grade TODA borrada, cadeado circular no canto (mockup).
+$renderPost313 = function ($p) use ($sub, $icoLock, $icoPlay) {
+    // Visitante: mídia TODA borrada, cadeado circular no canto (mockup).
     $locked = !$sub;
     // Nº 296: selo do CARROSSEL (1/N) na grade pública
     $exF296 = json_decode((string)($p['extra_files'] ?? ''), true);
     $carBadge296 = (is_array($exF296) && $exF296) ? '<span class="car-count">1/' . (count($exF296) + 1) . '</span>' : '';
     $carTotal296 = (is_array($exF296) && $exF296) ? (count($exF296) + 1) : 1;
-    echo '<article class="post">';
+    $h = '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
-            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span>' . $carBadge296 . '</div>';
+            $h .= '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span>' . $carBadge296 . '</div>';
         } else {
-            echo '<div class="media media-openable" role="button" tabindex="0" aria-label="Abrir foto em tela cheia" data-type="photo" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="' . $carTotal296 . '" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
+            $h .= '<div class="media media-openable" role="button" tabindex="0" aria-label="Abrir foto em tela cheia" data-type="photo" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="' . $carTotal296 . '" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
         }
     } else {
         if ($locked) {
-            echo '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
+            $h .= '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
         } else {
-            echo '<div class="media media-video media-openable" role="button" tabindex="0" aria-label="Abrir vídeo em tela cheia" data-type="video" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><video preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
+            $h .= '<div class="media media-video media-openable" role="button" tabindex="0" aria-label="Abrir vídeo em tela cheia" data-type="video" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><video preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
         }
     }
-    echo '</article>';
+    return $h . '</article>';
+};
+// Nº 313 (dono, 27/12): POSTAGENS = feed em COLUNA (uma publicação debaixo
+// da outra, uma foto por vez, estilo feed do Instagram) — NÃO é grade.
+echo '<section class="postagens-sec" id="postagens"><h2 class="section-title">Postagens</h2>';
+echo '<div class="feed feed-vertical' . ($sub ? ' feed-unlocked' : ' feed-locked') . '">';
+if (!$allPosts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
+foreach ($allPosts as $p) { echo $renderPost313($p); }
+echo '</div></section>';
+// Nº 313: MÍDIAS = grade Pinterest (masonry, 2 lado a lado) do nº 311.
+echo '<section class="midias-sec" id="midias"><h2 class="section-title">Mídias</h2>';
+if ($sub) {
+    echo '<nav class="tabs">'
+       . (format_enabled('photo') ? '<a class="' . ($aba === 'fotos' ? 'on' : '') . '" href="' . e(site_url('?aba=fotos#midias')) . '">Fotos</a>' : '')
+       . (format_enabled('video') ? '<a class="' . ($aba === 'videos' ? 'on' : '') . '" href="' . e(site_url('?aba=videos#midias')) . '">Vídeos</a>' : '')
+       . '</nav>';
 }
-echo '</section>';
-// EXCLUSIVO: pago à parte, por item, mesmo para assinante
+echo '<div class="feed feed-masonry' . ($sub ? ' feed-unlocked' : ' feed-locked') . '">';
+if (!$posts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
+foreach ($posts as $p) { echo $renderPost313($p); }
+echo '</div></section>';
+// EXCLUSIVO: pago à parte, por item, mesmo para assinante.
+// Nº 313: Exclusivo também é grade Pinterest; SEM nenhum item, mostra
+// o aviso 'Em breve' com a cara da página, no lugar da grade.
 echo '<section class="exclusive" id="exclusivo"><h2>Exclusivo</h2><p class="hint">Conteúdos especiais vendidos separadamente: você paga só pelo item e ele libera só pra você, mesmo já sendo assinante.</p>';
-if (!$exclusivePosts) echo '<p class="empty">Nenhum conteúdo exclusivo à venda agora.</p>';
-echo '<div class="feed feed-exclusive">';
+if (!$exclusivePosts) echo '<div class="soon-card"><span class="soon-star">' . $icoStar . '</span><p class="soon-title">Em breve</p><p class="soon-sub">Novos conteúdos exclusivos chegando por aqui.</p></div>';
+echo '<div class="feed feed-masonry feed-exclusive">';
 foreach ($exclusivePosts as $p) {
     $unlocked = has_exclusive_access($user, $p);
     echo '<article class="post">';
