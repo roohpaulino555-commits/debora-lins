@@ -17,7 +17,7 @@ if (isset($_POST['confirm_age'])) {
     setcookie('age18', '1', ['expires' => time() + 60*60*24*30, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
     header('Location: ' . $dest); exit;
 }
-head('Débora Lins — Conteúdo exclusivo', 'Perfil oficial da Débora Lins. Conteúdo exclusivo para assinantes, maiores de 18 anos.', 'idade.php');
+head('Débora — WhatsApp da Débora', 'Converse com a Débora no WhatsApp.', 'idade.php');
 $ageAvatar = setting('avatar_file');
 echo '<main class="agegate">'
     . '<div class="age-hero"><div class="age-avatar-wrap">'
