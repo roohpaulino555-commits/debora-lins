@@ -8,7 +8,7 @@ $st->execute([$uniq, $user['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
 head('Confirmando pagamento — Débora Lins', 'Confirmação automática da compra exclusiva.');
 echo '<main class="auth"><h1>' . ($o && $o['status'] === 'paid' ? 'Item liberado!' : 'Confirmando seu pagamento') . '</h1>';
 if (!$o) echo '<p>Compra não encontrada nesta conta.</p>';
-elseif ($o['status'] === 'paid') echo '<p class="sub-ok">Pagamento confirmado e o item exclusivo liberado só pra você.</p><a class="btn-main" href="' . e(site_url('exclusivo-lista.php'))">Ver o item</a>';
+elseif ($o['status'] === 'paid') echo '<p>Item liberado.</p>';
 else {
     echo '<p>Assim que o pagamento cair, este item (' . money((int)$o['amount_cents']) . ') libera sozinho aqui — pode deixar esta página aberta, ela confere a cada poucos segundos.</p>';
     echo '<script>setTimeout(function(){location.reload()}, 6000);</script>';
