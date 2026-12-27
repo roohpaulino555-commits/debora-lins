@@ -401,10 +401,47 @@ if (setting('chat_enabled', '1') !== '1') {
     echo '<div class="wa-body"><div class="wa-bubble her">O bate-papo está pausado agora, amor. Volte em breve.</div></div></main>'; foot(); exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['msg'] ?? '')) !== '') {
+// Nº 299 (dono, 27/12): NENHUMA mensagem pode sumir + barra completa do
+// WhatsApp (emoji, foto e enviar). Correções do defeito da 1ª mensagem:
+// (a) POST com CSRF vencido/rotacionado NÃO é mais descartado em
+// silêncio — a mensagem digitada fica salva como rascunho na sessão e
+// volta preenchida na caixa, com aviso, pra pessoa só tocar em enviar
+// de novo (antes ela caía fora e a tela recarregava sem a mensagem);
+// (b) foto sozinha (sem texto) também é mensagem válida e é aceita;
+// (c) o envio no navegador não espera mais timer nenhum (ver script no
+// fim da página): a bolha da própria pessoa aparece na hora e o
+// formulário vai direto pro servidor, sem janela pra mensagem se perder.
+$chatPhotoFile = null;
+foreach (['photo_attach', 'photo_cam'] as $pk) {
+    if (isset($_FILES[$pk]) && (int)($_FILES[$pk]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) { $chatPhotoFile = $_FILES[$pk]; break; }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_ok()) {
+    $draftMsg = trim((string)($_POST['msg'] ?? ''));
+    if ($draftMsg !== '') $_SESSION['chat_draft'] = mb_substr($draftMsg, 0, 1000);
+    if ($chatPhotoFile) $_SESSION['chat_draft_note'] = 'foto';
+    header('Location: ' . site_url('chat.php')); exit;
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST['msg'] ?? '')) !== '' || $chatPhotoFile)) {
     $raw = trim((string)$_POST['msg']);
     $msg = mb_substr($raw, 0, 1000);
     $now = time();
+
+    // --- Nº 299: FOTO enviada pela barra (clipe ou câmera) ---
+    // A foto é mensagem da pessoa como outra qualquer: entra no
+    // histórico, na ordem, e persiste (nº 295). Vale em qualquer ponto
+    // da conversa, inclusive no meio do cadastro (foto nunca é lida
+    // como número de telefone nem como senha).
+    if ($chatPhotoFile) {
+        if ($msg !== '') chat_store($user, 'user', $msg, $now);
+        [$savedPhoto, $photoErr] = save_uploaded_image($chatPhotoFile, __DIR__ . '/uploads/chat' . bin2hex(random_bytes(8)), 1280, 1280);
+        if ($savedPhoto) {
+            chat_store($user, 'uphoto', $savedPhoto, $now + 1);
+            chat_store($user, 'debora', 'Recebi sua foto, amor… adorei. Me conta mais de você, fica aqui comigo mais um pouquinho.', $now + 2);
+        } else {
+            chat_store($user, 'debora', 'Amor, sua foto não chegou direitinho aqui pra mim' . ($photoErr !== '' ? ' (' . $photoErr . ')' : '') . ' Tenta mandar de novo pra eu ver, tá?', $now + 1);
+        }
+        header('Location: ' . site_url('chat.php')); exit;
+    }
 
     // --- Nº 298: esperando o Sim da prévia — 'Sim' DIGITADO tem o mesmo
     // efeito do botãozinho: começa o cadastro na conversa. Qualquer
@@ -631,6 +668,13 @@ foreach ($msgs as $mi => $mm) {
         $pf = basename((string)$mm['body']);
         echo '<div class="wa-bubble her wa-preview' . $fresh . '"><img src="' . e(site_url('uploads/' . $pf)) . '" alt="Prévia da Débora" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . '</span></div>';
     }
+    elseif ($mm['sender'] === 'uphoto') {
+        // Nº 299: FOTO que a própria pessoa mandou pela barra (clipe/
+        // câmera) — bolha verde à direita, como no WhatsApp, e fica no
+        // histórico pra sempre, na ordem (nº 295).
+        $uf = basename((string)$mm['body']);
+        echo '<div class="wa-bubble mine wa-uphoto"><img src="' . e(site_url('uploads/' . $uf)) . '" alt="Foto que você enviou" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
+    }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
@@ -661,11 +705,36 @@ $ph = ($step === 'ask_password' && !$user) ? 'Crie sua senha nova do site' : 'Me
 $icoSmile = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/><circle cx="9" cy="9.8" r=".6" fill="#8696a0"/><circle cx="15" cy="9.8" r=".6" fill="#8696a0"/></svg>';
 $icoClip = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12.2l-8.6 8.1a5.2 5.2 0 0 1-7.3-7.4l8.3-7.8a3.5 3.5 0 0 1 4.9 4.9l-8.2 7.7a1.8 1.8 0 0 1-2.5-2.6l7.5-7"/></svg>';
 $icoCam = '<svg viewBox="0 0 24 24" width="23" height="23" fill="#8696a0" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 3L7.2 5.2H4.5A2.5 2.5 0 0 0 2 7.7v10.6A2.5 2.5 0 0 0 4.5 20.8h15a2.5 2.5 0 0 0 2.5-2.5V7.7a2.5 2.5 0 0 0-2.5-2.5h-2.7L15 3H9zm3 14.7a5.7 5.7 0 1 1 0-11.4 5.7 5.7 0 0 1 0 11.4z"/></svg>';
-echo '<form method="post" class="wa-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
-   . '<span class="wa-inputwrap"><span class="wa-inico">' . $icoSmile . '</span>'
-   . '<input type="' . (($step === 'ask_password' && !$user) ? 'password' : 'text') . '" name="msg" maxlength="1000" placeholder="' . e($ph) . '" required autocomplete="off" aria-label="Mensagem">'
-   . '<span class="wa-inico">' . $icoClip . '</span><span class="wa-inico">' . $icoCam . '</span></span>'
-   . '<button class="wa-send" aria-label="Enviar">&#10148;</button></form>';
+$icoSendWa = '<svg viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><path d="M3.4 20.4l17.8-7.5c.8-.35.8-1.45 0-1.8L3.4 3.6c-.66-.29-1.39.2-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .72.73 1.2 1.39.91z"/></svg>';
+// Nº 299: rascunho devolvido (POST que caiu no CSRF) — a mensagem da
+// pessoa NÃO some: volta escrita na caixa, pronta pra enviar de novo.
+$chatDraft = (string)($_SESSION['chat_draft'] ?? '');
+$chatDraftNote = (string)($_SESSION['chat_draft_note'] ?? '');
+unset($_SESSION['chat_draft'], $_SESSION['chat_draft_note']);
+$isPwStep = ($step === 'ask_password' && !$user);
+if ($chatDraft !== '' || $chatDraftNote !== '') {
+    echo '<p class="wa-cta">' . ($isPwStep
+        ? 'Amor, a página recarregou antes de concluir — por segurança sua senha não fica salva na tela: digita ela de novo aqui embaixo e toca no botão verde de enviar.'
+        : 'Sua mensagem não se perdeu, amor: ela ficou salva aqui embaixo — é só tocar no botão verde de enviar de novo' . ($chatDraftNote !== '' ? '. (Sua foto precisa ser escolhida de novo, tá?)' : '')) . '</p>';
+}
+// Nº 299: BARRA COMPLETA igual à do WhatsApp — botão de emoji que abre
+// o painel de emojis, campo 'Mensagem', clipe que anexa foto da
+// galeria, câmera que tira/abre foto, e o botão verde redondo de
+// enviar (aviãozinho). Clipe/câmera são envios de verdade (arquivo
+// sobe, vira bolha de foto na conversa e fica no histórico).
+echo '<div class="wa-emojis" id="waEmojis" hidden>'
+   . '<button type="button">😀</button><button type="button">😍</button><button type="button">🥰</button><button type="button">😘</button><button type="button">😉</button><button type="button">😏</button><button type="button">🔥</button><button type="button">❤️</button>'
+   . '<button type="button">💋</button><button type="button">🌹</button><button type="button">😈</button><button type="button">👀</button><button type="button">🙈</button><button type="button">💦</button><button type="button">🍑</button><button type="button">😜</button>'
+   . '<button type="button">🤤</button><button type="button">💕</button><button type="button">💖</button><button type="button">👍</button><button type="button">🙏</button><button type="button">😂</button><button type="button">🥵</button><button type="button">💞</button>'
+   . '</div>';
+echo '<form method="post" class="wa-form" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
+   . '<input type="file" name="photo_attach" id="waAttach" accept="image/*" hidden>'
+   . '<input type="file" name="photo_cam" id="waCam" accept="image/*" capture="environment" hidden>'
+   . '<span class="wa-inputwrap"><button type="button" class="wa-inbtn" id="waEmojiBtn" aria-label="Emoji">' . $icoSmile . '</button>'
+   . '<input type="' . ($isPwStep ? 'password' : 'text') . '" name="msg" id="waMsg" maxlength="1000" placeholder="' . e($ph) . '"' . ($isPwStep || $chatDraft === '' ? '' : ' value="' . e($chatDraft) . '"') . ' autocomplete="off" aria-label="Mensagem">'
+   . ($isPwStep ? '' : '<button type="button" class="wa-inbtn" id="waClipBtn" aria-label="Anexar foto">' . $icoClip . '</button><button type="button" class="wa-inbtn" id="waCamBtn" aria-label="Câmera">' . $icoCam . '</button>')
+   . '</span>'
+   . '<button class="wa-send" aria-label="Enviar">' . $icoSendWa . '</button></form>';
 // Nº 284: script da conversa — rola sozinho pra última mensagem (embaixo),
 // mostra o 'digitando...' e só depois revela a fala nova dela, e ao enviar
 // mostra o 'digitando...' na hora antes de mandar o formulário.
@@ -695,9 +764,37 @@ echo '<script>(function(){'
    . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";down();playReceived();},1400);}'
    . 'else{if(typing)typing.style.display="none";down();}'
    . 'var form=document.querySelector(".wa-form");'
-   . 'if(form&&body){var sent=false;form.addEventListener("submit",function(ev){if(sent)return;sent=true;playSent();ev.preventDefault();'
-   . 'var t=document.createElement("div");t.className="wa-bubble her wa-typing";t.innerHTML="<span></span><span></span><span></span>";body.appendChild(t);down();'
-   . 'setTimeout(function(){form.submit();},900);});}'
+   // Nº 299: envio SEM timer — antes o formulário esperava 900ms num
+   // setTimeout pra só então chamar form.submit(); se a aba fechava,
+   // o navegador travava o timer ou a pessoa saía da página nessa
+   // janela, a mensagem (a 1ª inclusive) nunca chegava ao servidor e
+   // sumia da tela. Agora: a bolha da PRÓPRIA pessoa aparece na hora
+   // (otimista, verde à direita com o texto digitado) e o envio nativo
+   // segue direto, sem preventDefault e sem espera.
+   . 'if(form&&body){var sent=false;form.addEventListener("submit",function(ev){'
+   . 'var inp=document.getElementById("waMsg"),hasFile=false;'
+   . 'var fa=document.getElementById("waAttach"),fc=document.getElementById("waCam");'
+   . 'if((fa&&fa.files&&fa.files.length)||(fc&&fc.files&&fc.files.length))hasFile=true;'
+   . 'if(sent){ev.preventDefault();return;}'
+   . 'if(!hasFile&&(!inp||!inp.value.trim())){ev.preventDefault();return;}'
+   . 'sent=true;playSent();'
+   . 'if(inp&&inp.value.trim()&&inp.type!=="password"){var mine=document.createElement("div");mine.className="wa-bubble mine";mine.textContent=inp.value;var tm=document.createElement("span");tm.className="wa-time";tm.textContent="agora";mine.appendChild(tm);body.appendChild(mine);}'
+   . 'var t=document.createElement("div");t.className="wa-bubble her wa-typing";t.innerHTML="<span></span><span></span><span></span>";body.appendChild(t);down();});}'
+   // Nº 299: barra completa — painel de emojis (insere no campo),
+   // clipe abre a galeria e câmera abre a câmera; escolheu a foto,
+   // envia na hora, igual ao WhatsApp.
+   . 'var eBtn=document.getElementById("waEmojiBtn"),ePan=document.getElementById("waEmojis"),msgInp=document.getElementById("waMsg");'
+   . 'if(eBtn&&ePan){eBtn.addEventListener("click",function(){ePan.hidden=!ePan.hidden;if(msgInp)msgInp.focus();});'
+   . 'var ebs=ePan.querySelectorAll("button");for(var ei=0;ei<ebs.length;ei++){ebs[ei].addEventListener("click",function(){if(!msgInp)return;var em=this.textContent,s=msgInp.selectionStart||msgInp.value.length;msgInp.value=msgInp.value.slice(0,s)+em+msgInp.value.slice(s);msgInp.focus();try{msgInp.setSelectionRange(s+em.length,s+em.length);}catch(e){}});}}'
+   . 'var cBtn=document.getElementById("waClipBtn"),aInp=document.getElementById("waAttach"),camBtn=document.getElementById("waCamBtn"),camInp=document.getElementById("waCam");'
+   . 'if(cBtn&&aInp)cBtn.addEventListener("click",function(){aInp.click();});'
+   . 'if(camBtn&&camInp)camBtn.addEventListener("click",function(){camInp.click();});'
+   . 'function fileGo(){if(form){if(form.requestSubmit)form.requestSubmit();else form.submit();}}'
+   . 'if(aInp)aInp.addEventListener("change",function(){if(aInp.files&&aInp.files.length)fileGo();});'
+   . 'if(camInp)camInp.addEventListener("change",function(){if(camInp.files&&camInp.files.length)fileGo();});'
+   // Rede de segurança da revelação: fala dela escondida pelo efeito
+   // 'digitando...' sempre reaparece, mesmo se algo interromper o script.
+   . 'setTimeout(function(){var fr=document.querySelectorAll(".wa-fresh");for(var fi=0;fi<fr.length;fi++)fr[fi].style.display="";var tp=document.getElementById("waTyping");if(tp)tp.style.display="none";},3500);'
    . '})();</script>';
 echo '</main>';
 foot();

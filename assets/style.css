@@ -347,6 +347,15 @@ body:has(.admin296){background:linear-gradient(180deg,#fff0f6 0%,#fdf3f7 30%,#ff
 .wa-quick{align-self:flex-start;margin:-2px 0 2px}
 .wa-quick a{display:inline-block;background:#00a884;color:#fff;font-weight:700;font-size:15.5px;border-radius:999px;padding:9px 26px;text-decoration:none;box-shadow:0 1px 1px rgba(0,0,0,.15)}
 .wa-quick a:active{opacity:.9}
+/* nº 299: barra completa do WhatsApp — emoji, clipe, câmera, foto enviada e botão verde */
+.wa-inbtn{background:none;border:0;padding:2px;margin:0;display:flex;line-height:0;flex:none;cursor:pointer;align-items:center}
+.wa-send{display:flex;align-items:center;justify-content:center;padding:0}
+.wa-send svg{margin-left:2px}
+.wa-emojis{display:flex;flex-wrap:wrap;gap:2px;background:#f0f2f5;padding:10px 12px;position:sticky;bottom:62px;z-index:5}
+.wa-emojis button{background:none;border:0;font-size:26px;line-height:1.25;padding:4px 6px;cursor:pointer;border-radius:10px}
+.wa-emojis button:active{background:#e1e7eb}
+.wa-uphoto{width:min(78%,320px);padding:5px 5px 6px}
+.wa-uphoto img{width:100%;height:auto;border-radius:7px;display:block}
 /* nº 297: barra de progresso REAL do envio de imagens no admin */
 .upbox{margin-top:12px;background:#fff7fa;border:1px solid #f9d3e3;border-radius:12px;padding:12px 14px}
 .upbar{height:10px;border-radius:99px;background:#fbe4ee;overflow:hidden}
