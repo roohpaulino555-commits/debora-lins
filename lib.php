@@ -820,6 +820,44 @@ function has_exclusive_access(?array $u, array $p): bool {
 function sub_days_left(array $u): int {
     return (int)ceil(((int)$u['sub_until'] - time()) / 86400);
 }
+// Nº 322 (dono, 27/12): BARRINHA DE DIAS RESTANTES — tem que aparecer na
+// conta de todo assinante (conta.php) e no perfil do assinante (index.php),
+// mostrando os dias restantes do total do plano (30) e o aviso quando
+// faltam 5 dias ou menos (nº 270). Conta permanente (teste do dono nº 273
+// e conta do dono): barrinha CHEIA (100%) com aviso de acesso permanente,
+// sem vencimento, pra ele conseguir ver e testar.
+function sub_bar_html(?array $u): string {
+    if (!$u) return '';
+    $plan = avulso_plan();
+    $total = $plan ? max(1, (int)$plan['days']) : 30;
+    if (is_owner_test($u) || is_owner($u)) {
+        return '<div class="subbar subbar-perm" role="progressbar" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100" aria-label="Acesso permanente, sem vencimento">'
+            . '<div class="subbar-head"><strong>Acesso permanente</strong><span>sem vencimento</span></div>'
+            . '<div class="subbar-track"><div class="subbar-fill" style="width:100%"></div></div>'
+            . '<p class="subbar-note">Barrinha cheia: esta conta tem acesso permanente a todo o conteúdo, sem vencimento.</p></div>';
+    }
+    if (has_active_sub($u)) {
+        $dl = max(0, sub_days_left($u));
+        $pct = max(0, min(100, (int)round($dl * 100 / $total)));
+        $warn = $dl <= 5;
+        $h = '<div class="subbar' . ($warn ? ' subbar-warn' : '') . '" role="progressbar" aria-valuenow="' . $pct . '" aria-valuemin="0" aria-valuemax="100" aria-label="' . $dl . ' de ' . $total . ' dias restantes">'
+            . '<div class="subbar-head"><strong>' . $dl . ($dl === 1 ? ' dia restante' : ' dias restantes') . '</strong><span>de ' . $total . ' dias</span></div>'
+            . '<div class="subbar-track"><div class="subbar-fill" style="width:' . $pct . '%"></div></div>'
+            . '<p class="subbar-note">Acesso ativo até ' . date('d/m/Y', (int)$u['sub_until']) . '.</p>';
+        if ($warn) $h .= '<p class="subbar-note subbar-warn-note"><strong>Seu acesso acaba em ' . $dl . ($dl === 1 ? ' dia' : ' dias') . '</strong> — renove agora e os ' . $total . ' dias somam a partir do vencimento.</p>';
+        return $h . '</div>';
+    }
+    if ((int)($u['sub_until'] ?? 0) > 0) {
+        return '<div class="subbar subbar-warn" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="0 de ' . $total . ' dias restantes">'
+            . '<div class="subbar-head"><strong>0 dias restantes</strong><span>de ' . $total . ' dias</span></div>'
+            . '<div class="subbar-track"><div class="subbar-fill" style="width:0%"></div></div>'
+            . '<p class="subbar-note">Seu acesso venceu em ' . date('d/m/Y', (int)$u['sub_until']) . '.</p></div>';
+    }
+    return '<div class="subbar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="0 de ' . $total . ' dias restantes">'
+        . '<div class="subbar-head"><strong>0 dias restantes</strong><span>de ' . $total . ' dias</span></div>'
+        . '<div class="subbar-track"><div class="subbar-fill" style="width:0%"></div></div>'
+        . '<p class="subbar-note">Você ainda não liberou seu acesso.</p></div>';
+}
 // Envia o lembrete de vencimento pelo WhatsApp usando a API do chip que o dono
 // configurar no admin (URL + token). Sem config, registra como 'na_fila' e o
 // admin enxerga a pendência — nunca finge que enviou.
