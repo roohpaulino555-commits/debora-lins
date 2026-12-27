@@ -245,3 +245,10 @@ svg.verified,svg.ck-verified{overflow:visible;flex:none;flex-shrink:0;display:in
 .wa-name{display:flex;align-items:center;gap:5px;line-height:1.2;overflow:visible;white-space:nowrap}
 .wa-verified{overflow:visible;flex:none;flex-shrink:0;display:inline-block;vertical-align:middle}
 .wa-head,.wa-who{overflow:visible}
+/* nº 293: admin em abas + Prévia do chat (aba Conteúdo) e foto da prévia na conversa */
+.admin-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 2px}
+.admin-tabs .atab{background:#fff;color:#b03060;border:2px solid #b03060;border-radius:999px;padding:9px 18px;font-weight:700;font-size:15px;cursor:pointer;font-family:inherit}
+.admin-tabs .atab.on{background:#b03060;color:#fff}
+.admin-preview-img{width:220px;height:220px;max-width:100%;object-fit:cover;border-radius:12px;border:1px solid #f0e4e8;display:block}
+.wa-preview{width:min(78%,320px);padding:5px 5px 6px}
+.wa-preview img{width:100%;height:auto;border-radius:7px;display:block}

@@ -85,6 +85,36 @@ function chat_store(?array $user, string $sender, string $body, int $ts): void {
             ->execute([chat_guest_key(), $sender, $body, $ts]);
     }
 }
+// Nº 293 (dono, 26/12): PRÉVIA DO CHAT definida pelo dono no ADMIN (aba
+// Conteúdo > 'Prévia do chat', setting chat_preview_file). É a ÚNICA foto
+// que entra na conversa — foto de gostinho, NÃO explícita, escolhida pelo
+// dono; NÃO é o teaser borrado/com cadeado proibido pelo nº 291 (esse
+// continua proibido). No momento certo do papo (quando ela provoca com
+// 'quer ver?' — pedido de ver/foto/vídeo — ou quando a conversa esquenta,
+// turn >= 5), ela MANDA a prévia UMA vez por conversa e logo depois
+// pergunta 'E aí, quer ver mais um pouquinho, amor?', conduzindo pra
+// assinatura. Trocar a prévia no admin vale na hora pras próximas
+// conversas/envios (a foto já enviada numa conversa fica como foi).
+function chat_preview_already_sent(?array $user): bool {
+    $from = (int)($_SESSION['chat_from_id'] ?? 0);
+    if ($user) {
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='preview' AND id>?");
+        $st->execute([$user['id'], $from]);
+    } else {
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='preview' AND id>?");
+        $st->execute([chat_guest_key(), $from]);
+    }
+    return (int)$st->fetchColumn() > 0;
+}
+function chat_send_preview(?array $user, int $ts): bool {
+    $f = basename(trim(setting('chat_preview_file', '')));
+    if ($f === '' || $f === '.' || $f === '..') return false;
+    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
+    if (chat_preview_already_sent($user)) return false;
+    chat_store($user, 'preview', $f, $ts);
+    chat_store($user, 'debora', 'E aí, quer ver mais um pouquinho, amor?', $ts + 1);
+    return true;
+}
 // Nº 278/283: item do Exclusivo mais recente à venda (pra IA vendedora
 // oferecer a quem ainda NÃO assinou — assinante não entra no chat).
 function chat_latest_exclusive(): ?array {
@@ -252,7 +282,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
             $turn0 = chat_user_msg_count(null);
             try { $r = debora_reply($msg, $turn0); } catch (Throwable $ex) { $r = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
             if ($r === 'TEASE_WORDS') {
-                chat_store(null, 'debora', chat_tease_words($turn0), $now + 1);
+                // Nº 293: pediu pra ver = momento da prévia do admin (se
+                // definida e ainda não enviada nesta conversa); sem
+                // prévia, segue a provocação só nas palavras (nº 291).
+                if (!chat_send_preview(null, $now + 1)) chat_store(null, 'debora', chat_tease_words($turn0), $now + 1);
             } elseif ($r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
                 chat_push_sub(null, $now + 1);
             } else {
@@ -321,9 +354,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         try { $reply = debora_reply($msg, $turn); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
         if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Me conta mais de você.';
         if ($reply === 'TEASE_WORDS') {
-            // Nº 291: pediu pra ver — ela provoca e descreve SÓ nas
-            // palavras ('quer ver?'), sem teaser, cadeado ou foto borrada.
-            chat_store($user, 'debora', chat_tease_words($turn), $now + 1);
+            // Nº 291: pediu pra ver — ela provoca e descreve nas palavras
+            // ('quer ver?'), sem teaser, cadeado ou foto borrada.
+            // Nº 293: se o dono definiu a PRÉVIA DO CHAT no admin, este é
+            // o momento certo: ela MANDA a prévia (foto de gostinho dele)
+            // e pergunta 'E aí, quer ver mais um pouquinho, amor?'.
+            if (!chat_send_preview($user, $now + 1)) chat_store($user, 'debora', chat_tease_words($turn), $now + 1);
         } elseif ($reply === 'OFFER_SUB') {
             // Ele perguntou o preço: resposta direta nas palavras + botão
             // de pagar, sem mídia travada.
@@ -336,6 +372,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
             // Nº 291: NADA de oferta automática a cada poucas mensagens —
             // ela só entra aos poucos nas próprias respostas dela (acima),
             // conforme a conversa esquenta.
+            // Nº 293: conversa quente (turn >= 5) também é momento da
+            // prévia: se ainda não foi nesta conversa, ela manda a foto
+            // definida no admin + a pergunta, uma única vez.
+            if ($turn >= 5) chat_send_preview($user, $now + 2);
         }
     }
     header('Location: ' . site_url('chat.php')); exit;
@@ -389,6 +429,12 @@ foreach ($msgs as $mi => $mm) {
         // Nº 291: NADA de mídia travada no chat — teaser antigo (foto
         // borrada com cadeado, nº 282) NÃO é mais exibido na conversa.
         continue;
+    }
+    elseif ($mm['sender'] === 'preview') {
+        // Nº 293: a PRÉVIA DO CHAT que o dono definiu no admin — foto de
+        // gostinho ABERTA (sem borrão e sem cadeado; não é mídia paga).
+        $pf = basename((string)$mm['body']);
+        echo '<div class="wa-bubble her wa-preview' . $fresh . '"><img src="' . e(site_url('uploads/' . $pf)) . '" alt="Prévia da Débora" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
