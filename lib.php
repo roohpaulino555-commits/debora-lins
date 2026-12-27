@@ -1260,7 +1260,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=327">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=333">';
     echo '</head><body>';
 }
 function foot(): void {

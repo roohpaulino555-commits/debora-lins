@@ -74,22 +74,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         }
     }
 }
-head('Entrar — Débora Lins', 'Entre ou crie sua conta com seu celular para assinar o perfil da Débora Lins.');
+head('Entrar — Débora Lins', 'Entre ou crie sua conta com seu celular para assinar o perfil da Débora Lins.', 'entrar.php');
+// Nº 333 (dono, 27/12): página ENTRAR nova, idêntica ao desenho aprovado
+// (files/design-mockups/debora-design-entrar.webp): capa degradê com a
+// capa real do perfil, foto dela redonda no centro, nome com selo de
+// verificado, @deboralins, chamada, cartão branco com os 3 passos,
+// campos grandes de WhatsApp e Senha e botão Entrar em toda a largura.
+// O comportamento continua o do nº 332: número novo cria a conta na hora.
 $mode = $_POST['mode'] ?? $_GET['m'] ?? 'login';
-$loginLink = site_url('entrar.php' . ($next !== '' ? '?next=' . urlencode($next) : ''));
-$registerLink = site_url('entrar.php?m=register' . ($next !== '' ? '&next=' . urlencode($next) : ''));
-echo '<main class="auth"><h1>' . ($mode === 'register' ? 'Criar conta' : 'Entrar') . '</h1>';
+$coverFile = setting('cover_file');
+$avatarFile = setting('avatar_file');
+$coverStyle = $coverFile
+    ? ' style="background-image:linear-gradient(135deg,rgba(247,37,127,.72),rgba(227,0,106,.62) 55%,rgba(164,19,92,.78)),url(' . e(site_url('uploads/' . $coverFile)) . ')"'
+    : '';
+$icoPhone = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#22c064" aria-hidden="true"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>';
+$icoChat = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
+$icoLock = '<svg viewBox="0 0 24 24" width="21" height="21" fill="#e3006a" aria-hidden="true"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>';
+$icoCheck = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#e3006a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>';
+$icoSeal = '<span class="login-seal" aria-label="Perfil verificado"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#e3006a"/><path d="M8 12.5l2.7 2.7L16.3 9.4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+$icoHeart = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#f7257f" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+$icoEye = '<svg viewBox="0 0 24 24" width="24" height="24" fill="#e3006a" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
+$icoShield = '<svg viewBox="0 0 24 24" width="19" height="19" fill="#c99aac" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1.5 15.6l-3.2-3.2 1.4-1.4 1.8 1.8 4.3-4.3 1.4 1.4-5.7 5.7z"/></svg>';
+echo '<main class="loginpage">'
+   . '<div class="login-cover"' . $coverStyle . ' role="img" aria-label="Capa do perfil da Débora Lins"></div>'
+   . '<div class="login-avatar" ' . ($avatarFile ? 'style="background-image:url(' . e(site_url('uploads/' . $avatarFile)) . ')"' : '') . '>' . ($avatarFile ? '' : 'DL') . '</div>'
+   . '<h1 class="login-name">Débora Lins ' . $icoSeal . '</h1>'
+   . '<p class="login-handle">@deboralins</p>'
+   . '<h2 class="login-headline">Entre pra ver tudo<br>de <span class="pink">pertinho</span><span class="heart">' . $icoHeart . '</span></h2>'
+   . '<div class="login-steps" aria-label="Como entrar">'
+   . '<div class="login-step"><span class="login-num">1</span><p>Coloque seu WhatsApp</p><span class="login-ico">' . $icoChat . '</span></div>'
+   . '<div class="login-step"><span class="login-num">2</span><p>Crie uma senha</p><span class="login-ico">' . $icoLock . '</span></div>'
+   . '<div class="login-step"><span class="login-num">3</span><p>Pronto! Você já entra e vê tudo</p><span class="login-ico">' . $icoCheck . '</span></div>'
+   . '</div>';
 // Nº 300: veio do botão de gerar o Pix — explica em uma linha o porquê da conta.
-if ($next !== '') echo '<p class="hint">Falta só entrar ou criar sua conta (WhatsApp e senha) pra gerar o Pix. Depois você volta direto pra pagar — é na sua conta que o acesso é liberado.</p>';
+if ($next !== '') echo '<p class="login-hint-next">Falta só entrar ou criar sua conta (WhatsApp e senha) pra gerar o Pix. Depois você volta direto pra pagar — é na sua conta que o acesso é liberado.</p>';
 if ($err) echo '<p class="err">' . e($err) . '</p>';
 echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
    . '<input type="hidden" name="mode" value="' . e($mode) . '">'
    . ($next !== '' ? '<input type="hidden" name="next" value="' . e($next) . '">' : '')
-   . '<label>WhatsApp (com DDD)<input type="tel" name="phone" required autocomplete="tel" inputmode="tel" placeholder="85 99999-9999"></label>'
-   . '<label>Senha<input type="password" name="pass" required autocomplete="' . ($mode === 'register' ? 'new-password' : 'current-password') . '"></label>'
-   . '<button class="btn-main">' . ($mode === 'register' ? 'Criar minha conta' : 'Entrar') . '</button></form>';
-echo $mode === 'register'
-    ? '<p>Ainda não tem conta? Você está criando agora. Já tem? <a href="' . e($loginLink) . '">Entrar</a></p>'
-    : '<p class="hint">Ainda não tem conta? Não precisa criar antes: digite seu WhatsApp e uma senha e toque em Entrar — com um número novo, sua conta é criada na hora e você já entra.</p>';
-echo '<p class="hint">Você fica conectado neste aparelho, sem precisar digitar a senha a cada visita.</p></main>';
+   . '<label class="login-field"><span>Seu WhatsApp (com DDD)</span><span class="login-input"><span class="login-wa">' . $icoPhone . '</span><input type="tel" name="phone" required autocomplete="tel" inputmode="tel" placeholder="85 99999-9999"></span></label>'
+   . '<label class="login-field"><span>Sua senha</span><span class="login-input"><input type="password" name="pass" id="loginPass" required autocomplete="' . ($mode === 'register' ? 'new-password' : 'current-password') . '"><button type="button" class="login-eye" id="loginEye" aria-label="Mostrar ou esconder a senha">' . $icoEye . '</button></span></label>'
+   . '<button class="login-btn">' . ($mode === 'register' ? 'Criar minha conta' : 'Entrar') . '<span class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 5.5L19.5 12 13 18.5"/></svg></span></button></form>'
+   . '<script>(function(){var b=document.getElementById("loginEye"),i=document.getElementById("loginPass");if(b&&i){b.addEventListener("click",function(){i.type=(i.type==="password")?"text":"password";i.focus()})}})();</script>'
+   . '<p class="login-note">' . $icoHeart . '<span>Ainda não tem conta? É só entrar com seu número e criar uma senha: <strong>sua conta nasce na hora.</strong></span></p>'
+   . '<p class="login-stay">' . $icoShield . '<span>Você fica conectado neste aparelho, sem digitar a senha toda vez.</span></p>'
+   . '</main>';
 foot();
