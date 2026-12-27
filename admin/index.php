@@ -332,9 +332,22 @@ $avatarF = trim(setting('avatar_file', ''));
 
 head('Admin — Débora Lins', 'Painel do dono do site Débora Lins.');
 echo '<main class="admin admin296">';
+// Nº 321 (dono, 27/12): SINO DE NOTIFICAÇÕES DE VERDADE — antes o sino
+// era só um atalho pra aba Visão geral (nenhuma caixinha abria, então
+// parecia quebrado). Agora clicar no sino ABRE a caixinha de
+// notificações com os avisos reais do site (últimas vendas, assinantes
+// vencendo, visitas e cliques de hoje) e as opções de navegação.
+$notifCount321 = count($lastSales) + ($expiring5 > 0 ? 1 : 0);
 echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . ($avatarF ? 'style="background-image:url(' . e(site_url('uploads/' . $avatarF)) . ')"' : '') . '>' . ($avatarF ? '' : 'DL') . '</div>'
    . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora</p></div></div>'
-   . '<button type="button" class="a296-bell" data-goto="geral" aria-label="Últimas vendas">' . $iBell . '<span class="a296-dot"></span></button></header>';
+   . '<div class="a296-bellwrap"><button type="button" class="a296-bell" id="notifBtn" aria-label="Notificações" aria-haspopup="true" aria-expanded="false" aria-controls="notifPanel">' . $iBell . ($notifCount321 > 0 ? '<span class="a296-dot"></span>' : '') . '</button>'
+   . '<div class="a296-notif" id="notifPanel" hidden role="menu" aria-label="Notificações"><p class="a296-notif-t">Notificações</p>';
+if ($expiring5 > 0) echo '<p class="a296-notif-i"><strong>' . $expiring5 . ($expiring5 === 1 ? ' assinante vence' : ' assinantes vencem') . ' em até 5 dias</strong><span>Confira na aba Assinantes.</span></p>';
+if (!$lastSales && $expiring5 <= 0) echo '<p class="a296-notif-i"><strong>Nenhuma notificação nova.</strong><span>Quando houver venda ou vencimento, aparece aqui.</span></p>';
+foreach ($lastSales as $ls) echo '<p class="a296-notif-i"><strong>Venda: ' . e($ls['label']) . ' — ' . money((int)$ls['amount_cents']) . '</strong><span>' . e($ls['phone']) . ' · ' . date('d/m H:i', (int)$ls['paid_at']) . '</span></p>';
+echo '<p class="a296-notif-i"><strong>Hoje: ' . $stats305['visits_today'] . ' visitas · ' . $stats305['buy_today'] . ' cliques em comprar</strong><span>Vendido hoje: ' . money($revToday) . ' · Assinantes ativos: ' . $activeSubs . '</span></p>'
+   . '<div class="a296-notif-opts"><button type="button" data-goto="geral">Visão geral</button><button type="button" data-goto="assinantes">Assinantes</button><button type="button" data-goto="conteudo">Conteúdo</button></div>'
+   . '</div></div></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
 if ($errMsg) echo '<p class="err">' . e($errMsg) . '</p>';
 if (!livepix_configured()) echo '<p class="err">Pagamento (nº 319): a API do LivePix ainda não está ligada no servidor — faltam o client_id e o client_secret do app do LivePix no config.php do servidor. Sem isso o site NÃO vende (e nunca manda ninguém pra página genérica de valor livre).</p>';
@@ -531,11 +544,16 @@ echo '<script>var toneSel=document.querySelector("select[name=chat_tone]");if(to
    . '(function(){var tabs=document.querySelectorAll(".a296-tab"),panels=document.querySelectorAll("[data-panel]");'
    . 'function show(name){tabs.forEach(function(b){b.classList.toggle("on",b.getAttribute("data-atab")===name)});'
    . 'panels.forEach(function(s){s.style.display=(s.getAttribute("data-panel")===name)?"":"none"});'
-   . 'try{localStorage.setItem("dlAdminTab",name)}catch(e){}}'
+   . 'try{localStorage.removeItem("dlAdminTab")}catch(e){}}'
    . 'window.dlShowTab=show;'
    . 'tabs.forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-atab"))})});'
    . 'document.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-goto"))})});'
-   . 'var last="geral";try{last=localStorage.getItem("dlAdminTab")||"geral"}catch(e){}'
+   . 'var nb321=document.getElementById("notifBtn"),np321=document.getElementById("notifPanel");'
+   . 'if(nb321&&np321){nb321.addEventListener("click",function(ev){ev.stopPropagation();var open=np321.hidden;np321.hidden=!open;nb321.setAttribute("aria-expanded",open?"true":"false")});'
+   . 'np321.addEventListener("click",function(ev){if(ev.target.closest&&ev.target.closest("[data-goto]")){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});'
+   . 'document.addEventListener("click",function(ev){if(!np321.hidden&&!np321.contains(ev.target)){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});'
+   . 'document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&!np321.hidden){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});}'
+   . 'var last="geral";try{localStorage.removeItem("dlAdminTab")}catch(e){}'
    . 'var q=new URLSearchParams(location.search);if(q.get("tab"))last=q.get("tab");'
    . 'if(!document.querySelector(".a296-tab[data-atab=\\""+last+"\\"]"))last="geral";show(last);'
    . 'var gt=document.getElementById("gradeToggle");'
