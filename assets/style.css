@@ -792,3 +792,5 @@ body:has(.loginpage) .foot{display:none}
 .a343-send{flex:none;border:0;border-radius:999px;background:linear-gradient(92deg,#fb2b7c,#e3006a);color:#fff;font-size:16px;font-weight:800;padding:10px 22px;cursor:pointer}
 .a343-send:active{opacity:.93}
 @media (max-width:480px){.a343-reset{margin:6px 0 0}.a343-thread{max-height:480px}}
+
+/* build-345-check */
