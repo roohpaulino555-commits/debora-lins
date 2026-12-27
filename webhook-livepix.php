@@ -21,10 +21,16 @@ $raw = file_get_contents('php://input') ?: '';
 $secret = (string)(cfg()['livepix_webhook_secret'] ?? '');
 if ($secret === '') $secret = trim(setting('livepix_webhook_secret', '')); // nº 325: segredo salvo pelo dono no admin (banco do servidor)
 $given = $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? ($_GET['secret'] ?? '');
-if ($secret !== '' && !hash_equals($secret, (string)$given)) {
-    pay_log('webhook recusado: segredo não confere');
-    http_response_code(401); exit('unauthorized');
-}
+// Nº 356 (URGENTE): segredo que não confere NÃO trava mais um pagamento
+// real. Antes era 401 seco: se o LivePix chamasse sem o cabeçalho (ou com
+// outro formato), TODO webhook era recusado e nada liberava — foi o que
+// deixou o Pix pago do dono sem ativar. Agora: sem segredo válido, o
+// webhook vira só um GATILHO — nada ativa pelo payload; a ativação exige
+// a reconfirmação na API oficial (valor + status pago + reference/id
+// casando com o pedido), que é a fonte da verdade. Com segredo válido,
+// vale o caminho normal (payload legado com valor exato).
+$webhookVerified = !($secret !== '' && !hash_equals($secret, (string)$given));
+if (!$webhookVerified) pay_log('webhook nº 356: segredo não confere — seguindo em modo gatilho (ativação só com reconfirmação na API)');
 $data = json_decode($raw, true) ?: [];
 $flat = $raw;
 $event = strtolower((string)($data['event'] ?? $data['type'] ?? ''));
@@ -35,8 +41,8 @@ if (str_contains($event, 'subscri') || str_contains($event, 'assinatura') || str
     http_response_code(202); exit('subscription event ignored');
 }
 // 2) Status, quando vier, precisa ser de pagamento confirmado.
-$status = strtolower((string)($data['status'] ?? $data['payment_status'] ?? ''));
-if ($status !== '' && !in_array($status, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) {
+$status = strtolower((string)($data['status'] ?? $data['payment_status'] ?? $data['resource']['status'] ?? $data['data']['status'] ?? ''));
+if ($status !== '' && !livepix_is_paid_status($status)) {
     pay_log('webhook ignorado: pagamento ainda não confirmado (' . $status . ')');
     http_response_code(202); exit('not confirmed');
 }
@@ -71,13 +77,27 @@ function webhook_payload_amount(array $data) {
     }
     return null;
 }
+// Nº 356: referência uniq vinda no payload (resource.reference,
+// data.reference ou reference no topo) — casa direto com o pedido.
+$payloadRef = '';
+foreach ([(string)($data['resource']['reference'] ?? ''), (string)($data['data']['reference'] ?? ''), (string)($data['reference'] ?? ''), (string)($data['resource']['external_reference'] ?? '')] as $cand) {
+    if ($cand !== '') { $payloadRef = $cand; break; }
+}
 // Conferência de valor da cobrança: API primeiro (fonte oficial, centavos);
 // sem API, só o valor do payload — e ele é OBRIGATÓRIO nesse caso.
+// Nº 356: em modo gatilho (segredo não conferiu), payload NÃO basta:
+// exige a API confirmando valor exato E status pago.
 function webhook_amount_ok(string $providerId, int $expectedCents, array $data): bool {
+    global $webhookVerified;
     if ($providerId !== '') {
         $pay = livepix_get_payment($providerId);
-        if ($pay !== null) return $pay['amount_cents'] === $expectedCents;
+        if ($pay !== null) {
+            if ($pay['amount_cents'] !== $expectedCents) return false;
+            if (!$webhookVerified && !livepix_is_paid_status((string)($pay['status'] ?? ''))) return false;
+            return true;
+        }
     }
+    if (!$webhookVerified) return false;
     $amt = webhook_payload_amount($data);
     return $amt !== null && webhook_amount_matches($amt, $expectedCents);
 }
@@ -103,6 +123,24 @@ if ($providerRef !== '') {
         $order = $st->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 }
+// Nº 356: casamento pela reference uniq do payload (cobranças novas já
+// nascem com reference=uniq, ver livepix_create_payment).
+if ($payloadRef !== '') {
+    if (!$buy && str_starts_with($payloadRef, 'dx')) {
+        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$payloadRef]);
+        $buy = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    if (!$order && !$buy && str_starts_with($payloadRef, 'dl')) {
+        $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$payloadRef]);
+        $order = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+    // A cobrança consultada na API é a do PEDIDO casado (o id do payload
+    // pode ser o da transação, não o da cobrança — defeito nº 356).
+    if ($buy || $order) {
+        $pidOf = (string)(($buy['provider_id'] ?? '') ?: ($order['provider_id'] ?? ''));
+        if ($pidOf !== '') $providerRef = $pidOf;
+    }
+}
 if (!$buy && preg_match('/dx\d+x\d+t\d+[a-f0-9]{6}/', $flat, $mx)) {
     $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$mx[0]]);
     $buy = $st->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -110,6 +148,12 @@ if (!$buy && preg_match('/dx\d+x\d+t\d+[a-f0-9]{6}/', $flat, $mx)) {
 if (!$order && !$buy && preg_match('/dl\d+p\d+t\d+[a-f0-9]{6}/', $flat, $m)) {
     $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$m[0]]);
     $order = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+// Nº 356: casou pela uniq (regex/reference)? A conferência na API usa o
+// provider_id DESSE pedido, nunca o id solto do payload.
+if ($buy || $order) {
+    $pidOf = (string)(($buy['provider_id'] ?? '') ?: ($order['provider_id'] ?? ''));
+    if ($pidOf !== '') $providerRef = $pidOf;
 }
 
 if ($buy) {

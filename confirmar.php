@@ -55,6 +55,14 @@ if (!$o) {
        . '<div class="pw-bar" role="progressbar" aria-label="Confirmando seu pagamento"><span id="pw-bar-fill"></span></div>'
        . '<p class="pw-timer">Tempo esperando: <strong id="pw-elapsed">0:00</strong></p>'
        . '<p class="pw-text pw-next">Vou conferir de novo em <strong id="pw-count">3</strong> segundos…</p>'
+       // Nº 356: a espera NÃO é mais infinita e muda — depois de 2 min sem
+       // confirmar, a página avisa, passa a conferir mais devagar e mostra
+       // saída (conferir de novo / voltar ao perfil). Se o Pix já foi pago,
+       // a reconciliação (nº 344/356) ativa sozinha numa dessas conferidas
+       // ou na próxima abertura desta página/admin — nada fica perdido.
+       . '<div id="pw-slow" hidden><p class="pw-text pw-warn">Está demorando mais que o normal. Se você já pagou o Pix, pode fechar e voltar aqui depois: assim que o pagamento cair, seu acesso libera sozinho nesta mesma página.</p>'
+       . '<p><a class="btn-main pw-bigbtn" href="' . e(site_url('confirmar.php?o=' . urlencode($uniq))) . '">Já paguei — conferir de novo agora</a></p>'
+       . '<p><a href="' . e(site_url('')) . '">Voltar ao perfil</a></p></div>'
        . '</div>'
        // Molde do estado de sucesso, montado pelo script na hora que confirma.
        . '<div id="pw-done" hidden>'
@@ -72,6 +80,7 @@ if (!$o) {
        . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(el)el.textContent=fmt(s);if(fill)fill.style.width=Math.min(92,8+s*2)+"%";},500);'
        . 'setInterval(function(){left--;if(left<=0){left=3;check();}if(cd)cd.textContent=left;},1000);'
        . 'function check(){fetch(box.getAttribute("data-check"),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.json();}).then(function(j){if(j&&j.paid){box.hidden=true;done.hidden=false;window.scrollTo(0,0);}}).catch(function(){});}'
+       . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(s>=120){var sl=document.getElementById("pw-slow");if(sl)sl.hidden=false;left=Math.max(left,10);}},1000);'
        . 'check();'
        . '})();</script>';
 }

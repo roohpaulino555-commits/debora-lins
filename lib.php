@@ -1613,13 +1613,57 @@ function livepix_access_token(bool $force = false): ?string {
     }
     return null;
 }
+// Nº 356: status de pago aceitos na API/webhook (lista única, usada por
+// webhook, reconsulta e reconciliação — antes cada caminho tinha a sua
+// e um status válido num caminho era recusado no outro).
+function livepix_paid_statuses(): array {
+    return ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado',
+        'succeeded', 'success', 'successful', 'settled', 'received', 'recebido', 'done', 'paid_out'];
+}
+function livepix_is_paid_status(string $stt): bool {
+    return $stt !== '' && in_array(strtolower(trim($stt)), livepix_paid_statuses(), true);
+}
+// Nº 356: valor da API em centavos, tolerando aninhado e reais decimais:
+// 1990 (inteiro) = 1990 centavos; 19.9 / "19,90" (decimal) = 1990 centavos.
+function livepix_amount_to_cents($v): ?int {
+    if (is_string($v)) $v = str_replace(',', '.', trim($v));
+    if (!is_numeric($v)) return null;
+    $f = (float)$v;
+    if ($f <= 0) return null;
+    if ($f != floor($f)) return (int)round($f * 100);
+    return (int)$f;
+}
+// Nº 356: procura uma chave em níveis aninhados comuns da resposta da API
+// (data, payment, resource, transaction) — a reconsulta antiga só olhava
+// o topo e, com amount/status aninhados, recusava Pix já pago pra sempre.
+function livepix_find_field(array $j, array $keys) {
+    $containers = [$j];
+    foreach (['data', 'payment', 'resource', 'transaction', 'result'] as $sub) {
+        if (isset($j[$sub]) && is_array($j[$sub])) {
+            $containers[] = $j[$sub];
+            foreach (['data', 'payment', 'resource'] as $sub2) {
+                if (isset($j[$sub][$sub2]) && is_array($j[$sub][$sub2])) $containers[] = $j[$sub][$sub2];
+            }
+        }
+    }
+    foreach ($containers as $c) foreach ($keys as $k) {
+        if (isset($c[$k]) && $c[$k] !== '' && $c[$k] !== null) return $c[$k];
+    }
+    return null;
+}
 // Cria a cobrança na API com o valor TRAVADO (centavos) e devolve
 // [provider_id, redirectUrl] ou null (erro registrado no pay_log).
-function livepix_create_payment(int $amountCents, string $redirectUrl): ?array {
+// Nº 356 (URGENTE): a cobrança nasce COM a referência uniq do pedido
+// ('reference') — sem ela, o webhook recebia o id da TRANSAÇÃO, que não
+// casava com provider_id de pedido nenhum, e nada liberava (202 sem
+// ativar). Com a reference, webhook e reconsulta casam pelo pedido.
+function livepix_create_payment(int $amountCents, string $redirectUrl, string $reference = ''): ?array {
     if ($amountCents <= 0) { pay_log('LivePix: valor inválido pra cobrança (' . $amountCents . ')'); return null; }
     $tok = livepix_access_token();
     if (!$tok) { pay_log('LivePix: sem token — credenciais da API ausentes ou recusadas (config.php do servidor ou admin nº 325); ver as tentativas de token logo acima no registro'); return null; }
-    $payload = json_encode(['amount' => $amountCents, 'currency' => 'BRL', 'redirectUrl' => $redirectUrl]);
+    $body = ['amount' => $amountCents, 'currency' => 'BRL', 'redirectUrl' => $redirectUrl];
+    if ($reference !== '') $body['reference'] = $reference;
+    $payload = json_encode($body);
     [$code, $res] = livepix_http('POST', livepix_api_base() . '/v2/payments',
         ['Authorization: Bearer ' . $tok, 'Content-Type: application/json'], $payload);
     if ($code === 401 || $code === 403) { // nº 325: token vencido OU sem o escopo da cobrança em cache: renova 1 vez já sem o token guardado
@@ -1650,11 +1694,20 @@ function livepix_get_payment(string $paymentId): ?array {
             ['Authorization: Bearer ' . $tok], null);
     }
     $j = json_decode($res, true) ?: [];
-    $d = $j['data'] ?? $j;
-    if ($code >= 200 && $code < 300 && isset($d['amount']) && is_numeric($d['amount'])) {
-        return ['id' => (string)($d['id'] ?? $paymentId), 'amount_cents' => (int)$d['amount'],
-            'reference' => (string)($d['reference'] ?? ''),
-            'status' => strtolower((string)($d['status'] ?? $d['payment_status'] ?? ''))];
+    // Nº 356: amount/status/reference podem vir aninhados (data/payment/
+    // resource) e o valor pode vir em reais decimais — a leitura antiga
+    // (só topo, só centavos inteiros) devolvia null/recusa pra cobrança
+    // PAGA e o confirmar.php girava pra sempre sem liberar.
+    $amtRaw = ($code >= 200 && $code < 300) ? livepix_find_field($j, ['amount', 'value', 'price', 'total']) : null;
+    $amtCents = $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null;
+    if ($code >= 200 && $code < 300 && $amtCents !== null) {
+        $status = strtolower((string)(livepix_find_field($j, ['status', 'payment_status', 'state']) ?? ''));
+        if ($status === '' && livepix_find_field($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at']) !== null) $status = 'paid';
+        $idRaw = livepix_find_field($j, ['id']);
+        $refRaw = livepix_find_field($j, ['reference', 'external_reference', 'externalReference']);
+        return ['id' => $idRaw !== null ? (string)$idRaw : $paymentId, 'amount_cents' => $amtCents,
+            'reference' => $refRaw !== null ? (string)$refRaw : '',
+            'status' => $status];
     }
     pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
     return null;
@@ -1701,9 +1754,15 @@ function reconcile_pending_order(array $order): bool {
         return false;
     }
     $stt = (string)($pay['status'] ?? '');
-    if ($stt !== '' && !in_array($stt, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) return false;
-    if ($stt === '') return false; // API sem status explícito de pago: nada ativado sem confirmação (sem log por tentativa — a página de confirmação tenta a cada 3s)
-    return activate_paid_order($order, $pid, 'reconciliação nº 344');
+    // Nº 356: se a API devolveu a reference, ela TEM que ser a uniq deste
+    // pedido — reference de outro pedido nunca ativa este.
+    $ref = (string)($pay['reference'] ?? '');
+    if ($ref !== '' && $ref !== (string)($order['uniq'] ?? '')) {
+        pay_log('nº 356: reconciliação recusada — reference da cobrança ' . $pid . ' (' . $ref . ') não é o pedido ' . ($order['uniq'] ?? '?'));
+        return false;
+    }
+    if (!livepix_is_paid_status($stt)) return false; // sem status explícito de pago (lista única nº 356): nada ativado sem confirmação
+    return activate_paid_order($order, $pid, 'reconciliação nº 344/356');
 }
 // ---------- Nº 345 (dono, 27/12): VENDIDO HOJE = LÍQUIDO, COM TESTE ----------
 // (1) LÍQUIDO: o 'Vendido hoje' do admin mostra quanto ficou pro dono,
@@ -1740,8 +1799,13 @@ function reconcile_pending_exclusive(array $buy): bool {
         return false;
     }
     $stt = (string)($pay['status'] ?? '');
-    if ($stt === '' || !in_array($stt, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) return false;
-    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345');
+    $ref = (string)($pay['reference'] ?? '');
+    if ($ref !== '' && $ref !== (string)($buy['uniq'] ?? '')) {
+        pay_log('nº 356: reconciliação do Exclusivo recusada — reference da cobrança ' . $pid . ' (' . $ref . ') não é a compra ' . ($buy['uniq'] ?? '?'));
+        return false;
+    }
+    if (!livepix_is_paid_status($stt)) return false;
+    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345/356');
 }
 function reconcile_recent_pending_sales(): void {
     try {
@@ -1786,7 +1850,7 @@ function livepix_checkout_for_order(array $order): ?string {
     $cur = $st->fetchColumn();
     if ($cur !== false) $order = refresh_pending_order_amount($order, (int)$cur);
     if (!empty($order['checkout_url']) && !empty($order['provider_id'])) return (string)$order['checkout_url'];
-    $pay = livepix_create_payment((int)$order['amount_cents'], site_url('confirmar.php?o=' . urlencode((string)$order['uniq'])));
+    $pay = livepix_create_payment((int)$order['amount_cents'], site_url('confirmar.php?o=' . urlencode((string)$order['uniq'])), (string)$order['uniq']);
     if (!$pay) return null;
     db()->prepare("UPDATE orders SET provider_id=?, checkout_url=? WHERE id=?")
         ->execute([$pay['id'], $pay['url'], (int)$order['id']]);
@@ -1799,7 +1863,7 @@ function livepix_checkout_for_exclusive(array $buy): ?string {
     $cur = $st->fetchColumn();
     if ($cur !== false) $buy = refresh_pending_exclusive_amount($buy, (int)$cur);
     if (!empty($buy['checkout_url']) && !empty($buy['provider_id'])) return (string)$buy['checkout_url'];
-    $pay = livepix_create_payment((int)$buy['amount_cents'], site_url('confirmar-exclusivo.php?o=' . urlencode((string)$buy['uniq'])));
+    $pay = livepix_create_payment((int)$buy['amount_cents'], site_url('confirmar-exclusivo.php?o=' . urlencode((string)$buy['uniq'])), (string)$buy['uniq']);
     if (!$pay) return null;
     db()->prepare("UPDATE exclusive_purchases SET provider_id=?, checkout_url=? WHERE id=?")
         ->execute([$pay['id'], $pay['url'], (int)$buy['id']]);
