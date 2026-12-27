@@ -774,3 +774,21 @@ body:has(.loginpage) .foot{display:none}
 .pw-next{color:#8a6b76}
 .pw-bigbtn{display:block;width:100%;text-align:center;font-size:26px;padding:20px 16px;border-radius:999px;margin-top:22px;line-height:1.25}
 @media (max-width:380px){.pw-title{font-size:29px}.pw-text{font-size:19px}.pw-bigbtn{font-size:23px}}
+
+/* Nº 343: SIMULADOR DE CONVERSA no admin — mesma identidade do admin
+   (nº 296: rosa #e3006a, cartões brancos) com a conversa em estilo
+   WhatsApp (fundo e balões do nº 335). Selo TESTE bem visível. */
+.a343-testepill{background:#241a1e;color:#fff}
+.a343-head{flex-wrap:wrap}
+.a343-mono{font-weight:800;color:#e3006a;font-size:15px}
+.a343-reset{margin:0 0 0 auto}
+.a343-thread{max-height:560px;overflow-y:auto}
+.a343-btn-off{opacity:.75;pointer-events:none}
+.a343-composer{margin-top:12px}
+.a343-composer-label{display:block;font-size:13.5px;font-weight:700;color:#5b4a52;margin-bottom:7px}
+.a343-composer-row{display:flex;gap:9px;align-items:stretch}
+.a343-composer-row textarea{flex:1;min-width:0;box-sizing:border-box;border:1.5px solid #f3c3d8;border-radius:16px;padding:11px 13px;font:inherit;font-size:15px;background:#fff;resize:vertical}
+.a343-composer-row textarea:focus{outline:0;border-color:#e3006a;box-shadow:0 0 0 3px rgba(227,0,106,.14)}
+.a343-send{flex:none;border:0;border-radius:999px;background:linear-gradient(92deg,#fb2b7c,#e3006a);color:#fff;font-size:16px;font-weight:800;padding:10px 22px;cursor:pointer}
+.a343-send:active{opacity:.93}
+@media (max-width:480px){.a343-reset{margin:6px 0 0}.a343-thread{max-height:480px}}

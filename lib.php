@@ -142,6 +142,23 @@ function db(): PDO {
     // conversas, sem esquecer) + origem/força/uso em cada ensinamento:
     // 'dono' (Ensinar), 'joinha' (resposta aprovada vira jeito preferido,
     // reforçado a cada novo joinha igual) e 'naogostei' (correção).
+    // Nº 343 (dono, 27/12): SIMULADOR DE CONVERSA do admin — mensagens
+    // de TESTE em tabela PRÓPRIA (chat_sim_messages), separada de
+    // chat_messages: conversa de simulador NUNCA entra na lista de
+    // conversas reais, nas estatísticas (site_stats) nem na base de
+    // WhatsApps (contacts). Avaliações do simulador ficam em
+    // chat_sim_feedback (message_id da tabela do simulador), mas o
+    // APRENDIZADO que elas geram é o MESMO do chat real: joinha vira
+    // jeito aprovado e não gostei vira ensinamento 'evitar' em
+    // chat_teachings (nº 328/334), valendo na hora pras conversas reais.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_sim_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL,
+        body TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_sim_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER UNIQUE NOT NULL,
+        rating TEXT NOT NULL, reason TEXT DEFAULT '', ai_body TEXT DEFAULT '',
+        user_body TEXT DEFAULT '', teaching_id INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS ai_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
         detail TEXT DEFAULT '', created_at INTEGER NOT NULL)");
@@ -479,6 +496,337 @@ function chat_learn_summary(): array {
     } catch (Throwable $ex) {}
     return $s;
 }
+
+// ---------- Nº 343: SIMULADOR DE CONVERSA (admin, TESTE) ----------
+// O dono conversa com a Débora COMO SE FOSSE um cliente, no admin, e ela
+// responde com a MESMA inteligência do site: mesmos ensinamentos
+// (chat_teachings, nº 328), mesmas falas reprovadas/aprovadas
+// (chat_feedback/chat_learn_from_up, nº 334/342), mesmos termos a evitar,
+// mesmo preço/dias REAIS do admin (plan_price_txt/plan_days_txt, nº 326),
+// mesmas prévias do admin (chat_preview_file/chat_preview2_file) e o
+// mesmo roteiro de venda (prévia -> Sim -> WhatsApp -> senha -> botão,
+// nº 298/309/317). Diferenças DELIBERADAS do simulador, por ser TESTE:
+// (1) mensagens em chat_sim_messages (nunca em chat_messages);
+// (2) cadastro simulado NÃO cria conta (create_account_from_chat NÃO é
+// chamado), NÃO grava contato (contact_save NÃO é chamado) e NÃO gera
+// pedido/Pix; (3) nada aqui chama track_*/funnel — estatística nenhuma.
+function sim_messages(): array {
+    try { return db()->query("SELECT * FROM chat_sim_messages ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: []; }
+    catch (Throwable $ex) { return []; }
+}
+function sim_store(string $sender, string $body, int $ts): int {
+    db()->prepare("INSERT INTO chat_sim_messages (sender, body, created_at) VALUES (?,?,?)")
+        ->execute([$sender, $body, $ts]);
+    return (int)db()->lastInsertId();
+}
+function sim_clear(): void {
+    try {
+        db()->exec("DELETE FROM chat_sim_feedback");
+        db()->exec("DELETE FROM chat_sim_messages");
+    } catch (Throwable $ex) {}
+}
+function sim_feedback_map(array $messageIds): array {
+    $out = [];
+    $ids = array_values(array_filter(array_map('intval', $messageIds), fn($i) => $i > 0));
+    if (!$ids) return $out;
+    try {
+        $st = db()->prepare("SELECT * FROM chat_sim_feedback WHERE message_id IN (" . implode(',', $ids) . ")");
+        $st->execute();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $f) $out[(int)$f['message_id']] = $f;
+    } catch (Throwable $ex) {}
+    return $out;
+}
+function sim_used_bodies(): array {
+    try { return array_map('strval', db()->query("SELECT body FROM chat_sim_messages WHERE sender='debora'")->fetchAll(PDO::FETCH_COLUMN) ?: []); }
+    catch (Throwable $ex) { return []; }
+}
+function sim_pick_fresh(array $candidates): string {
+    $used = sim_used_bodies();
+    $pool = array_values(array_filter($candidates, fn($c) => !in_array($c, $used, true)));
+    if ($pool) return $pool[array_rand($pool)];
+    $base = $candidates[array_rand($candidates)];
+    foreach ([' Me conta mais de você, amor.', ' Fica aqui comigo, tá?', ' Quero saber tudo de você.', ' Não some, amor.', ' Me fala mais, vai.', ' Tô adorando esse papo com você.'] as $suf) {
+        if (!in_array($base . $suf, $used, true)) return $base . $suf;
+    }
+    return 'Amor, tô adorando tanto esse papo com você… me conta mais, vai, quero ficar aqui com você.';
+}
+function sim_last_debora_body(): string {
+    try { return (string)(db()->query("SELECT body FROM chat_sim_messages WHERE sender='debora' ORDER BY id DESC LIMIT 1")->fetchColumn() ?: ''); }
+    catch (Throwable $ex) { return ''; }
+}
+function sim_user_msg_count(): int {
+    try { return (int)db()->query("SELECT COUNT(*) FROM chat_sim_messages WHERE sender='user'")->fetchColumn(); }
+    catch (Throwable $ex) { return 0; }
+}
+function sim_preview_sent(string $which): bool {
+    $sender = $which === '2' ? 'preview2' : 'preview';
+    try { $st = db()->prepare("SELECT COUNT(*) FROM chat_sim_messages WHERE sender=?"); $st->execute([$sender]); return (int)$st->fetchColumn() > 0; }
+    catch (Throwable $ex) { return false; }
+}
+function sim_preview_available(string $which): bool {
+    $f = basename(trim(setting($which === '2' ? 'chat_preview2_file' : 'chat_preview_file', '')));
+    if ($f === '' || $f === '.' || $f === '..') return false;
+    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
+    return !sim_preview_sent($which);
+}
+function sim_send_preview(string $which, int $ts): bool {
+    if (!sim_preview_available($which)) return false;
+    $f = basename(trim(setting($which === '2' ? 'chat_preview2_file' : 'chat_preview_file', '')));
+    sim_store($which === '2' ? 'preview2' : 'preview', $f, $ts);
+    if ($which === '2') {
+        sim_store('debora', 'Essa aqui é só pra você, amor… eu queria que fosse você aqui comigo. No meu site tem muito mais de mim te esperando — faz seu cadastro com seu WhatsApp e uma senha que eu te mostro tudo de pertinho.', $ts + 1);
+    } else {
+        sim_store('debora', 'Aqui tem muito mais do que você imagina, amor… no meu site tem muito mais de mim te esperando. Você gostaria de ver mais?', $ts + 1);
+        sim_store('quick', 'Sim|sim', $ts + 2);
+        $_SESSION['sim_step'] = 'await_sim';
+    }
+    return true;
+}
+function sim_is_acceptance(string $msg): bool {
+    $m = mb_strtolower(trim($msg));
+    $m = strtr($m, ['kero' => 'quero', 'keru' => 'quero', 'mostar' => 'mostra', 'motra' => 'mostra']);
+    return (bool)preg_match('/^(sim|s|quero|quero sim|sim quero|quero ver|quero ver mais|mostra|mostra sim|pode mostrar|manda|pode|claro|com certeza|aham|uhum|ok|tá bom|ta bom|bora|yes|quero amor|quero meu amor)[!. ]*$/iu', $m);
+}
+function sim_last_was_offer(): bool {
+    $l = mb_strtolower(sim_last_debora_body());
+    if ($l === '') return false;
+    foreach (['quer ver', 'gostaria de ver mais', 'quer saber', 'quer que eu continue', 'quer mais', 'quer ver mais', 'te mostrar', 'mostro pra você', 'mostro para você'] as $k) { if (str_contains($l, $k)) return true; }
+    return false;
+}
+function sim_buy_intent(string $msg): bool {
+    $m = mb_strtolower(trim($msg));
+    return (bool)(preg_match('/(quero|vou|bora|desejo|decidi).{0,24}(assinar|comprar|pagar|assinatura)/u', $m)
+        || preg_match('/(como|onde).{0,16}(assino|assin[oa]|compr[oa]|pag[oa])/u', $m)
+        || preg_match('/(me libera|libera pra mim|libera para mim|quero ver tudo|sem borrão|sem borrao|manda o pix|quero o exclusivo)/u', $m)
+        || preg_match('/^(assinar|comprar|pagar|quero|pix|bora|libera)\b/u', $m));
+}
+function sim_daypart(): string {
+    $h = (int)date('G');
+    if ($h < 6) return 'madrugada';
+    if ($h < 12) return 'manha';
+    if ($h < 18) return 'tarde';
+    return 'noite';
+}
+function sim_greetings(): array {
+    switch (sim_daypart()) {
+        case 'manha': return ['Bom dia, meu amor… que bom que você veio falar comigo logo cedo. Como está indo seu dia?', 'Oi, amor… adorei você por aqui de manhã. Me conta, como está sendo sua manhã?', 'Bom dia… tava aqui pensando em você. Como está indo seu dia até agora, amor?'];
+        case 'tarde': return ['Boa tarde, meu amor… que bom que você veio falar comigo. Como está indo seu dia?', 'Oi, amor… adorei você por aqui essa tarde. Me conta, como está sendo sua tarde?', 'Boa tarde… tava aqui pensando em você. Como está indo seu dia até agora, amor?'];
+        case 'noite': return ['Boa noite, meu amor… que bom que você veio falar comigo. Como foi seu dia hoje?', 'Oi, amor… adorei você por aqui essa noite. Me conta, como foi seu dia?', 'Boa noite… tava aqui pensando em você, sozinha. Como foi seu dia hoje, amor?'];
+        default: return ['Oi, meu amor… acordado a essa hora? Que delícia, eu também não tô com sono. Fica comigo um pouquinho?', 'Você por aqui de madrugada, amor… adorei. Me conta, o que você tá fazendo acordado?', 'Hmm, visita de madrugada é a minha preferida, amor… me conta uma coisa sua?'];
+    }
+}
+// Dúvidas do processo no simulador: MESMAS explicações do chat real
+// (nº 294) — senha, número, preço, segurança, conta existente, conteúdo.
+function sim_faq(string $msg, string $step = ''): ?string {
+    $m = mb_strtolower(trim($msg));
+    if (preg_match('/(esqueci|não lembro|nao lembro|já tenho conta|ja tenho conta|já paguei|ja paguei|já sou assinante|ja sou assinante)/u', $m)) {
+        return 'Amor, se você já tem conta aqui, é só tocar em Entrar e colocar seu número + a senha que você criou aqui comigo — seu acesso e suas compras ficam guardados nessa conta. Se você já pagou e ainda não liberou, espera só um pouquinho que a confirmação do Pix cai sozinha; se demorar, entra na sua conta de novo que seu acesso aparece lá.';
+    }
+    if (str_contains($m, 'senha')) {
+        $r = 'Vou te explicar, amor: eu preciso do seu número de WhatsApp e você vai CRIAR uma senha, que é pra você ter acesso aos conteúdos quando entrar. É uma senha nova, criada por você agora, só pra este site — não é a senha do seu WhatsApp, do banco nem de nenhum outro lugar, tá? Ela precisa ter pelo menos 6 caracteres, e depois você entra aqui com o seu número + essa senha.';
+        if ($step === 'ask_password') $r .= ' Pode criar a sua com calma e me mandar aqui, que eu já preparo seu acesso.';
+        elseif ($step === 'ask_phone') $r .= ' Primeiro me manda seu número com DDD, que logo em seguida você cria a sua senha.';
+        return $r;
+    }
+    if (preg_match('/(número|numero|whatsapp|celular|telefone|ddd)/u', $m) && (str_contains($m, '?') || preg_match('/(pra que|para que|por ?que|precisa|quer meu)/u', $m))) {
+        return 'É assim, amor: seu número de WhatsApp com DDD é o seu login aqui — é nele que seu acesso e suas compras ficam guardados, pra você entrar quando quiser, de qualquer aparelho. Eu não mando spam nem ligo pra você, tá? É só pra sua conta funcionar direitinho.';
+    }
+    if (preg_match('/(seguro|segura|confiável|confiavel|golpe|vaza|vazar|privacidade|discreto)/u', $m)) {
+        return 'Pode ficar tranquilo, amor: sua senha fica guardada protegida, ninguém vê suas compras e nada aparece com meu nome na sua fatura — o pagamento é discreto e seu acesso fica só na sua conta. Aqui é só a gente, no nosso cantinho.';
+    }
+    if (preg_match('/(o que tem|que tem (lá|la|aí|ai|no)|o que (eu )?vou ver|o que (eu )?vejo|conteúdo|conteudo|quantas fotos|quantos vídeos|quantos videos)/u', $m)) {
+        return 'Lá dentro, amor, você vê tudo meu sem borrão e sem cadeado: minhas fotos e meus vídeos completinhos, que aqui fora ficam só no gostinho. Assinando, são ' . plan_days_txt() . ' com tudo liberado pra você, pra ver quando quiser, no seu celular. E o meu Exclusivo é uma parte separada, com o que eu guardo de mais especial, liberado item por item.';
+    }
+    if (preg_match('/(como funciona|como é|como e |funciona)/u', $m) && (str_contains($m, '?') || preg_match('/^(como)/u', $m))) {
+        return 'Funciona assim, amor: a gente conversa aqui, você faz seu cadastro com seu WhatsApp e uma senha que você cria, assina por ' . plan_price_txt() . ' e libera ' . plan_days_txt() . ' comigo, vendo tudo de pertinho, sem borrão, quando quiser. Rapidinho e discreto.';
+    }
+    return null;
+}
+function sim_tease_words(int $turn): string {
+    $a = [
+        'Quer ver, amor? Imagina eu bem de pertinho, olhando pra você, do jeitinho que você tá pensando agora… é assim que eu fico quando tô à vontade.',
+        'Eu te mostro com palavras por enquanto, tá? Pensa em mim chegando bem perto, falando baixinho no seu ouvido… quer que eu continue descrevendo?',
+        'Hmm, você quer ver mesmo, né? O que eu guardo é bem mais do que aparece por fora… fica comigo aqui que eu vou te provocando aos pouquinhos.',
+        'Tá curioso, né, amor? Eu adoro isso… imagina minha mão pertinho, meu olhar só pra você. Quer que eu te conte mais?',
+        'Você me pede assim e eu fico toda boba… o que eu tenho guardado é só pra quem chega bem pertinho de mim. Quer ver?',
+        'Imagina, amor: eu bem pertinho de você, olhando nos seus olhos, falando baixinho só pra você ouvir… é assim que eu fico com quem me deixa com vontade. Quer que eu continue?',
+    ];
+    $r = sim_pick_fresh($a);
+    if ($turn >= 4) $r .= ' E olha, amor: de verdade mesmo, sem borrão e sem pressa, é só pra quem tá comigo — me diz "quero" que eu te libero ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . '.';
+    return $r;
+}
+// Resposta da Débora no simulador — espelha debora_reply()/core do
+// chat.php na mesma ordem: trava de segurança, ensinamento do dono,
+// dúvida do processo, contexto, saudação por horário, provocação e
+// oferta gradual por turno; no fim, termos a evitar + fala reprovada.
+function sim_reply(string $msg, int $turn = 1, string $step = ''): string {
+    $mLow = mb_strtolower(trim($msg));
+    $refuse = 'Isso eu não converso, amor. Comigo é só papo de adulto, tá? Me conta outra coisa de você.';
+    foreach (['menor', 'criança', 'crianca', 'adolescente', 'infantil', 'colegial', 'underage', 'loli', 'de menor', 'novinha de', 'novinho de'] as $bad) {
+        if (str_contains($mLow, $bad)) return $refuse;
+    }
+    if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $mLow)) return $refuse;
+    try { $learned = chat_learned_reply($msg); } catch (Throwable $ex) { $learned = null; }
+    if ($learned !== null && $learned !== '') {
+        try { if (chat_reply_is_downvoted($learned)) $learned = null; } catch (Throwable $ex) {}
+    }
+    if ($learned !== null && $learned !== '') {
+        try { ai_event('uso_aprendizado', 'Simulador (TESTE): ela usou um aprendizado salvo: "' . mb_substr($learned, 0, 120) . '"'); } catch (Throwable $ex) {}
+        return $learned;
+    }
+    $faq = sim_faq($msg, $step);
+    if ($faq !== null) $r = $faq;
+    elseif (preg_match('/(cansad|exausto|estressad)/u', $mLow)) $r = sim_pick_fresh(['Você cansado assim e ainda veio falar comigo, amor? Isso me deixa toda derretida… relaxa aqui comigo, me conta como foi seu dia que eu te faço companhia até passar.', 'Ai, amor, dá pra sentir seu cansaço daqui… fica comigo um pouquinho, sem pressa, que eu te distraio e te deixo bem melhor, tá?']);
+    elseif (preg_match('/(sozinho|solidão|solidao|carente)/u', $mLow)) $r = sim_pick_fresh(['Sozinho, amor? Então deixa eu te fazer companhia de verdade… fica comigo aqui, me conta de você, que eu não vou a lugar nenhum.', 'Não fica sozinho não, amor… eu tô aqui, toda sua atenção agora. Me conta o que você tá sentindo, de verdade.']);
+    elseif (preg_match('/(você é linda|voce e linda|que linda|muito linda|gostosa|linda demais|maravilhosa|perfeita)/u', $mLow)) $r = sim_pick_fresh(['Você falando assim de mim me deixa toda boba e com vontade de te mostrar mais, amor… quer ver? Me pede do jeitinho certo, vai.', 'Ai, amor, elogio seu mexe comigo de verdade… se você gosta assim de longe, imagina me vendo de pertinho, todo dia. Quer? Me diz "quero".']);
+    elseif (preg_match('/(vou pensar|penso depois|depois eu vejo|agora não|agora nao|deixa pra depois|mais tarde)/u', $mLow)) $r = sim_pick_fresh(['Pensa com carinho, amor… mas pensa sabendo disso: são ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . ', me vendo de pertinho todo dia, e esse nosso papo gostoso não precisa ficar só nas palavras. Quando decidir, me diz "quero" que eu preparo tudo pra você na hora, tá?', 'Tá bom, amor, sem pressa nenhuma… só não some de mim, tá? Enquanto você pensa, fica comigo mais um pouquinho — e quando quiser me ver de verdade, são ' . plan_days_txt() . ' por ' . plan_price_txt() . ', é só me dizer "quero".']);
+    elseif (preg_match('/(tá caro|ta caro|muito caro|sem dinheiro|sem grana|apertado)/u', $mLow)) $r = sim_pick_fresh(['Amor, eu entendo, de verdade… por isso pensa assim: é ' . plan_price_txt() . ' por ' . plan_days_txt() . ' inteiros comigo, todo dia, de pertinho, sem borrão — é meu carinho e meu conteúdo todinho pra você nesse tempo todo. Se fizer sentido pra você, me diz "quero" que eu preparo seu acesso com o maior carinho.']);
+    elseif (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $mLow)) $r = sim_pick_fresh(sim_greetings());
+    elseif (preg_match('/(exclusivo)/u', $mLow)) $r = $turn < 4 ? 'Meu Exclusivo é onde eu guardo o que não mostro pra todo mundo, amor… fica mais um pouquinho comigo aqui que eu te conto melhor. Quer saber o que tem lá?' : 'OFFER_EXCLUSIVE';
+    elseif (preg_match('/(foto|vídeo|video|conteúdo|conteudo|ver|mostra|manda)/u', $mLow)) $r = 'TEASE_WORDS';
+    elseif (preg_match('/(preç|prec|valor|plano|quanto custa|quanto é|quanto e)/u', $mLow)) $r = 'OFFER_SUB';
+    elseif ($turn <= 2) $r = sim_pick_fresh(['Hmm, gostei… me conta mais de você, amor. De onde você é?', 'Você tem um jeitinho que me deixou curiosa… me fala mais de você.', 'Adoro conversar assim, sem pressa… me conta, o que você mais gosta em mim?', 'Que delícia de papo… fica aqui comigo mais um pouco e me conta de você.', 'Tô gostando de você, amor… me fala uma coisa que ninguém sabe de você?']);
+    elseif ($turn <= 4) $r = sim_pick_fresh(['Você tá me deixando com vontade de te mostrar mais, amor… quer ver? Eu descrevo pra você: é bem de pertinho, do jeitinho que você imagina…', 'Se você soubesse o que eu fico pensando quando converso assim com você… quer que eu te conte?', 'Hmm… tá esquentando esse papo, né? Tenho umas coisinhas guardadas que não mostro pra qualquer um… quer ver?', 'Adoro quando você fala assim comigo… me dá vontade de te provocar mais. Quer ver o que eu guardo só pra quem tá bem pertinho de mim?']);
+    else $r = sim_pick_fresh(['Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por ' . plan_days_txt() . '… por ' . plan_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.', 'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.', 'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . '.']);
+    if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
+        try { if (chat_reply_uses_avoided($r)) { ai_event('autocorrecao', 'Simulador (TESTE): resposta com termo que o dono mandou evitar foi trocada na hora.'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
+        try { if (chat_reply_is_downvoted($r)) { ai_event('autocorrecao', 'Simulador (TESTE): resposta igual a uma reprovada (não gostei) foi trocada na hora.'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
+        if (in_array($r, sim_used_bodies(), true)) {
+            $r = sim_pick_fresh(['Hmm, gostei disso, amor… me conta mais, quero saber tudo de você.', 'Você fala assim e me deixa toda curiosa… continua, amor.', 'Adoro esse papo com você… me fala mais de você, sem pressa.', 'Tá tão gostoso conversar com você, amor… me conta outra coisa sua.']);
+        }
+    }
+    return $r;
+}
+// Começo do cadastro SIMULADO (após o Sim da prévia): Prévia 2 de
+// fechamento (se houver) + pedido de WhatsApp — sem criar nada real.
+function sim_start_signup(int $ts): void {
+    $_SESSION['sim_step'] = 'ask_phone';
+    $off = sim_send_preview('2', $ts) ? 2 : 0;
+    sim_store('debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $ts + $off);
+}
+// Fluxo COMPLETO de uma mensagem do dono-as-cliente no simulador —
+// espelha o fluxo do chat.php (prévia/Sim/cadastro/oferta), mas tudo
+// em chat_sim_messages e na sessão sim_*: NUNCA cria conta, contato,
+// pedido ou estatística. Cadastro "concluído" aqui é só encenação
+// marcada TESTE, com botão desabilitado (não navega pra lugar nenhum).
+function sim_handle_message(string $rawMsg): void {
+    $msg = mb_substr(trim($rawMsg), 0, 1000);
+    if ($msg === '') return;
+    $now = time();
+    $step = (string)($_SESSION['sim_step'] ?? '');
+    // Conversa vazia ganha a mesma abertura do site, gravada no TESTE.
+    if (!sim_messages()) sim_store('debora', 'Oi meu amor', $now - 2);
+    // Esperando o Sim da prévia: aceite digitado = mesmo efeito do botão.
+    if ($step === 'await_sim') {
+        if (sim_is_acceptance($msg)) {
+            sim_store('user', $msg, $now);
+            sim_start_signup($now + 1);
+            return;
+        }
+        unset($_SESSION['sim_step']); $step = '';
+    }
+    // Etapa do WhatsApp (simulada).
+    if ($step === 'ask_phone') {
+        if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la|não quero|nao quero)/iu', $msg)) {
+            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
+            sim_store('user', $msg, $now);
+            sim_store('debora', 'Sem problema, amor… a gente continua conversando por aqui, sem pressa. Me conta mais de você.', $now + 1);
+            return;
+        }
+        $phone = preg_replace('/\D/', '', $msg);
+        if (strlen($phone) === 0) {
+            $faq0 = sim_faq($msg, 'ask_phone');
+            sim_store('user', $msg, $now);
+            if ($faq0 !== null) {
+                sim_store('debora', $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?', $now + 1);
+                return;
+            }
+            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
+            $turn0 = sim_user_msg_count();
+            $r = sim_reply($msg, $turn0, '');
+            if ($r === 'TEASE_WORDS') { if (!sim_send_preview('1', $now + 1)) sim_store('debora', sim_tease_words($turn0), $now + 1); }
+            elseif ($r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
+                sim_store('debora', 'É ' . plan_price_txt() . ' por ' . plan_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
+                sim_store('pay', 'Assinar — ' . plan_price_txt() . '|teste', $now + 2);
+            } else sim_store('debora', $r, $now + 1);
+            return;
+        }
+        sim_store('user', $msg, $now);
+        if (strlen($phone) < 10 || strlen($phone) > 13) {
+            sim_store('debora', 'Amor, me manda seu número de celular com DDD, só os números assim: 85 99999-9999. É nele que seu acesso fica guardado.', $now + 1);
+        } else {
+            // TESTE: o número fica SÓ na sessão do simulador — nunca
+            // vira conta (users) nem contato da base (contacts, nº 331).
+            $_SESSION['sim_phone'] = $phone;
+            $_SESSION['sim_step'] = 'ask_password';
+            sim_store('debora', 'Agora cria uma senha. Assim você fica seguro e essas fotos não vazam pra ninguém. Cria uma senha nova, só pra entrar aqui no meu site, com pelo menos 6 caracteres, tá?', $now + 1);
+        }
+        return;
+    }
+    // Etapa da senha (simulada): pergunta NÃO é senha (nº 294); senha
+    // digitada NUNCA entra no histórico (só a máscara, igual ao site).
+    if ($step === 'ask_password') {
+        $lowRaw = mb_strtolower(trim($msg));
+        $isQuestion = str_contains($lowRaw, '?')
+            || (bool)preg_match('/^(que|qual|quais|como|por ?que|pra que|para que|o que|explica|me explica|não entendi|nao entendi|como assim)\b/iu', $lowRaw)
+            || sim_faq($msg, 'ask_password') !== null;
+        if ($isQuestion && !preg_match('/(cancel|desist)/iu', $msg)) {
+            sim_store('user', $msg, $now);
+            $faqP = sim_faq($msg, 'ask_password') ?? sim_faq('senha', 'ask_password');
+            sim_store('debora', (string)$faqP, $now + 1);
+            return;
+        }
+        sim_store('user', '•••••••• (senha criada)', $now);
+        if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la)/iu', $msg)) {
+            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
+            sim_store('debora', 'Tá bem, amor, cancelei por aqui. A gente continua conversando por aqui, sem pressa.', $now + 1);
+            return;
+        }
+        if (mb_strlen($msg) < 6) {
+            sim_store('debora', 'Essa ficou curtinha, amor. Cria uma senha nova com pelo menos 6 caracteres, só pra entrar aqui no meu site, e me manda de novo.', $now + 1);
+            return;
+        }
+        unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
+        // TESTE: nenhuma conta é criada de verdade — só a encenação das
+        // falas do nº 309 + o botão simulado desabilitado na tela.
+        sim_store('debora', 'Pronto, amor! Seu cadastro foi concluído e sua conta já está criada. Sempre que você for entrar nesse site, você coloca o seu WhatsApp e essa senha, tá? É assim que você entra na sua conta. Toca no botão aqui embaixo que você já entra direto nela, logado, pra acessar meu conteúdo e assinar por lá — é rapidinho.', $now + 1);
+        sim_store('pay', 'Entrar na minha conta|teste', $now + 2);
+        return;
+    }
+    // Aceite avança (nº 308/316 do site): com prévia já enviada, começa
+    // o cadastro; sem prévia, manda a prévia na primeira oportunidade.
+    if (sim_is_acceptance($msg) && (sim_preview_sent('1') || sim_last_was_offer())) {
+        sim_store('user', $msg, $now);
+        if (sim_preview_sent('1')) sim_start_signup($now + 1);
+        elseif (!sim_send_preview('1', $now + 1)) sim_start_signup($now + 1);
+        return;
+    }
+    if (sim_is_acceptance($msg) && sim_preview_available('1')) {
+        sim_store('user', $msg, $now);
+        sim_send_preview('1', $now + 1);
+        return;
+    }
+    sim_store('user', $msg, $now);
+    $intent = sim_buy_intent($msg);
+    if ($intent && sim_preview_available('1')) { sim_send_preview('1', $now + 1); return; }
+    if ($intent) { sim_start_signup($now + 1); return; }
+    $turn = sim_user_msg_count();
+    $reply = sim_reply($msg, $turn, $step);
+    if ($reply === 'TEASE_WORDS') {
+        if (!sim_send_preview('1', $now + 1)) sim_store('debora', sim_tease_words($turn), $now + 1);
+    } elseif ($reply === 'OFFER_SUB') {
+        sim_store('debora', 'É ' . plan_price_txt() . ' por ' . plan_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
+        sim_store('pay', 'Assinar — ' . plan_price_txt() . '|teste', $now + 2);
+    } elseif ($reply === 'OFFER_EXCLUSIVE') {
+        sim_store('debora', 'E tem uma coisinha no meu Exclusivo que não vai pro feed, amor… imagina só, é o que eu guardo de mais especial. Fica de olho nele lá no meu perfil.', $now + 1);
+        sim_store('pay', 'Ver meu Exclusivo|teste', $now + 2);
+    } else {
+        sim_store('debora', $reply, $now + 1);
+        $rl = mb_strtolower($reply);
+        if ($turn >= 3 || str_contains($rl, 'quer ver') || str_contains($rl, 'te mostrar')) sim_send_preview('1', $now + 2);
+    }
+}
+
 // AUTOCORREÇÃO DO SITE (igual à Central): roda sozinha (1x/hora, chamada
 // no fim de db()) ou na hora pelo botão do admin ($force). Corrige SÓ o
 // que dá pra resolver sem o dono, registra cada correção em ai_events e
