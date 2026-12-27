@@ -426,7 +426,26 @@ function debora_faq_reply(string $msg, string $step = ''): ?string {
     }
     return null;
 }
+// Nº 328 (dono, 27/12): ENSINAMENTOS do dono valendo na IA — antes das
+// respostas do motor, a fala ENSINADA pro assunto da mensagem entra
+// (chat_learned_reply, lib.php); depois, qualquer resposta que use um
+// termo que o dono mandou EVITAR é trocada por uma fala segura. A recusa
+// de segurança (menor de idade etc.) continua ACIMA de qualquer ensino.
 function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $user = null): string {
+    $mLow = mb_strtolower(trim($msg));
+    foreach (['menor', 'criança', 'crianca', 'adolescente', 'infantil', 'colegial', 'underage', 'loli', 'de menor', 'novinha de', 'novinho de'] as $bad) {
+        if (str_contains($mLow, $bad)) return debora_reply_core($msg, $turn, $step, $user);
+    }
+    if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $mLow)) return debora_reply_core($msg, $turn, $step, $user);
+    try { $learned = chat_learned_reply($msg); } catch (Throwable $ex) { $learned = null; }
+    if ($learned !== null && $learned !== '') return $learned;
+    $r = debora_reply_core($msg, $turn, $step, $user);
+    if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
+        try { if (chat_reply_uses_avoided($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
+    }
+    return $r;
+}
+function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array $user = null): string {
     // Nº 291 (dono, 26/12) — ajusta os nº 278/284/289: a conversa começa
     // NATURAL e carinhosa, sem oferecer nada de cara. A provocação é nas
     // PALAVRAS dela: ela fala, provoca, diz 'quer ver?' e descreve — NADA

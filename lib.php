@@ -89,6 +89,15 @@ function db(): PDO {
         guest_key TEXT DEFAULT '', step TEXT DEFAULT '', phone TEXT DEFAULT '',
         buy_type TEXT DEFAULT '', buy_id INTEGER DEFAULT 0,
         updated_at INTEGER DEFAULT 0)");
+    // Nº 328 (dono, 27/12): ENSINAMENTOS do dono pra IA do chat — cada
+    // ensinamento é ANALISADO ao salvar (chat_teach_analyze) e guardado
+    // já como REGRA estruturada (categoria, modo, gatilhos e fala), nunca
+    // como texto cru solto: é a regra que o motor do chat consulta.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_teachings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, raw TEXT NOT NULL,
+        category TEXT DEFAULT 'geral', mode TEXT DEFAULT 'regra',
+        rule TEXT NOT NULL, triggers TEXT DEFAULT '', fala TEXT DEFAULT '',
+        active INTEGER DEFAULT 1, created_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Nº 323 (dono, 27/12): SININHO DO DONO de verdade — tabela DURÁVEL de
@@ -207,6 +216,84 @@ function setting(string $k, string $def = ''): string {
 }
 function set_setting(string $k, string $v): void {
     db()->prepare("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")->execute([$k, $v]);
+}
+// ---------- Nº 328: ENSINAR — análise do ensinamento e uso pela IA ----------
+// O dono escreve em linguagem natural no admin; o sistema ANALISA aqui:
+// (1) classifica o ASSUNTO (categoria); (2) descobre o TIPO — fala pronta
+// entre aspas vira a resposta dela quando o assunto aparecer, proibição
+// ("nunca/não fale X") vira termo que as respostas dela evitam, o resto
+// vira regra de comportamento da categoria; (3) extrai os GATILHOS
+// (palavras-chave do assunto) que ligam o ensinamento às mensagens;
+// (4) monta a REGRA legível que o admin mostra e o chat obedece.
+function chat_norm_txt(string $s): string {
+    $s = mb_strtolower(trim($s));
+    $map = ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n'];
+    return strtr($s, $map);
+}
+function chat_teach_analyze(string $raw): array {
+    $raw = trim(preg_replace('/\s+/u', ' ', $raw));
+    $n = chat_norm_txt($raw);
+    $cats = [
+        'preço e venda' => ['preco', 'valor', 'quanto', 'pix', 'pagar', 'pagamento', 'assinar', 'assinatura', 'plano', 'vender', 'venda', 'oferta', 'oferecer', 'comprar'],
+        'cadastro e conta' => ['senha', 'numero', 'whatsapp', 'celular', 'cadastro', 'cadastrar', 'conta', 'login', 'entrar'],
+        'conteúdo e exclusivo' => ['foto', 'video', 'conteudo', 'exclusivo', 'previa', 'mostrar', 'mostra', 'ver tudo'],
+        'segurança e privacidade' => ['seguro', 'seguranca', 'privacidade', 'discreto', 'discreta', 'dados', 'vazar', 'confiavel'],
+        'saudação e abertura' => ['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'chegar', 'abertura', 'comecar', 'inicio'],
+        'limites e recusa' => ['menor', 'recusar', 'recusa', 'limite', 'proibido', 'nao pode', 'nunca pode'],
+        'tom e jeito de falar' => ['tom', 'carinhosa', 'carinhoso', 'provocante', 'sedutora', 'jeito', 'falar', 'responder', 'resposta', 'amor', 'apelido'],
+    ];
+    $category = 'comportamento geral'; $best = 0;
+    foreach ($cats as $cat => $words) { $score = 0; foreach ($words as $w) if (str_contains($n, $w)) $score++; if ($score > $best) { $best = $score; $category = $cat; } }
+    // Fala pronta: trecho entre aspas (retas, curvas ou simples) com tamanho de fala.
+    $fala = '';
+    if (preg_match('/["“]([^"”]{10,400})["”]/u', $raw, $mm) || preg_match("/'([^']{10,400})'/u", $raw, $mm)) $fala = trim($mm[1]);
+    // Proibição: termo depois de nunca/não fale/não use/não diga/evite/jamais.
+    $avoid = '';
+    if (preg_match('/(?:nunca|jamais|evite|não fale|nao fale|não use|nao use|não diga|nao diga|não chama|nao chama|não chamar|nao chamar)\s+(?:de\s+|a\s+|o\s+)?([^,.;]{2,60})/iu', $raw, $mm)) $avoid = trim($mm[1]);
+    $mode = $fala !== '' ? 'fala' : ($avoid !== '' ? 'evitar' : 'regra');
+    // Gatilhos: palavras do assunto (fora da fala citada), sem stopwords.
+    $stop = ['quando','sobre','para','pela','pelo','dela','dele','dela','quero','quer','fala','falar','fale','diga','disser','perguntar','pergunta','mandar','manda','mande','deve','devem','sempre','nunca','muito','muita','mais','menos','assim','isso','esse','essa','este','esta','aquele','comigo','amor','debora','site','chat','conversa','pessoa','pessoas','homem','cliente','clientes','entao','porque','tambem','ainda','agora','depois','antes','coisa','coisas','jeito','forma','toda','todo','todas','todos','outra','outro','fazer','faz','feita','usar','usa','use','dizer','conta','fala'];
+    $srcWords = $fala !== '' ? chat_norm_txt(str_replace($fala, ' ', $raw)) : $n;
+    preg_match_all('/[a-z0-9]{4,}/u', $srcWords, $wm);
+    $triggers = [];
+    foreach ($wm[0] as $w) { if (!in_array($w, $stop, true) && !in_array($w, $triggers, true)) $triggers[] = $w; if (count($triggers) >= 8) break; }
+    $clean = mb_strtoupper(mb_substr($raw, 0, 1)) . mb_substr($raw, 1);
+    if (!preg_match('/[.!?]$/u', $clean)) $clean .= '.';
+    if ($mode === 'fala') $rule = 'Quando a conversa tocar em ' . ($triggers ? implode(', ', array_slice($triggers, 0, 4)) : $category) . ', ela responde com a fala ensinada: "' . $fala . '"';
+    elseif ($mode === 'evitar') $rule = 'Ela nunca usa nas respostas: "' . $avoid . '" (ensinamento de ' . $category . '). Ensinamento do dono: ' . $clean;
+    else $rule = 'Comportamento aprendido (' . $category . '): ' . $clean;
+    return ['category' => $category, 'mode' => $mode, 'rule' => $rule, 'triggers' => implode(' ', $triggers), 'fala' => $fala, 'avoid' => $avoid];
+}
+function chat_teachings_active(): array {
+    try { return db()->query("SELECT * FROM chat_teachings WHERE active=1 ORDER BY id")->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $ex) { return []; }
+}
+// Fala ensinada que combina com a mensagem da pessoa (gatilhos em comum).
+function chat_learned_reply(string $msg): ?string {
+    $n = ' ' . chat_norm_txt($msg) . ' ';
+    preg_match_all('/[a-z0-9]{3,}/u', $n, $wm); $words = array_unique($wm[0]);
+    foreach (chat_teachings_active() as $t) {
+        if (($t['mode'] ?? '') !== 'fala' || trim((string)$t['fala']) === '') continue;
+        $tr = array_filter(explode(' ', (string)$t['triggers']));
+        if (!$tr) continue;
+        $hits = count(array_intersect($tr, $words));
+        $need = count($tr) === 1 ? 1 : 2;
+        if ($hits >= $need) return (string)$t['fala'];
+    }
+    return null;
+}
+// Termos que os ensinamentos mandaram EVITAR nas respostas dela.
+function chat_learned_avoid_terms(): array {
+    $out = [];
+    foreach (chat_teachings_active() as $t) {
+        if (($t['mode'] ?? '') !== 'evitar') continue;
+        if (preg_match('/nunca usa nas respostas: "([^"]+)"/u', (string)$t['rule'], $mm)) $out[] = chat_norm_txt($mm[1]);
+    }
+    return $out;
+}
+function chat_reply_uses_avoided(string $reply): bool {
+    $n = chat_norm_txt($reply);
+    foreach (chat_learned_avoid_terms() as $term) { if ($term !== '' && str_contains($n, $term)) return true; }
+    return false;
 }
 // Pedido nº 285 (dono, 26/12): FORMATOS liga/desliga no site inteiro.
 // Caixinhas no admin: VÍDEO (format_video_enabled) e IMAGEM/foto

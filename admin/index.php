@@ -232,6 +232,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             if ($has2) $savePrevSlot('chat_preview2_file', 'preview2_file', 'preview2_post_id', 'chatprev2', 'Prévia 2');
             if (!$has1 && !$has2) $errMsg = 'Escolha pelo menos uma foto: envie um arquivo novo ou selecione uma foto já publicada (Prévia 1 e/ou Prévia 2).';
         }
+    } elseif ($a === 'teach') {
+        // Nº 328: ENSINAR — o dono escreve, o sistema ANALISA
+        // (chat_teach_analyze: categoria, tipo, gatilhos e regra) e
+        // guarda a REGRA estruturada, que a IA do chat passa a obedecer
+        // na hora (fala ensinada por assunto + termos a evitar).
+        $teachTxt = trim((string)($_POST['teaching'] ?? ''));
+        if (mb_strlen($teachTxt) < 10) $errMsg = 'Escreva o ensinamento com um pouquinho mais de detalhe (pelo menos 10 letras) pra IA entender o que aprender.';
+        else {
+            $an = chat_teach_analyze(mb_substr($teachTxt, 0, 1000));
+            db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at) VALUES (?,?,?,?,?,?,1,?)")
+                ->execute([mb_substr($teachTxt, 0, 1000), $an['category'], $an['mode'], $an['rule'], $an['triggers'], $an['fala'], time()]);
+            $msg = 'Ensinamento aprendido e já valendo na conversa: ' . $an['rule'];
+        }
+    } elseif ($a === 'teach_del') {
+        db()->prepare("DELETE FROM chat_teachings WHERE id=?")->execute([(int)$_POST['id']]);
+        $msg = 'Ensinamento apagado. A IA para de usar essa regra na hora.';
     } elseif ($a === 'formats') {
         // Nº 285: caixinhas VÍDEO e IMAGEM — vale na hora, só exibição.
         set_setting('format_video_enabled', !empty($_POST['fmt_video']) ? '1' : '0');
@@ -305,7 +321,37 @@ $revenue = (int)db()->query("SELECT COALESCE(SUM(o.amount_cents),0) FROM orders 
 $plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_ASSOC);
 $posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
-$chats = db()->query("SELECT cm.*, u.phone FROM chat_messages cm JOIN users u ON u.id=cm.user_id ORDER BY cm.id DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
+// Nº 328: CONVERSAS SEPARADAS POR APARELHO/PESSOA — cada conta
+// (user_id) é UMA conversa e cada visitante sem conta é UMA conversa
+// por APARELHO (guest_key, a chave daquele navegador/aparelho). Nada
+// misturado: a lista agrupa por essa chave e o detalhe (?conv=) abre
+// o histórico INTEIRO só daquela conversa, em ordem.
+$convRows = db()->query("SELECT ck, user_id, guest_key, COUNT(*) AS n, MIN(created_at) AS fa, MAX(created_at) AS la FROM (SELECT *, CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END AS ck FROM chat_messages) GROUP BY ck ORDER BY la DESC")->fetchAll(PDO::FETCH_ASSOC);
+$userPhones = [];
+foreach (db()->query("SELECT id, phone FROM users")->fetchAll(PDO::FETCH_ASSOC) as $uu) $userPhones[(int)$uu['id']] = (string)$uu['phone'];
+$convs328 = [];
+$devNum = 0;
+$convRowsByFirst = $convRows; usort($convRowsByFirst, fn($x, $y) => (int)$x['fa'] <=> (int)$y['fa']);
+$devNumByKey = [];
+foreach ($convRowsByFirst as $cr) if (str_starts_with((string)$cr['ck'], 'g-')) $devNumByKey[(string)$cr['ck']] = ++$devNum;
+foreach ($convRows as $cr) {
+    $ck = (string)$cr['ck'];
+    $lst = db()->prepare("SELECT sender, body FROM chat_messages WHERE (CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END)=? ORDER BY id DESC LIMIT 1");
+    $lst->execute([$ck]); $lastM = $lst->fetch(PDO::FETCH_ASSOC);
+    $isUser = (int)$cr['user_id'] > 0;
+    $label = $isUser ? ($userPhones[(int)$cr['user_id']] ?? ('Conta #' . (int)$cr['user_id'])) : ('Aparelho ' . ($devNumByKey[$ck] ?? 1) . (((string)$cr['guest_key']) !== '' ? ' (final ' . e(mb_substr((string)$cr['guest_key'], -6)) . ')' : ''));
+    $convs328[] = ['ck' => $ck, 'label' => $label, 'is_user' => $isUser, 'n' => (int)$cr['n'], 'fa' => (int)$cr['fa'], 'la' => (int)$cr['la'], 'last' => $lastM];
+}
+$convSel = (string)($_GET['conv'] ?? '');
+$convDetail = null; $convDetailLabel = '';
+if ($convSel !== '' && preg_match('/^(u-\d+|g-[a-f0-9]{6,64}|g-sem-chave)$/', $convSel)) {
+    foreach ($convs328 as $cv) if ($cv['ck'] === $convSel) $convDetailLabel = $cv['label'];
+    if (str_starts_with($convSel, 'u-')) { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY id ASC"); $st->execute([(int)substr($convSel, 2)]); }
+    elseif ($convSel === 'g-sem-chave') { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND COALESCE(guest_key,'')='' ORDER BY id ASC"); $st->execute(); }
+    else { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC"); $st->execute([substr($convSel, 2)]); }
+    $convDetail = $st->fetchAll(PDO::FETCH_ASSOC);
+}
+$teachings328 = chat_teachings_active();
 // ===== Nº 296 (dono, 26/12): ADMIN EM ABAS no design APROVADO =====
 // Visão geral e Conteúdo IDÊNTICAS às imagens de referência
 // (debora-design-admin-inicial.webp / debora-design-admin-conteudo.webp).
@@ -402,6 +448,7 @@ echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab on" data-atab="geral">' . $iHome . '<span>Visão geral</span></button>'
    . '<button type="button" class="a296-tab" data-atab="conteudo">' . $iImg . '<span>Conteúdo</span></button>'
    . '<button type="button" class="a296-tab" data-atab="assinantes">' . $iPeople . '<span>Assinantes</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="conversas">' . $iChatIc . '<span>Conversas</span></button>'
    . '<button type="button" class="a296-tab" data-atab="perfil">' . $iPerson . '<span>Perfil</span></button>'
    . '<button type="button" class="a296-tab" data-atab="config">' . $iGear . '<span>Configurações</span></button></nav>';
 
@@ -546,9 +593,38 @@ $reminders = db()->query("SELECT r.*, u.phone FROM reminders r JOIN users u ON u
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iClock . '</span><h2>Lembretes de vencimento (WhatsApp)</h2></div>';
 if (!$reminders) echo '<p>Nenhum lembrete gerado ainda.</p>';
 foreach ($reminders as $r) echo '<p class="a296-row"><strong>' . e($r['phone']) . '</strong><span>' . ($r['kind'] === 'd3' ? '3 dias antes' : 'dia do vencimento') . '</span><span>vence ' . date('d/m/Y', (int)$r['sub_until']) . '</span><strong>' . e($r['status']) . '</strong></p>';
-echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas do bate-papo</h2></div>';
-if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';
-foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['sender'] === 'preview' ? '[foto da Prévia 1 enviada: ' . $cm['body'] . ']' : ($cm['sender'] === 'preview2' ? '[foto da Prévia 2 (fechamento) enviada: ' . $cm['body'] . ']' : $cm['body'])) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas do bate-papo</h2></div>'
+   . '<p>As conversas agora ficam <strong>separadas por pessoa/aparelho</strong> na aba Conversas — cada pessoa (ou cada aparelho) é uma conversa própria, com o histórico inteiro dela.</p>'
+   . '<p><button type="button" class="a296-mini" data-goto="conversas">Abrir a aba Conversas &rsaquo;</button></p></div></section>';
+
+// ---------- ABA CONVERSAS (nº 328: separadas por aparelho/pessoa + Ensinar) ----------
+echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
+   . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela.</p>';
+if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
+foreach ($convs328 as $cv) {
+    $lastTxt = '';
+    if ($cv['last']) $lastTxt = $cv['last']['sender'] === 'preview' ? '[foto da Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[foto da Prévia 2 enviada]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 90, '…')));
+    echo '<p class="a296-row a328-conv"><a class="a328-conv-link" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '"><strong>' . e($cv['label']) . '</strong><span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante (sem cadastro)') . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . ' · começou ' . date('d/m H:i', $cv['fa']) . ' · última ' . date('d/m H:i', $cv['la']) . '</span><span class="a328-last">' . e($lastTxt) . '</span></a></p>';
+}
+echo '</div>';
+if ($convDetail !== null) {
+    echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2><a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
+       . '<p class="hint">Histórico inteiro desta conversa, em ordem — só desta pessoa/aparelho, sem misturar com as outras.</p><div class="a328-thread">';
+    if (!$convDetail) echo '<p>Nenhuma mensagem nesta conversa.</p>';
+    foreach ($convDetail as $cm) {
+        $who = $cm['sender'] === 'user' ? 'Pessoa' : 'Débora';
+        $body = $cm['sender'] === 'preview' ? '[foto da Prévia 1 enviada: ' . $cm['body'] . ']' : ($cm['sender'] === 'preview2' ? '[foto da Prévia 2 (fechamento) enviada: ' . $cm['body'] . ']' : $cm['body']);
+        echo '<p class="a328-msg ' . ($cm['sender'] === 'user' ? 'a328-msg-u' : 'a328-msg-d') . '"><strong>' . $who . '</strong> <span>' . e($body) . '</span> <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+    }
+    echo '</div></div>';
+}
+echo '<div class="a296-card a328-teach"><div class="a296-cardhead"><span class="a296-hico">' . $iSpark . '</span><h2>Ensinar a Débora</h2></div>'
+   . '<p class="hint">Escreva o que ela deve aprender e toque em <strong>Ensinar</strong>: o sistema <strong>analisa</strong> o que você escreveu (assunto, tipo e palavras-chave) e transforma numa <strong>regra de comportamento</strong> que a IA do chat passa a obedecer na hora — não é texto solto. Dicas do que funciona: uma fala pronta entre aspas vira a resposta dela quando aquele assunto aparecer (ex.: quando perguntarem do meu signo, responda "Sou sagitariana, amor, fogo puro…"); começar com "nunca" vira proibição nas respostas (ex.: nunca chame a pessoa de querido).</p>'
+   . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach">'
+   . '<label>O que a Débora deve aprender?<textarea name="teaching" maxlength="1000" rows="4" required placeholder="Escreva o ensinamento aqui…"></textarea></label>'
+   . '<button class="a296-bigbtn">Ensinar</button></form>';
+if (!$teachings328) echo '<p class="hint">Nenhum ensinamento ainda. O primeiro que você salvar já vale na próxima conversa.</p>';
+foreach ($teachings328 as $t328) echo '<div class="a328-rule"><p><strong>' . e(ucfirst((string)$t328['category'])) . '</strong> <span class="a296-pill">' . e($t328['mode'] === 'fala' ? 'Fala ensinada' : ($t328['mode'] === 'evitar' ? 'Evitar' : 'Comportamento')) . '</span> <small>' . date('d/m H:i', (int)$t328['created_at']) . '</small></p><p>' . e($t328['rule']) . '</p><p class="hint">Você escreveu: ' . e($t328['raw']) . '</p><form method="post" onsubmit="return confirm(\'Apagar este ensinamento? A IA para de usar essa regra.\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach_del"><input type="hidden" name="id" value="' . (int)$t328['id'] . '"><button class="a318-remove" type="submit">Apagar ensinamento</button></form></div>';
 echo '</div></section>';
 
 // ---------- ABA PERFIL (mesma identidade) ----------
