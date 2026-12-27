@@ -300,7 +300,7 @@ function chat_last_was_offer(?array $user): bool {
 }
 function chat_price_txt(): string {
     $plan = avulso_plan();
-    return $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
+    return $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
 }
 // Nº 291: provocação SÓ nas palavras — ela diz 'quer ver?' e descreve, sem
 // nenhuma mídia travada/borrada no chat. Conforme esquenta ($turn alto),

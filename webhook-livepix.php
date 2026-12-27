@@ -1,5 +1,7 @@
 <?php
-// Webhook do LivePix — MODELO AVULSO nº 270 + COBRANÇA TRAVADA nº 319.
+// Webhook do LivePix — MODELO AVULSO nº 270 + COBRANÇA TRAVADA nº 319/320.
+// Nº 320: o valor conferido é o do PEDIDO gerado, que nasce/atualiza com o
+// preço ATUAL do admin (plano ou item do Exclusivo) — sem valor fixo aqui.
 // Nº 319 (dono, 27/12): a cobrança é criada pela API (POST /v2/payments) com
 // o valor TRAVADO do pedido e o id dela fica guardado no pedido/compra
 // (provider_id). Este webhook SÓ libera quando as três coisas batem:
@@ -52,7 +54,7 @@ if ($providerRef === '' && !empty($data['id']) && is_scalar($data['id'])) $provi
 if ($providerRef === '' && !empty($data['data']['id']) && is_scalar($data['data']['id'])) $providerRef = (string)$data['data']['id'];
 
 // Valor vindo no payload (legado): aceito SÓ se bater EXATAMENTE com o
-// esperado, em centavos (2990) ou em reais (29.90). Sem chute de escala.
+// esperado, em centavos (ex.: 1990) ou em reais (ex.: 19.90). Sem chute de escala.
 function webhook_amount_matches($v, int $expectedCents): bool {
     if (!is_numeric($v)) return false;
     $f = (float)$v;

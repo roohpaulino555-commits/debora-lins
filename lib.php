@@ -120,57 +120,76 @@ function db(): PDO {
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         kind TEXT NOT NULL, sub_until INTEGER NOT NULL, status TEXT DEFAULT '',
         created_at INTEGER NOT NULL, UNIQUE(user_id, kind, sub_until))");
-    // MODELO NOVO nº 270 (dono, 26/12): Pix AVULSO de 30 dias por R$ 29,90.
+    // MODELO NOVO nº 270 (dono, 26/12): Pix AVULSO de 30 dias.
     // Migração única: garante o plano avulso e desativa os pacotes antigos de
     // assinatura. Quem já pagou NÃO perde nada: sub_until de ninguém muda aqui.
+    // Nº 320 (dono, 27/12): o PREÇO não é fixo no código — quem manda é o
+    // valor salvo pelo dono no ADMIN (plans.price_cents). Estas migrações
+    // NUNCA sobrescrevem o preço de um plano que já existe; o valor 1990
+    // abaixo é só a SEMENTE de um banco novo (o preço que o dono deixou no
+    // admin em 27/12), editável no admin a qualquer hora.
     if ((string)$pdo->query("SELECT v FROM settings WHERE k='avulso270'")->fetchColumn() !== '1') {
         $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
         $st->execute(); $pid = $st->fetchColumn();
         if ($pid) {
-            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET label='30 dias', active=1 WHERE id=?")->execute([$pid]);
             $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
         } else {
-            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 2990, 1)")->execute();
+            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 1990, 1)")->execute();
             $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('avulso270','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
     // MODELO nº 271 (dono, 26/12): PLANO ÚNICO, sem níveis nem pacotes
-    // diferentes — R$ 29,90 por 30 dias, fotos e vídeos curtos.
+    // diferentes — 30 dias, fotos e vídeos curtos, preço do ADMIN (nº 320).
     // Migração própria (não depende da do nº 270): garante o plano único e
-    // desativa qualquer outro, sem mexer no sub_until de quem já pagou.
+    // desativa qualquer outro, sem mexer no sub_until de quem já pagou e
+    // sem tocar no preço que o dono salvou no admin.
     if ((string)$pdo->query("SELECT v FROM settings WHERE k='plano_unico271'")->fetchColumn() !== '1') {
         $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
         $st->execute(); $pid = $st->fetchColumn();
         if ($pid) {
-            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET label='30 dias', active=1 WHERE id=?")->execute([$pid]);
             $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
         } else {
-            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 2990, 1)")->execute();
+            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 1990, 1)")->execute();
             $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('plano_unico271','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
-    // Nº 319 (dono, 27/12): TRAVA DE PREÇO — a cobrança é de R$ 29,90
-    // TRAVADO. No servidor o plano de 30 dias estava em R$ 19,90 (conferido
-    // no ar em 27/12 no teste do botão de comprar), fora do preço definido
-    // pelo dono pro plano único. Migração ÚNICA: volta o plano de 30 dias
-    // pra 2990 centavos; depois dela, o dono pode mudar no admin e vale o
-    // que ele salvar lá (a trava é da cobrança: o valor cobrado é sempre
-    // exatamente o valor do pedido, sem digitação e sem valor livre).
-    if ((string)$pdo->query("SELECT v FROM settings WHERE k='trava2990_319'")->fetchColumn() !== '1') {
+    // Nº 320 (dono, 27/12) — CORREÇÃO do nº 319: o nº 319 travou o plano em
+    // R$ 29,90 no código e a migração dele ('trava2990_319') sobrescrevia o
+    // preço que o dono colocou no admin (hoje R$ 19,90). ISSO FOI REVOGADO:
+    // nenhuma migração muda mais o price_cents de plano existente. Esta
+    // migração só (a) marca a do nº 319 como superada, pra ela nunca rodar,
+    // e (b) garante que existe o plano de 30 dias ativo, SEM tocar no preço
+    // dele. A trava que continua valendo é a da COBRANÇA (nº 319): o valor
+    // cobrado é exatamente o valor do pedido, e o pedido nasce (ou é
+    // atualizado, se ainda pendente) com o preço ATUAL do admin.
+    if ((string)$pdo->query("SELECT v FROM settings WHERE k='preco_admin_320'")->fetchColumn() !== '1') {
         $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
         $st->execute(); $pid = $st->fetchColumn();
         if ($pid) {
-            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET label='30 dias', active=1 WHERE id=?")->execute([$pid]);
             $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
+            // Desfaz SÓ o estrago do nº 319, uma única vez: se a migração
+            // dele já rodou no servidor e flipou o plano pra 2990, volta
+            // pro valor que o dono afirmou no nº 320 ter posto no admin
+            // hoje (R$ 19,90). Qualquer OUTRO valor no admin é respeitado
+            // como está — e depois desta migração, nenhuma outra mexe.
+            $pdo->prepare("UPDATE plans SET price_cents=1990 WHERE id=? AND price_cents=2990")->execute([$pid]);
+        } else {
+            $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES ('30 dias', 30, 1990, 1)")->execute();
+            $pdo->prepare("UPDATE plans SET active=0 WHERE days<>30")->execute();
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('trava2990_319','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
+        $pdo->prepare("INSERT INTO settings (k,v) VALUES ('preco_admin_320','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
-    // Plano inicial único (só entra se ainda não existir nenhum plano)
+    // Plano inicial único (só entra se ainda não existir nenhum plano;
+    // preço-semente = valor atual do admin em 27/12, editável no admin)
     if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
-        $st->execute(['30 dias', 30, 2990]);
+        $st->execute(['30 dias', 30, 1990]);
     }
     return $pdo;
 }
@@ -587,7 +606,10 @@ function chat_pix_link(array $user, array $buy): string {
     }
     return livepix_checkout_for_order($o) ?: site_url('assinar.php');
 }
-// ---------- Nº 319 (dono, 27/12): cobrança LivePix pela API, valor TRAVADO ----------
+// ---------- Nº 319/320 (dono, 27/12): cobrança LivePix pela API, valor TRAVADO ----------
+// Nº 320: o valor travado é o do PEDIDO, e o pedido lê o preço ATUAL do
+// admin na hora da compra (plano: plans.price_cents; Exclusivo: preço do
+// item) — nunca um valor fixo escrito no código.
 // DEFEITO corrigido: o site mandava a pessoa pra página GENÉRICA do LivePix
 // (livepix.gg/deboralins, formulário de doação com valor livre) — ela tinha
 // que digitar o preço e podia pagar qualquer valor. Agora o site CRIA a
@@ -700,9 +722,39 @@ function livepix_get_payment(string $paymentId): ?array {
     pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
     return null;
 }
+// ---------- Nº 320 (dono, 27/12): preço SEMPRE o atual do ADMIN ----------
+// Pedido/compra PENDENTE acompanha o preço que o dono salvar no admin:
+// se o preço atual (plano ou item do Exclusivo) for diferente do valor
+// gravado no pedido pendente, o valor do pedido é atualizado e a cobrança
+// antiga (provider_id/checkout_url, criada com o valor velho) é descartada
+// — a próxima cobrança nasce com o valor novo. Pedido PAGO nunca muda:
+// quem já pagou mantém exatamente o que contratou.
+function refresh_pending_order_amount(array $order, int $currentCents): array {
+    if ((string)($order['status'] ?? 'pending') !== 'pending') return $order;
+    if ($currentCents <= 0 || (int)$order['amount_cents'] === $currentCents) return $order;
+    db()->prepare("UPDATE orders SET amount_cents=?, provider_id='', checkout_url='' WHERE id=? AND status='pending'")
+        ->execute([$currentCents, (int)$order['id']]);
+    $order['amount_cents'] = $currentCents; $order['provider_id'] = ''; $order['checkout_url'] = '';
+    pay_log('nº 320: pedido pendente ' . ($order['uniq'] ?? '') . ' atualizado pro preço atual do admin (' . $currentCents . ' centavos); cobrança antiga descartada');
+    return $order;
+}
+function refresh_pending_exclusive_amount(array $buy, int $currentCents): array {
+    if ((string)($buy['status'] ?? 'pending') !== 'pending') return $buy;
+    if ($currentCents <= 0 || (int)$buy['amount_cents'] === $currentCents) return $buy;
+    db()->prepare("UPDATE exclusive_purchases SET amount_cents=?, provider_id='', checkout_url='' WHERE id=? AND status='pending'")
+        ->execute([$currentCents, (int)$buy['id']]);
+    $buy['amount_cents'] = $currentCents; $buy['provider_id'] = ''; $buy['checkout_url'] = '';
+    pay_log('nº 320: compra pendente do Exclusivo ' . ($buy['uniq'] ?? '') . ' atualizada pro preço atual do admin (' . $currentCents . ' centavos); cobrança antiga descartada');
+    return $buy;
+}
 // Endereço da cobrança DESTE pedido: reusa a cobrança já criada (pedido
 // pendente não gera cobrança nova) ou cria uma nova com o valor do pedido.
+// Nº 320: antes de reusar/criar, o valor do pedido pendente é conferido com
+// o preço ATUAL do plano no admin — mudou no admin, a cobrança sai nova.
 function livepix_checkout_for_order(array $order): ?string {
+    $st = db()->prepare("SELECT price_cents FROM plans WHERE id=?"); $st->execute([(int)($order['plan_id'] ?? 0)]);
+    $cur = $st->fetchColumn();
+    if ($cur !== false) $order = refresh_pending_order_amount($order, (int)$cur);
     if (!empty($order['checkout_url']) && !empty($order['provider_id'])) return (string)$order['checkout_url'];
     $pay = livepix_create_payment((int)$order['amount_cents'], site_url('confirmar.php?o=' . urlencode((string)$order['uniq'])));
     if (!$pay) return null;
@@ -711,6 +763,11 @@ function livepix_checkout_for_order(array $order): ?string {
     return $pay['url'];
 }
 function livepix_checkout_for_exclusive(array $buy): ?string {
+    // Nº 320: idem assinatura — confere o preço ATUAL do item no admin
+    // (posts.price_cents) antes de reusar/criar a cobrança do pendente.
+    $st = db()->prepare("SELECT price_cents FROM posts WHERE id=?"); $st->execute([(int)($buy['post_id'] ?? 0)]);
+    $cur = $st->fetchColumn();
+    if ($cur !== false) $buy = refresh_pending_exclusive_amount($buy, (int)$cur);
     if (!empty($buy['checkout_url']) && !empty($buy['provider_id'])) return (string)$buy['checkout_url'];
     $pay = livepix_create_payment((int)$buy['amount_cents'], site_url('confirmar-exclusivo.php?o=' . urlencode((string)$buy['uniq'])));
     if (!$pay) return null;

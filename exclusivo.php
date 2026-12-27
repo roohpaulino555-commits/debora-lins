@@ -23,14 +23,16 @@ if (has_exclusive_access($user, $p)) { header('Location: ' . site_url('') . '#ex
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
     $st->execute([$user['id'], $id]); $buy = $st->fetch(PDO::FETCH_ASSOC);
+    // Nº 320: compra pendente antiga acompanha o preço ATUAL do item no admin.
+    if ($buy) $buy = refresh_pending_exclusive_amount($buy, (int)$p['price_cents']);
     if (!$buy) {
         $uniq = 'dx' . $user['id'] . 'x' . $id . 't' . time() . bin2hex(random_bytes(3));
         db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
             ->execute([$uniq, $user['id'], $id, (int)$p['price_cents'], time()]);
         $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$uniq]); $buy = $st->fetch(PDO::FETCH_ASSOC);
     }
-    // Nº 319: cobrança da API com o preço TRAVADO deste item — nunca a
-    // página genérica de valor livre do LivePix.
+    // Nº 319/320: cobrança da API com o preço TRAVADO deste item — o preço
+    // atual dele no admin — nunca a página genérica de valor livre.
     $checkout = $buy ? livepix_checkout_for_exclusive($buy) : null;
     if ($checkout) { header('Location: ' . $checkout); exit; }
     pay_log('exclusivo sem cobrança: compra ' . ($buy['uniq'] ?? '?') . ' ficou pendente, sem redirecionar pra página genérica');

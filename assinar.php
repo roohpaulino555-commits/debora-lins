@@ -19,14 +19,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
     // e reaberto no polling de confirmação, em vez de gerar outro pagamento.
     $st = db()->prepare("SELECT * FROM orders WHERE user_id=? AND plan_id=? AND status='pending' ORDER BY created_at DESC");
     $st->execute([$user['id'], (int)$plan['id']]); $order = $st->fetch(PDO::FETCH_ASSOC);
+    // Nº 320: pedido pendente antigo acompanha o preço ATUAL do admin.
+    if ($order) $order = refresh_pending_order_amount($order, (int)$plan['price_cents']);
     if (!$order) {
         $uniq = 'dl' . $user['id'] . 'p' . (int)$plan['id'] . 't' . time() . bin2hex(random_bytes(3));
         db()->prepare("INSERT INTO orders (uniq, user_id, plan_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
             ->execute([$uniq, $user['id'], (int)$plan['id'], (int)$plan['price_cents'], time()]);
         $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$uniq]); $order = $st->fetch(PDO::FETCH_ASSOC);
     }
-    // Nº 319: cobrança criada pela API do LivePix com o valor TRAVADO do
-    // pedido (R$ 29,90) — a pessoa cai NESSA cobrança, nunca na página
+    // Nº 319/320: cobrança criada pela API do LivePix com o valor TRAVADO
+    // do pedido — que é o preço ATUAL do plano no admin (hoje R$ 19,90),
+    // nunca um valor fixo no código — a pessoa cai NESSA cobrança, nunca na página
     // genérica de valor livre. Sem cobrança criada, nada de link genérico:
     // erro claro na tela e o motivo fica no registro de pagamentos.
     $checkout = $order ? livepix_checkout_for_order($order) : null;
@@ -45,7 +48,7 @@ $thumbs = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER B
 $thumbs = array_values(array_filter($thumbs, fn($p) => format_enabled((string)$p['kind'])));
 $thumbs = array_slice($thumbs, 0, 3);
 $avatar = setting('avatar_file');
-$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
+$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
 $days = $plan ? (int)$plan['days'] : 30;
 $isRenew = $user && (int)$user['sub_until'] > 0;
 
@@ -62,7 +65,7 @@ $icoLockSm = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke
 $icoCard = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6f757d" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18"/></svg>';
 $icoEyeOff = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6f757d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.3 9.7 6a13.6 13.6 0 0 1-3 3.5M6.6 8A13.4 13.4 0 0 0 2.3 12c1.2 1.7 4.7 6 9.7 6 1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 
-head($isRenew ? 'Renovar acesso — Débora Lins' : 'Desbloqueie tudo agora — Débora Lins', 'Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins por R$ 29,90 durante 30 dias.', 'assinar.php');
+head($isRenew ? 'Renovar acesso — Débora Lins' : 'Desbloqueie tudo agora — Débora Lins', 'Acesso a todas as fotos e aos vídeos curtos exclusivos da Débora Lins por ' . $priceTxt . ' durante ' . $days . ' dias.', 'assinar.php');
 echo '<main class="checkout">';
 // TOPO do template: avatar com selo, nome, @ e selo de conteúdo exclusivo
 echo '<div class="ck-avatar-wrap"><div class="ck-avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div><span class="ck-avatar-seal">' . $icoBadge . '</span></div>';

@@ -29,7 +29,7 @@ $sub = has_active_sub($user);
 $cover = setting('cover_file');
 $avatar = setting('avatar_file');
 $plan = avulso_plan();
-$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 29,90';
+$priceTxt = $plan ? money((int)$plan['price_cents']) : 'R$ 19,90'; // nº 320: fallback = preço atual do admin (27/12); com plano, vale sempre o do banco
 $allPosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=0 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $exclusivePosts = db()->query("SELECT * FROM posts WHERE COALESCE(exclusive,0)=1 ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
 $nPhotos = (int)db()->query("SELECT COUNT(*) FROM posts WHERE kind='photo'")->fetchColumn();
