@@ -766,8 +766,27 @@ echo '<script>(function(){'
    // inteira pular/deslocar). E a altura da casca (--wa-h) segue a área
    // VISÍVEL real (visualViewport): abrir o teclado encolhe só a área
    // de mensagens, sem empurrar nem deformar cabeçalho/barra.
-   . 'function waH(){var vv=window.visualViewport;var h=vv?vv.height:window.innerHeight;document.documentElement.style.setProperty("--wa-h",h+"px");}'
-   . 'waH();if(window.visualViewport){window.visualViewport.addEventListener("resize",waH);window.visualViewport.addEventListener("scroll",waH);}window.addEventListener("resize",waH);window.addEventListener("orientationchange",function(){setTimeout(waH,60);});'
+   // Nº 306 (dono, 27/12): barra COLADA acima do teclado, igual ao
+   // WhatsApp — complemento do nº 303/304. O defeito: a casca só seguia
+   // a ALTURA do visualViewport; no iOS, ao abrir o teclado, a viewport
+   // visual DESLOCA pra baixo (offsetTop > 0) e a casca fixa ficava no
+   // topo do layout — a barra de mensagem aparecia no TOPO da tela,
+   // longe do teclado. Correção: waH() agora publica também --wa-top
+   // (= vv.offsetTop) e o CSS cola o topo da casca nesse deslocamento,
+   // então a casca cobre EXATAMENTE a área visível: a barra (último
+   // item do flex) fica logo ACIMA do teclado, subindo e descendo com
+   // ele, e volta pro rodapé quando o teclado fecha (offsetTop e a
+   // altura voltam ao normal). Recalcula em resize/scroll do
+   // visualViewport (o scroll dispara durante a animação do teclado
+   // no iOS), no foco/saída do campo (com repescagens de 80/250/450ms
+   // pra pegar o fim da animação) e, ao focar, rola as mensagens pro
+   // fim depois que o teclado assenta — sem window.scrollTo e sem a
+   // página pular (rolagem só dentro de .wa-body, regra do nº 303).
+   . 'function waH(){var vv=window.visualViewport,de=document.documentElement;if(!vv){de.style.setProperty("--wa-h",window.innerHeight+"px");de.style.setProperty("--wa-top","0px");return;}de.style.setProperty("--wa-h",vv.height+"px");de.style.setProperty("--wa-top",vv.offsetTop+"px");}'
+   . 'var waTick=false;function waHS(){if(waTick)return;waTick=true;requestAnimationFrame(function(){waTick=false;waH();});}'
+   . 'waH();if(window.visualViewport){window.visualViewport.addEventListener("resize",waHS);window.visualViewport.addEventListener("scroll",waHS);}window.addEventListener("resize",waHS);window.addEventListener("orientationchange",function(){setTimeout(waH,60);setTimeout(waH,350);});'
+   . 'document.addEventListener("focusin",function(e){if(e.target&&e.target.id==="waMsg"){waH();setTimeout(waH,80);setTimeout(waH,250);setTimeout(function(){waH();down();},450);}});'
+   . 'document.addEventListener("focusout",function(e){if(e.target&&e.target.id==="waMsg"){setTimeout(waH,80);setTimeout(waH,300);}});'
    . 'function down(){if(body){body.scrollTop=body.scrollHeight;}}'
    . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh"),wst=document.getElementById("waStatus");'
    . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";if(wst)wst.textContent="digitando...";down();'

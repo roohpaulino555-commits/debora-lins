@@ -424,3 +424,14 @@ body:has(.wa).cb-open{padding-bottom:0!important}
 @supports (height:100svh){.wa{height:var(--wa-h,100svh);max-height:var(--wa-h,100svh)}}
 @media (max-width:430px){.wa-bubble{max-width:88%}.wa-head-icos{gap:16px}}
 @media (max-width:360px){.wa-head-icos{gap:12px}.wa-body{padding-left:10px;padding-right:10px}}
+/* nº 306 (dono, 27/12): BARRA COLADA ACIMA DO TECLADO (complemento do
+   nº 303/304) — a casca .wa passa a começar no topo da área VISÍVEL
+   (--wa-top = visualViewport.offsetTop, publicado pelo script do
+   chat.php), e não no topo do layout. No iOS, abrir o teclado desloca
+   a viewport visual pra baixo: sem essa compensação a casca fixa
+   ficava ancorada no layout e a barra de mensagem aparecia no TOPO
+   da tela, longe do teclado. Com top+altura vindos do visualViewport,
+   a casca cobre exatamente o que a pessoa vê e a barra (fim do flex)
+   fica logo acima do teclado, subindo/descendo com ele; fechou o
+   teclado, --wa-top volta a 0 e a barra volta pro rodapé. */
+.wa{top:var(--wa-top,0px);bottom:auto}
