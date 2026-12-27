@@ -870,6 +870,13 @@ function site_self_heal(bool $force = false): array {
             $pid = db()->query("SELECT id FROM plans ORDER BY id LIMIT 1")->fetchColumn();
             if ($pid) { db()->prepare("UPDATE plans SET active=1 WHERE id=?")->execute([(int)$pid]); $fixes[] = 'Nenhum plano estava ativo; reativei o plano existente (sem mexer no preço dele).'; }
         }
+        // 4b) Nº 344: reconcilia pedidos pendentes recentes — se o Pix foi
+        // pago mas o webhook não chegou/falhou, consulta a cobrança na API
+        // e ativa a assinatura sozinha: nenhuma assinatura paga some.
+        try {
+            $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($pend as $po) if (reconcile_pending_order($po)) $fixes[] = 'Assinatura do pedido ' . $po['uniq'] . ' estava paga mas não tinha ativado (webhook não chegou); confirmei na API e ativei — já consta nos assinantes do admin.';
+        } catch (Throwable $ex) {}
         // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
         $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
         if ($cnt > 2000) db()->exec("DELETE FROM ai_events WHERE id NOT IN (SELECT id FROM ai_events ORDER BY id DESC LIMIT 1000)");
@@ -1580,10 +1587,57 @@ function livepix_get_payment(string $paymentId): ?array {
     $d = $j['data'] ?? $j;
     if ($code >= 200 && $code < 300 && isset($d['amount']) && is_numeric($d['amount'])) {
         return ['id' => (string)($d['id'] ?? $paymentId), 'amount_cents' => (int)$d['amount'],
-            'reference' => (string)($d['reference'] ?? '')];
+            'reference' => (string)($d['reference'] ?? ''),
+            'status' => strtolower((string)($d['status'] ?? $d['payment_status'] ?? ''))];
     }
     pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
     return null;
+}
+// ---------- Nº 344 (dono, 27/12): TODA assinatura concluída APARECE no admin ----------
+// Regra firme: pagamento confirmado => pedido 'paid' + users.sub_until
+// atualizado => a pessoa aparece na área de assinantes do admin com
+// QUEM é (WhatsApp), plano e validade — inclusive assinatura de TESTE
+// do dono, que entra na LISTAGEM marcada como TESTE (só fica fora de
+// receita/estatísticas públicas, pra não inflar número real).
+// Ativação ÚNICA e idempotente, usada pelo webhook, pela página de
+// confirmação (reconciliação) e pela autocorreção horária: se o webhook
+// falhar/atrasar, a assinatura NÃO some — a reconciliação consulta a
+// cobrança na API oficial e ativa aqui, do mesmo jeito.
+function activate_paid_order(array $order, string $providerRef, string $source): bool {
+    if ((string)($order['status'] ?? '') === 'paid') return true;
+    $st = db()->prepare("SELECT * FROM plans WHERE id=?"); $st->execute([(int)$order['plan_id']]);
+    $plan = $st->fetch(PDO::FETCH_ASSOC);
+    $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([(int)$order['user_id']]);
+    $u = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$plan || !$u) { pay_log('nº 344: ativação abortada (' . $source . '): plano ou conta sumiu no pedido ' . ($order['uniq'] ?? '?')); return false; }
+    db()->prepare("UPDATE orders SET status='paid', paid_at=?, provider_ref=? WHERE id=? AND status<>'paid'")
+        ->execute([time(), $providerRef !== '' ? $providerRef : (string)($order['provider_id'] ?? ''), (int)$order['id']]);
+    $until = max(time(), (int)$u['sub_until']) + (int)$plan['days'] * 86400;
+    db()->prepare("UPDATE users SET sub_until=?, plan_label=? WHERE id=?")
+        ->execute([$until, $plan['label'], $u['id']]);
+    notify_new_subscription($u, (string)$plan['label'], (int)$order['amount_cents'], (string)$order['uniq']);
+    // Nº 344: conta de TESTE não gera sininho (owner_notify_user filtra),
+    // mas a assinatura dela TEM que constar na listagem do admin — o
+    // registro abaixo garante a trilha no pay_log/admin mesmo no teste.
+    if (is_owner_test($u)) pay_log('nº 344: assinatura de TESTE confirmada (' . $source . ') — pedido ' . $order['uniq'] . ', conta ' . $u['phone'] . ', consta na lista de assinantes do admin marcada como TESTE até ' . date('d/m/Y', $until));
+    chat_end_conversation_for_user((int)$u['id']);
+    pay_log('acesso liberado (+' . (int)$plan['days'] . ' dias, via ' . $source . '): pedido ' . $order['uniq'] . ' até ' . date('d/m/Y', $until));
+    return true;
+}
+function reconcile_pending_order(array $order): bool {
+    if ((string)($order['status'] ?? '') !== 'pending') return (string)($order['status'] ?? '') === 'paid';
+    $pid = (string)($order['provider_id'] ?? '');
+    if ($pid === '') return false;
+    $pay = livepix_get_payment($pid);
+    if ($pay === null) return false;
+    if ((int)$pay['amount_cents'] !== (int)$order['amount_cents']) {
+        pay_log('nº 344: reconciliação recusada — valor da cobrança ' . $pid . ' (' . $pay['amount_cents'] . ') difere do pedido ' . $order['uniq'] . ' (' . $order['amount_cents'] . ')');
+        return false;
+    }
+    $stt = (string)($pay['status'] ?? '');
+    if ($stt !== '' && !in_array($stt, ['paid', 'pago', 'confirmed', 'confirmado', 'completed', 'complete', 'approved', 'aprovado'], true)) return false;
+    if ($stt === '') return false; // API sem status explícito de pago: nada ativado sem confirmação (sem log por tentativa — a página de confirmação tenta a cada 3s)
+    return activate_paid_order($order, $pid, 'reconciliação nº 344');
 }
 // ---------- Nº 320 (dono, 27/12): preço SEMPRE o atual do ADMIN ----------
 // Pedido/compra PENDENTE acompanha o preço que o dono salvar no admin:

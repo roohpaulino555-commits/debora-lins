@@ -5,6 +5,15 @@ if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
 $uniq = preg_replace('/[^a-zA-Z0-9]/', '', (string)($_GET['o'] ?? ''));
 $st = db()->prepare("SELECT o.*, p.label FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.uniq=? AND o.user_id=?");
 $st->execute([$uniq, $user['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
+// Nº 344: se ainda está pendente, RECONCILIA com o provedor na hora —
+// o webhook pode não ter chegado/falhado, mas Pix pago NÃO fica sem
+// ativar (e sem aparecer no admin). Consulta a cobrança na API oficial,
+// confere o valor e ativa pelo mesmo caminho único do webhook.
+if ($o && $o['status'] !== 'paid') {
+    if (reconcile_pending_order($o)) {
+        $st->execute([$uniq, $user['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
+    }
+}
 
 // Nº 336: conferência automática (AJAX) — a página esperando pergunta
 // sozinha a cada poucos segundos e troca pra tela de sucesso na hora

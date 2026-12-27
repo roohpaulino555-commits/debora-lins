@@ -446,7 +446,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         exit;
     }
 }
-$subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND COALESCE(is_test,0)=0 AND phone<>'85991886568' AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
+// Nº 344 (dono, 27/12): TODA assinatura concluída APARECE aqui — a lista
+// NÃO exclui mais a conta de teste do dono (is_test / 85991886568): ela
+// entra marcada como TESTE. Receita e estatísticas seguem sem o teste
+// (abaixo), pra não inflar número real — mas ESCONDER da listagem, nunca.
+$subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
+$paidOrders344 = db()->query("SELECT o.uniq, o.amount_cents, o.paid_at, u.phone, COALESCE(u.is_test,0) AS is_test, u.sub_until, COALESCE(p.label, u.plan_label, 'Assinatura') AS label FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN plans p ON p.id=o.plan_id WHERE o.status='paid' AND COALESCE(u.is_owner,0)=0 ORDER BY o.paid_at DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC);
 $testAccounts = db()->query("SELECT * FROM users WHERE COALESCE(is_test,0)=1 OR phone='85991886568' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 $revenue = (int)db()->query("SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'")->fetchColumn();
 $plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_ASSOC);
@@ -781,12 +786,16 @@ if ($prevFile !== '' || $prev2File !== '') {
 echo '</div></section>';
 
 // ---------- ABA ASSINANTES (mesma identidade) ----------
-echo '<section data-panel="assinantes"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Assinantes</h2><span class="a296-pill a296-pill-r">' . $activeSubs . ' ativos</span></div>';
+echo '<section data-panel="assinantes"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Assinaturas concluídas (pagamento confirmado)</h2><span class="a296-pill a296-pill-r">' . count($paidOrders344) . '</span></div>'
+   . '<p class="hint">Toda assinatura com pagamento confirmado aparece aqui (nº 344), dizendo <strong>quem é o assinante</strong> (WhatsApp), o plano e a validade — inclusive a assinatura de <strong>teste do dono</strong>, marcada como TESTE. Receita e estatísticas continuam sem contar o teste.</p>';
+if (!$paidOrders344) echo '<p>Nenhuma assinatura paga registrada ainda — nem de cliente, nem de teste. Se um Pix foi pago e não está aqui, ele não virou pedido pago no site: confira o Registro de pagamentos abaixo (webhook/reconciliação nº 344).</p>';
+foreach ($paidOrders344 as $po344) echo '<p class="a296-row"><strong>' . e($po344['phone']) . '</strong>' . (((int)$po344['is_test'] === 1 || (string)$po344['phone'] === '85991886568') ? '<span class="a296-pill">TESTE</span>' : '') . '<span>' . e($po344['label']) . ' · ' . money((int)$po344['amount_cents']) . '</span><span>pago em ' . ((int)$po344['paid_at'] ? date('d/m/Y H:i', (int)$po344['paid_at']) : '—') . '</span><span>válido até ' . ((int)$po344['sub_until'] ? date('d/m/Y', (int)$po344['sub_until']) : '—') . '</span>' . ((int)$po344['sub_until'] > $nowT ? '<span class="a296-pill">Ativo</span>' : '<span class="a296-pill a296-pill-off">Vencido</span>') . '</p>';
+echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPeople . '</span><h2>Assinantes</h2><span class="a296-pill a296-pill-r">' . $activeSubs . ' ativos</span></div>';
 if (!$subs) echo '<p>Nenhum assinante ainda.</p>';
-foreach ($subs as $s) echo '<p class="a296-row"><strong>' . e($s['phone']) . '</strong><span>' . e($s['plan_label']) . '</span><span>até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . '</span>' . ((int)$s['sub_until'] > $nowT ? '<span class="a296-pill">Ativo</span>' : '<span class="a296-pill a296-pill-off">Vencido</span>') . '</p>';
+foreach ($subs as $s) echo '<p class="a296-row"><strong>' . e($s['phone']) . '</strong>' . (((int)($s['is_test'] ?? 0) === 1 || (string)$s['phone'] === '85991886568') ? '<span class="a296-pill">TESTE</span>' : '') . '<span>' . e($s['plan_label']) . '</span><span>até ' . ((int)$s['sub_until'] ? date('d/m/Y', (int)$s['sub_until']) : '—') . '</span>' . ((int)$s['sub_until'] > $nowT ? '<span class="a296-pill">Ativo</span>' : '<span class="a296-pill a296-pill-off">Vencido</span>') . '</p>';
 echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPerson . '</span><h2>Conta do dono/teste</h2></div>';
 if (!$testAccounts) echo '<p>Conta do dono/teste (celular 85991886568) ainda não cadastrada — ao ser criada com esse celular, ela é marcada automaticamente.</p>';
-foreach ($testAccounts as $t) echo '<p>' . e($t['phone']) . ' — <strong>conta do dono/teste</strong> — acesso grátis permanente, sem vencimento — <em>não conta como assinante pagante, não entra na receita nem nas estatísticas de vendas</em></p>';
+foreach ($testAccounts as $t) echo '<p>' . e($t['phone']) . ' — <strong>conta do dono/teste</strong> — acesso grátis permanente, sem vencimento — <em>não entra na receita nem nas estatísticas de vendas; se fizer assinatura pelo fluxo real (nº 344), ela APARECE na lista de assinaturas concluídas acima, marcada como TESTE, com plano e validade</em></p>';
 echo '</div>';
 $reminders = db()->query("SELECT r.*, u.phone FROM reminders r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iClock . '</span><h2>Lembretes de vencimento (WhatsApp)</h2></div>';

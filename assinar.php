@@ -8,9 +8,18 @@ track_checkout_view(); // Nº 338: etapa 2 do funil — chegou na página de pag
 // MODELO NOVO nº 270: pagamento AVULSO único — 30 dias, sem assinatura recorrente.
 $plan = avulso_plan();
 
-if (is_owner_test($user)) {
+if (is_owner_test($user) && empty($_POST['test_real'])) {
+    // Nº 344: a conta de teste tem acesso grátis (não gera pedido nem
+    // cobrança) — por isso uma "assinatura de teste" feita SÓ com ela
+    // nunca aparecia no admin: não existia pedido pago. Pra testar o
+    // fluxo DE VERDADE, o botão abaixo segue pelo caminho real (pedido
+    // + Pix + confirmação), e a assinatura paga consta nos assinantes
+    // do admin marcada como TESTE, com WhatsApp, plano e validade.
     head('Acesso liberado — Débora Lins', 'Conta do dono com acesso permanente.');
-    echo '<main class="plans"><h1>Acesso liberado</h1><p class="sub-ok">Conta do dono (teste): acesso grátis permanente a todo o conteúdo, sem vencimento e sem pagamento.</p><a class="btn-main" href="' . e(site_url('')) . '">Voltar ao perfil</a></main>';
+    echo '<main class="plans"><h1>Acesso liberado</h1><p class="sub-ok">Conta do dono (teste): acesso grátis permanente a todo o conteúdo, sem vencimento e sem pagamento. Nesse modo, nenhuma assinatura é criada — nada aparece no admin.</p>'
+       . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="test_real" value="1"><button class="btn-main" type="submit">Fazer assinatura de teste pelo fluxo real (pagar o Pix)</button></form>'
+       . '<p>Pagando pelo fluxo real, a assinatura aparece na hora nos Assinantes do admin, marcada como TESTE.</p>'
+       . '<a class="btn-main" href="' . e(site_url('')) . '">Voltar ao perfil</a></main>';
     foot(); exit;
 }
 // Nº 300: POST sem login nunca gera Pix — manda pra página de login com retorno.
