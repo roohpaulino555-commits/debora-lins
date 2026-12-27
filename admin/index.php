@@ -603,18 +603,51 @@ echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-ca
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 foreach ($convs328 as $cv) {
     $lastTxt = '';
-    if ($cv['last']) $lastTxt = $cv['last']['sender'] === 'preview' ? '[foto da Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[foto da Prévia 2 enviada]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 90, '…')));
+    if ($cv['last']) $lastTxt = $cv['last']['sender'] === 'preview' ? '[foto da Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[foto da Prévia 2 enviada]' : ($cv['last']['sender'] === 'uphoto' ? '[foto enviada pela pessoa]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 90, '…'))));
     echo '<p class="a296-row a328-conv"><a class="a328-conv-link" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '"><strong>' . e($cv['label']) . '</strong><span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante (sem cadastro)') . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . ' · começou ' . date('d/m H:i', $cv['fa']) . ' · última ' . date('d/m H:i', $cv['la']) . '</span><span class="a328-last">' . e($lastTxt) . '</span></a></p>';
 }
 echo '</div>';
 if ($convDetail !== null) {
+    // Nº 329 (dono, 27/12): BALÕEZINHOS — o histórico inteiro em bolhas
+    // de conversa, igual a ler um WhatsApp: PESSOA de um lado (direita,
+    // verde, como a bolha "mine" do chat público) e DÉBORA/IA do outro
+    // (esquerda, branca), mensagem por mensagem, na ordem. Prévia vira
+    // bolha com a foto de verdade + selo; botão (pay/quick) vira bolha
+    // da Débora com selo "Botão enviado" e o texto do botão em pílula;
+    // foto que a pessoa mandou (uphoto) vira bolha da pessoa com a foto.
+    // É desta leitura que o dono decide o que ensinar no Ensinar abaixo.
     echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2><a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
-       . '<p class="hint">Histórico inteiro desta conversa, em ordem — só desta pessoa/aparelho, sem misturar com as outras.</p><div class="a328-thread">';
-    if (!$convDetail) echo '<p>Nenhuma mensagem nesta conversa.</p>';
+       . '<p class="hint">Histórico inteiro desta conversa, em ordem, em balõezinhos — só desta pessoa/aparelho. <strong>Direita (verde) = o que a pessoa escreveu</strong> · <strong>Esquerda (branca) = o que a Débora respondeu</strong>. Foto da prévia e botões aparecem marcados dentro da conversa, no ponto em que aconteceram.</p><div class="a329-thread">';
+    if (!$convDetail) echo '<p class="a329-empty">Nenhuma mensagem nesta conversa.</p>';
+    $a329Day = '';
     foreach ($convDetail as $cm) {
-        $who = $cm['sender'] === 'user' ? 'Pessoa' : 'Débora';
-        $body = $cm['sender'] === 'preview' ? '[foto da Prévia 1 enviada: ' . $cm['body'] . ']' : ($cm['sender'] === 'preview2' ? '[foto da Prévia 2 (fechamento) enviada: ' . $cm['body'] . ']' : $cm['body']);
-        echo '<p class="a328-msg ' . ($cm['sender'] === 'user' ? 'a328-msg-u' : 'a328-msg-d') . '"><strong>' . $who . '</strong> <span>' . e($body) . '</span> <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+        $sender329 = (string)$cm['sender'];
+        $ts329 = (int)$cm['created_at'];
+        $day329 = date('d/m/Y', $ts329);
+        if ($day329 !== $a329Day) { $a329Day = $day329; echo '<div class="a329-day"><span>' . e($day329) . '</span></div>'; }
+        $time329 = '<span class="a329-time">' . date('H:i', $ts329) . '</span>';
+        if ($sender329 === 'user') {
+            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-who">Pessoa</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . '</div></div>';
+        } elseif ($sender329 === 'uphoto') {
+            $uf329 = basename((string)$cm['body']);
+            $uImg329 = ($uf329 !== '' && is_file(__DIR__ . '/../uploads/' . $uf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $uf329)) . '" alt="Foto enviada pela pessoa" width="260" height="260" loading="lazy">' : '';
+            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-who">Pessoa</span><span class="a329-tag">Foto enviada pela pessoa</span>' . $uImg329 . ($uImg329 === '' ? '<span class="a329-body">' . e($uf329) . '</span>' : '') . $time329 . '</div></div>';
+        } elseif ($sender329 === 'preview' || $sender329 === 'preview2') {
+            $pf329 = basename((string)$cm['body']);
+            $pImg329 = ($pf329 !== '' && is_file(__DIR__ . '/../uploads/' . $pf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $pf329)) . '" alt="Foto da prévia enviada" width="260" height="260" loading="lazy">' : '';
+            $pLabel329 = $sender329 === 'preview' ? 'Prévia 1 enviada' : 'Prévia 2 enviada (fechamento)';
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag a329-tag-prev">' . $pLabel329 . '</span>' . $pImg329 . ($pImg329 === '' ? '<span class="a329-body">' . e($pf329) . '</span>' : '<span class="a329-file">' . e($pf329) . '</span>') . $time329 . '</div></div>';
+        } elseif ($sender329 === 'pay' || $sender329 === 'quick') {
+            $parts329 = explode('|', (string)$cm['body'], 2);
+            $bLabel329 = trim((string)($parts329[0] ?? ''));
+            $bLink329 = trim((string)($parts329[1] ?? ''));
+            $bTag329 = $sender329 === 'pay' ? 'Botão enviado' : 'Botão de resposta rápida enviado';
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag">' . $bTag329 . '</span><span class="a329-btn">' . e($bLabel329 !== '' ? $bLabel329 : (string)$cm['body']) . '</span>' . ($bLink329 !== '' ? '<span class="a329-file">' . e($bLink329) . '</span>' : '') . $time329 . '</div></div>';
+        } elseif ($sender329 === 'teaser') {
+            echo '<div class="a329-day"><span>Mensagem antiga (teaser) — não é exibida na conversa atual</span></div>';
+        } else {
+            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . '</div></div>';
+        }
     }
     echo '</div></div>';
 }
