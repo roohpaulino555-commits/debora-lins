@@ -436,3 +436,22 @@ body:has(.wa).cb-open{padding-bottom:0!important}
    fica logo acima do teclado, subindo/descendo com ele; fechou o
    teclado, --wa-top volta a 0 e a barra volta pro rodapé. */
 .wa{top:var(--wa-top,0px);bottom:auto}
+/* nº 311 (dono, 27/12): GRADE PINTEREST — 2 fotos lado a lado em masonry.
+   Vale pra grade do visitante (borrada), do assinante (liberada), pra aba
+   Mídias (mesma grade do perfil) e pro Exclusivo na mesma página.
+   Troca a grade fixa de 3 colunas quadradas por DUAS colunas com alturas
+   VARIADAS que se encaixam (CSS columns): cada mídia aparece na sua
+   proporção natural (sem corte quadrado e sem aspect-ratio forçado),
+   então retrato, paisagem e quadrada têm alturas diferentes e a coluna
+   seguinte encaixa logo abaixo, no formato Pinterest. Vídeos entram na
+   MESMA grade, na proporção natural deles, com o selo de play por cima. */
+.profile .feed{display:block;column-count:2;column-gap:12px;column-fill:balance;margin-top:22px;text-align:left}
+.profile .feed .post{display:block;width:100%;margin:0 0 12px;break-inside:avoid;-webkit-column-break-inside:avoid;page-break-inside:avoid;background:none;border:0;border-radius:0;overflow:visible}
+.profile .feed .media{position:relative;border-radius:17px;overflow:hidden;line-height:0}
+.profile .feed-locked .media,.profile .feed-unlocked .media,.profile .feed-exclusive .media{aspect-ratio:auto}
+.profile .feed .media img,.profile .feed .media video{width:100%;height:auto;aspect-ratio:auto;object-fit:cover;display:block}
+.profile .feed .media.locked img{filter:blur(16px) saturate(1.15);transform:scale(1.12)}
+.profile .feed .media-video video{background:#241a1e}
+.profile .feed .empty{column-span:all}
+.profile .feed-exclusive .post{text-align:center}
+@media (max-width:420px){.profile .feed{column-gap:10px}.profile .feed .post{margin-bottom:10px}}
