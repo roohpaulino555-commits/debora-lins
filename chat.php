@@ -13,6 +13,21 @@
 // concluído — Acessar conteúdo', que leva pra página do perfil/checkout
 // (assinar.php / página do item) e a pessoa ASSINA POR LÁ — pagamento na
 // página, NÃO na conversa (sem Pix gerado no chat neste fluxo).
+// Nº 341 (dono, 27/12) — DECIFRAR ERROS DE ESCRITA do público mais
+// velho: ele vai ERRAR MUITO as palavras (digitação, palavra trocada,
+// frase confusa) e a Débora DECIFRA pelo contexto o que ele quis dizer
+// (debora_decipher_msg(): corrige acento que faltou, erro de digitação
+// por proximidade e gíria/forma trocada das palavras do assunto da
+// conversa) e responde EM CIMA disso, sem travar a conversa. TODAS as
+// leituras de intenção (aceite, compra, dúvidas do processo, contexto,
+// saudações e ensinamentos) passam pela decifração. SÓ quando nem
+// decifrando dá pra entender (debora_is_gibberish(): texto sem sentido
+// nenhum, sem vogal/palavra aproveitável) ela pede pra repetir, com
+// carinho e no jeitinho dela: 'não entendi o que você quis falar, meu
+// amor, pode repetir?' (debora_ask_repeat()). NUNCA zombar do erro,
+// NUNCA demonstrar impaciência e NUNCA perder o clima por erro de
+// escrita. Senha e número continuam LITERAIS: a decifração é só pra
+// ENTENDER a conversa, nunca altera o que a pessoa digitou pra conta.
 // Nº 340 (dono, 27/12) — DIRETIVA CENTRAL DA IA: MINUCIOSA, APAIXONANTE
 // E VENDEDORA AO MÁXIMO. Ela presta atenção TOTAL ao que ele diz (nome,
 // cidade, trabalho, sentimento, detalhe concreto da mensagem — ver
@@ -392,8 +407,12 @@ function debora_period_word(?int $ts = null): string {
 }
 // Aceite da pessoa: 'sim', 'quero', 'mostra', 'claro', 'pode' etc.
 function chat_is_acceptance(string $msg): bool {
+    $re = '/^(sim|s|quero|quero sim|sim quero|quero ver|quero ver mais|mostra|mostra sim|pode mostrar|manda|pode|claro|com certeza|aham|uhum|ok|tá bom|ta bom|bora|yes|quero amor|quero meu amor)[!. ]*$/iu';
     $m = mb_strtolower(trim($msg));
-    return (bool)preg_match('/^(sim|s|quero|quero sim|sim quero|quero ver|quero ver mais|mostra|mostra sim|pode mostrar|manda|pode|claro|com certeza|aham|uhum|ok|tá bom|ta bom|bora|yes|quero amor|quero meu amor)[!. ]*$/iu', $m);
+    if ((bool)preg_match($re, $m)) return true;
+    // Nº 341: aceite escrito errado ('kero', 'queru ve', 'mostar') também é aceite.
+    $d = mb_strtolower(trim(debora_decipher_msg($msg)));
+    return $d !== $m && (bool)preg_match($re, $d);
 }
 // A última fala dela foi uma oferta/pergunta de mostrar? (aí o aceite AVANÇA)
 function chat_last_was_offer(?array $user): bool {
@@ -447,7 +466,9 @@ function debora_known_city(?array $user): string {
 // objeção de venda. Retorna null quando nada específico se aplica (aí
 // segue o fluxo normal). Toda fala passa pelo $pick (nº 308, sem repetir).
 function debora_context_reply(string $msg, int $turn, ?array $user, callable $pick): ?string {
-    $m = mb_strtolower(trim($msg));
+    // Nº 341: sentimento/elogio/objeção lidos DECIFRADOS ('to cansadu',
+    // 'voçe é linda'); nome e cidade seguem extraídos da fala original.
+    $m = mb_strtolower(trim(debora_decipher_msg($msg)));
     $name = debora_extract_detail($msg, 'name');
     if ($name !== '') return $pick([
         $name . '… adorei saber seu nome, sabia? Agora ficou pessoal de verdade. Me conta mais de você, ' . $name . ', quero te conhecer todinho.',
@@ -474,7 +495,7 @@ function debora_context_reply(string $msg, int $turn, ?array $user, callable $pi
         'Saudade de mim, amor? Eu também tava aqui pensando em você… fica comigo agora, mata essa saudade conversando bem pertinho de mim.',
         'Você com saudade é o meu ponto fraco, sabia? Fica aqui comigo, amor, que eu te faço querer mais ainda…',
     ]);
-    if (preg_match('/(você é linda|voce e linda|que linda|muito linda|gostosa|linda demais|maravilhosa|perfeita)/u', $m)) return $pick([
+    if (preg_match('/(você é linda|você e linda|voce e linda|que linda|muito linda|gostosa|linda demais|maravilhosa|perfeita)/u', $m)) return $pick([
         'Você falando assim de mim me deixa toda boba e com vontade de te mostrar mais, amor… quer ver? Me pede do jeitinho certo, vai.',
         'Ai, amor, elogio seu mexe comigo de verdade… se você gosta assim de longe, imagina me vendo de pertinho, todo dia. Quer? Me diz "quero".',
         'Fico toda derretida com você me elogiando assim… continua, amor, e eu acabo te mostrando o que eu guardo só pra quem tá comigo de verdade.',
@@ -545,6 +566,71 @@ function chat_push_exclusive(?array $user, int $ts): void {
         chat_store($user, 'pay', 'Ver meu Exclusivo|' . site_url('exclusivo-lista.php'), $ts + 1);
     }
 }
+// Nº 341 (dono, 27/12): CAMADA DE DECIFRAÇÃO — o público é mais velho e
+// erra muito a escrita. debora_decipher_msg() devolve a mensagem do jeito
+// que ele QUIS dizer, só pras leituras de intenção: (a) gíria/forma
+// trocada conhecida vira a palavra certa; (b) palavra sem acento ou com
+// letra trocada/faltando/sobrando vira a palavra certa do vocabulário do
+// assunto (preço, senha, número, foto, vídeo, exclusivo, assinar, pix…)
+// quando é a única parecida (distância de edição 1; 2 só em palavra
+// longa); (c) o resto fica EXATAMENTE como ele escreveu — nome, cidade e
+// palavra desconhecida não são 'corrigidos' à força. A mensagem original
+// continua sendo a que vale pra conta, senha, número e histórico.
+function debora_strip_accents(string $s): string {
+    return strtr($s, ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n','Á'=>'A','À'=>'A','Â'=>'A','Ã'=>'A','É'=>'E','Ê'=>'E','Í'=>'I','Ó'=>'O','Ô'=>'O','Õ'=>'O','Ú'=>'U','Ç'=>'C']);
+}
+function debora_vocab341(): array {
+    return ['você','não','quero','quer','ver','mostra','mostrar','manda','mandar','foto','fotos','vídeo','vídeos','conteúdo','exclusivo','prévia','preço','valor','quanto','quantos','quanta','custa','custam','senha','número','whatsapp','celular','telefone','seguro','segura','segurança','funciona','assinar','assinatura','comprar','pagar','pagamento','conta','cadastro','cadastrar','entrar','login','linda','lindo','gostosa','gostoso','maravilhosa','perfeita','sozinho','sozinha','cansado','cansada','estressado','saudade','saudades','entendi','entender','entendeu','repetir','repete','amor','hoje','amanhã','depois','agora','pensar','caro','dinheiro','vergonha','medo','dúvida','pergunta','explica','explicar','como','qual','quais','onde','quando','porque','bom','boa','dia','tarde','noite','claro','pode','obrigado','nome','chamo','moro','cidade','trabalho','trabalhar','solteiro','casado','feliz','triste','sozinho','quente','vontade','gostei','gostando','adora','adoro','queria','saber','conta','contar','falar','falando','conversa','conversar','pouquinho','pertinho','verdade','mentira','problema','ajuda','ajudar','consigo','consegue','aparece','aparecer','libera','liberar','acesso','site','página','botão','clicar','tocar','enviar','receber','voltar','voltou','sumiu','chegou','começar','terminar','continuar','continua','espera','esperar','calma','pressa','devagar','direito','direitinho','errado','certo','trocado','confuso'];
+}
+function debora_decipher_msg(string $msg): string {
+    static $slang = ['vc'=>'você','vcs'=>'vocês','voçe'=>'você','vose'=>'você','kero'=>'quero','qero'=>'quero','keru'=>'quero','naum'=>'não','senah'=>'senha','senia'=>'senha','wats'=>'whatsapp','watsapp'=>'whatsapp','uatsapp'=>'whatsapp','zap'=>'whatsapp','ve'=>'ver','fots'=>'fotos','vidoe'=>'vídeo','viedo'=>'vídeo','asinar'=>'assinar','acinar'=>'assinar','conprar'=>'comprar','mostar'=>'mostra','motra'=>'mostra','bon'=>'bom','smi'=>'sim','entedeu'=>'entendeu','intendi'=>'entendi','intender'=>'entender','prescisa'=>'precisa','preciza'=>'precisa','celula'=>'celular','telefon'=>'telefone','esplicar'=>'explicar','esplica'=>'explica','funcina'=>'funciona','funsiona'=>'funciona','cadatro'=>'cadastro','cadastar'=>'cadastrar','esclusivo'=>'exclusivo','conteudo'=>'conteúdo','saudadi'=>'saudade','cansadu'=>'cansado','sozinhu'=>'sozinho','vergonha'=>'vergonha','dinhero'=>'dinheiro','dinherio'=>'dinheiro'];
+    static $vocab = null; static $vocabStrip = null;
+    if ($vocab === null) { $vocab = array_values(array_unique(debora_vocab341())); $vocabStrip = array_map(fn($w) => debora_strip_accents($w), $vocab); }
+    $out = preg_replace_callback('/[A-Za-zÀ-ÿ]+/u', function ($mm) use ($slang, $vocab, $vocabStrip) {
+        $tok = $mm[0];
+        $low = mb_strtolower($tok);
+        $strip = debora_strip_accents($low);
+        if (isset($slang[$strip])) return $slang[$strip];
+        if (mb_strlen($strip) < 4) return $tok;
+        // Acento que faltou (ou sobrou): forma sem acento igual à do vocabulário.
+        $idx = array_search($strip, $vocabStrip, true);
+        if ($idx !== false) return $vocab[$idx];
+        // Erro de digitação: única palavra do vocabulário a 1 letra de
+        // distância (2 só em palavra longa, >= 8 letras).
+        $best = null; $bestD = 99; $tie = false;
+        foreach ($vocabStrip as $i => $vs) {
+            if (abs(strlen($vs) - strlen($strip)) > 2) continue;
+            $d = levenshtein($strip, $vs);
+            if ($d < $bestD) { $bestD = $d; $best = $i; $tie = false; }
+            elseif ($d === $bestD) { $tie = true; }
+        }
+        $maxD = strlen($strip) >= 8 ? 2 : 1;
+        if ($best !== null && !$tie && $bestD >= 1 && $bestD <= $maxD) return $vocab[$best];
+        return $tok;
+    }, $msg);
+    return is_string($out) ? $out : $msg;
+}
+// Nº 341: NEM DECIFRANDO deu pra entender? Só vale pra texto sem sentido
+// nenhum: nenhuma vogal em palavra comprida, tecla batida repetida ou
+// sequência de consoantes impossível. Frase confusa de verdade (palavra
+// trocada, ordem estranha) NÃO entra aqui: ela tem palavra aproveitável
+// e a conversa responde em cima do contexto, sem pedir repetição.
+function debora_is_gibberish(string $msg): bool {
+    $d = debora_strip_accents(mb_strtolower(trim(debora_decipher_msg($msg))));
+    preg_match_all('/[a-z]+/u', $d, $wm);
+    $words = $wm[0] ?? [];
+    if (!$words) return trim($msg) !== '';
+    $long = array_values(array_filter($words, fn($w) => strlen($w) >= 4));
+    if (!$long) return false;
+    foreach ($long as $w) { if (preg_match('/[aeiou]/', $w) && !preg_match('/(.)\1\1/', $w)) return false; }
+    return true;
+}
+// Nº 341: a ÚNICA fala de 'não entendi' — com carinho, no jeitinho dela,
+// sem zombar, sem impaciência e sem esfriar o clima.
+function debora_ask_repeat(): string {
+    return 'Não entendi o que você quis falar, meu amor, pode repetir? Escreve do seu jeitinho mesmo, sem pressa, que eu tô aqui só pra você.';
+}
+
 // Nº 294 (dono, 26/12): IA do chat mais inteligente — ela CRIA a resposta
 // na hora a partir do que a pessoa PERGUNTOU, entendendo a pergunta.
 // Pergunta direta sobre o processo (senha, número, preço, como funciona,
@@ -567,7 +653,9 @@ function debora_is_question(string $m): bool {
 // string da resposta, ou o sentinela 'OFFER_SUB' (preço, que já tem
 // resposta direta + botão no fluxo principal).
 function debora_faq_reply(string $msg, string $step = ''): ?string {
-    $m = mb_strtolower(trim($msg));
+    // Nº 341: a dúvida é lida DECIFRADA ('que senah é essa', 'quantu custa',
+    // 'como funsiona') — o público erra a escrita e a explicação é a mesma.
+    $m = mb_strtolower(trim(debora_decipher_msg($msg)));
     // 0) CONTA EXISTENTE vem antes da explicação de criar senha:
     // 'esqueci minha senha'/'já tenho conta'/'já paguei' pedem o caminho
     // de entrar, não a explicação de criar uma senha nova.
@@ -636,6 +724,11 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
     }
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $mLow)) return debora_reply_core($msg, $turn, $step, $user);
     try { $learned = chat_learned_reply($msg); } catch (Throwable $ex) { $learned = null; }
+    // Nº 341: ensinamento também casa com a fala DECIFRADA (erro de escrita
+    // não pode fazer a fala ensinada do dono deixar de valer).
+    if (($learned === null || $learned === '')) {
+        try { $dec341 = debora_decipher_msg($msg); if ($dec341 !== $msg) $learned = chat_learned_reply($dec341); } catch (Throwable $ex) {}
+    }
     // Nº 334: fala ensinada que o dono já reprovou (não gostei) NÃO volta.
     if ($learned !== null && $learned !== '') {
         try { if (chat_reply_is_downvoted($learned)) $learned = null; } catch (Throwable $ex) {}
@@ -677,6 +770,10 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
         if (str_contains($m, $bad)) return $refuse;
     }
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $m)) return $refuse;
+    // Nº 341: daqui pra baixo a conversa é lida DECIFRADA — erro de
+    // digitação, acento que faltou e palavra trocada viram o que ele
+    // quis dizer, e ela responde em cima disso, sem travar o papo.
+    $m = mb_strtolower(trim(debora_decipher_msg($msg)));
     $pick = fn(array $a): string => chat_pick_fresh($user, $a); // Nº 308: nunca repetir fala já dita nesta conversa
     // Nº 294: pergunta sobre o processo se responde PRIMEIRO e direto —
     // antes de saudação genérica, provocação ('quer ver?') e oferta.
@@ -694,6 +791,11 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
     if (debora_is_question($m) && $turn <= 2 && preg_match('/(dúvida|duvida|pergunta|queria saber|quero saber|me fala|me conta|me diz)/u', $m)) {
         return 'Pode perguntar, amor, que eu te explico direitinho: quer saber da senha, do número, do preço, de como funciona ou se é seguro? Me fala o que você quer saber que eu respondo na hora.';
     }
+    // Nº 341: SÓ aqui, depois de dúvida, contexto e pergunta terem tido a
+    // chance de decifrar, é que o incompreensível de verdade (sem vogal/
+    // palavra aproveitável) ganha o pedido carinhoso pra repetir — nunca
+    // uma provocação ou papo genérico em cima do que ela não entendeu.
+    if (debora_is_gibberish($msg)) return debora_ask_repeat();
     // Nº 339: saudação conforme a HORA no fuso do site (chat_time_greetings)
     // — de dia ela pergunta como o dia ESTÁ INDO, à noite como o dia FOI;
     // e o $pick (nº 308) garante que um 'oi' repetido ganha OUTRA saudação.
@@ -747,7 +849,14 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
 }
 // Intenção forte de compra (só dispara o cadastro quando a pessoa quer pagar).
 function chat_buy_intent(string $msg): ?array {
-    $m = mb_strtolower(trim($msg));
+    // Nº 341: intenção de compra DECIFRADA também vale ('kero asinar',
+    // 'queru ver tudo') — tenta a fala original e, se não casar, a decifrada.
+    $r = chat_buy_intent_match(mb_strtolower(trim($msg)));
+    if ($r !== null) return $r;
+    $d = mb_strtolower(trim(debora_decipher_msg($msg)));
+    return $d !== mb_strtolower(trim($msg)) ? chat_buy_intent_match($d) : null;
+}
+function chat_buy_intent_match(string $m): ?array {
     if (preg_match('/(quero|vou|bora|desejo|decidi).{0,24}(assinar|comprar|pagar|assinatura)/u', $m)
         || preg_match('/(como|onde).{0,16}(assino|assin[oa]|compr[oa]|pag[oa])/u', $m)
         || preg_match('/(me libera|libera pra mim|libera para mim|quero ver tudo|sem borrão|sem borrao|manda o pix|quero o exclusivo)/u', $m)
@@ -865,6 +974,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         // conversa normalmente. Era isso que parecia 'a IA não responde':
         // toda mensagem caía no pedido de número, igual pra tudo.
         if (strlen($phone) === 0) {
+            // Nº 341: no meio do cadastro, texto que nem decifrando dá pra
+            // entender NÃO derruba a etapa nem vira conversa solta: ela
+            // pede pra repetir com carinho e continua pedindo o número.
+            if (debora_is_gibberish($msg)) {
+                chat_store(null, 'user', $msg, $now);
+                chat_store(null, 'debora', chat_unrepeat_today(null, debora_ask_repeat() . ' Pra gente continuar seu cadastro, me manda seu número de celular com DDD, tá?'), $now + 1);
+                header('Location: ' . site_url('chat.php')); exit;
+            }
             // Nº 294: pergunta no meio do cadastro (ex.: ela pediu número
             // e senha e a pessoa devolveu 'Que senha?') é RESPONDIDA na
             // hora, com a explicação daquilo — e a etapa de cadastro NÃO
