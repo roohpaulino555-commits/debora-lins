@@ -13,6 +13,13 @@
 // concluído — Acessar conteúdo', que leva pra página do perfil/checkout
 // (assinar.php / página do item) e a pessoa ASSINA POR LÁ — pagamento na
 // página, NÃO na conversa (sem Pix gerado no chat neste fluxo).
+// Nº 309 (dono, 27/12) — DETALHA o nº 298 no passo (5): a conta é criada
+// NA HORA em que ela coleta WhatsApp + senha na conversa; ANTES do botão
+// ela avisa 'sempre que você for entrar nesse site, você coloca o seu
+// WhatsApp e essa senha'; e o botão passa a ser 'Entrar na minha conta',
+// que carrega a sessão da conta recém-criada COM SEGURANÇA (link de uso
+// único entrar-conversa.php, token só como hash no banco): clicar entra
+// JÁ LOGADO no perfil, sem digitar o login de novo.
 // Nº 295 (dono, 26/12) — HISTÓRICO QUE NUNCA SE PERDE (SUPERA o nº 289 no
 // ponto da 'abertura limpa'): a conversa fica salva pra aquela pessoa — no
 // aparelho (cookie persistente de 1 ano com a chave do visitante, ver
@@ -617,15 +624,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
         [$newUser, $errCode] = create_account_from_chat((string)($_SESSION['chat_phone'] ?? ''), $raw);
         if ($newUser) {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
-            // Nº 298 (dono, 27/12) — SUPERADA a finalização com Pix dentro
-            // da conversa (nº 289, neste ponto): número + senha criaram o
-            // CADASTRO e pronto. Aparece o botão 'Seu cadastro foi
-            // concluído — Acessar conteúdo', que leva pra página do
-            // perfil/checkout do site (assinar.php, ou a página do item
-            // do Exclusivo) e a pessoa ASSINA POR LÁ — o pagamento é na
-            // página, NÃO na conversa. Ela já entra logada na conta nova.
-            chat_store($newUser, 'debora', 'Pronto, amor! Seu cadastro foi concluído. Toca no botão aqui embaixo pra acessar meu conteúdo e assinar por lá — é rapidinho.', $now + 1);
-            chat_store($newUser, 'pay', 'Seu cadastro foi concluído — Acessar conteúdo|' . chat_buy_link($buy), $now + 2);
+            // Nº 309 (dono, 27/12) — detalha o nº 298 neste ponto: o
+            // cadastro JÁ FOI CRIADO neste momento (número + senha criaram
+            // a conta em create_account_from_chat, com login na hora).
+            // ANTES de mandar o botão, ela AVISA como a pessoa entra nas
+            // próximas vezes ('sempre que você for entrar nesse site, você
+            // coloca o seu WhatsApp e essa senha'). Depois vai o botão
+            // 'Entrar na minha conta': clicar entra JÁ LOGADO na conta
+            // recém-criada (cai no perfil já autenticado, sem digitar o
+            // login de novo) — o botão carrega a sessão com segurança pelo
+            // link de uso único de entrar-conversa.php (token só como hash
+            // no banco, ver chat_login_link_for() em lib.php), que leva ao
+            // destino da compra (assinar.php ou a página do item do
+            // Exclusivo), onde a pessoa assina — pagamento na página, NÃO
+            // na conversa (nº 298 mantido neste ponto).
+            chat_store($newUser, 'debora', 'Pronto, amor! Seu cadastro foi concluído e sua conta já está criada. Sempre que você for entrar nesse site, você coloca o seu WhatsApp e essa senha, tá? É assim que você entra na sua conta. Toca no botão aqui embaixo que você já entra direto nela, logado, pra acessar meu conteúdo e assinar por lá — é rapidinho.', $now + 1);
+            $buyPath = (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) ? 'exclusivo.php?id=' . (int)$buy['id'] : 'assinar.php';
+            chat_store($newUser, 'pay', 'Entrar na minha conta|' . chat_login_link_for((int)$newUser['id'], $buyPath), $now + 2);
         } elseif ($errCode === 'ja_tem_conta') {
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'debora', 'Amor, esse número já tem conta aqui comigo. Entra com a senha que você já criou na página de entrar e depois toca em pagar — seu acesso libera na mesma conta. Se não lembrar a senha, me manda outro número ou fala comigo que a gente resolve.', $now + 1);
@@ -789,7 +804,7 @@ foreach ($msgs as $mi => $mm) {
         $parts = explode('|', (string)$mm['body'], 2);
         $plabel = $parts[0]; $plink = $parts[1] ?? site_url('assinar.php');
         // Nº 305: botão de compra da conversa (assinar/exclusivo/LivePix) conta clique no admin.
-        $isBuyLink = str_contains($plink, 'assinar.php') || str_contains($plink, 'exclusivo.php') || str_contains($plink, 'livepix');
+        $isBuyLink = str_contains($plink, 'assinar.php') || str_contains($plink, 'exclusivo.php') || str_contains($plink, 'livepix') || str_contains($plink, 'entrar-conversa.php');
         echo '<div class="wa-bubble her wa-teaser' . $fresh . '" data-tlen="30"><a' . ($isBuyLink ? ' data-buy="1"' : '') . ' href="' . e($plink) . '">' . e($plabel) . '</a><span class="wa-time">' . $time . '</span></div>';
     }
     elseif ($mm['sender'] === 'quick') {

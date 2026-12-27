@@ -44,6 +44,14 @@ function db(): PDO {
     $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         token_hash TEXT NOT NULL, expires INTEGER NOT NULL)");
+    // Nº 309 (dono, 27/12): links de entrada JÁ LOGADO do botão da conversa
+    // ('Entrar na minha conta') — token de USO ÚNICO guardado SÓ como hash
+    // SHA-256, com validade; o token puro só existe no link do botão.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_login_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        token_hash TEXT NOT NULL, dest TEXT DEFAULT '',
+        expires INTEGER NOT NULL, used_at INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS login_attempts (
         phone TEXT PRIMARY KEY, tries INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS plans (
@@ -474,6 +482,36 @@ function create_account_from_chat(string $phoneRaw, string $pass): array {
     login_user($uid);
     $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$uid]);
     return [$st->fetch(PDO::FETCH_ASSOC), ''];
+}
+// ---------- Nº 309 (dono, 27/12): botão 'Entrar na minha conta' ----------
+// O cadastro da conversa CRIA a conta na hora (create_account_from_chat:
+// número + senha, com login_user na mesma hora). O botão que ela manda em
+// seguida carrega a sessão dessa conta COM SEGURANÇA: um token aleatório
+// forte de USO ÚNICO, válido por 7 dias, guardado no banco SÓ como hash
+// SHA-256 (mesmo padrão do login persistente). Quem toca no botão cai em
+// entrar-conversa.php, que troca o token por um login de verdade
+// (login_user: sessão + cookie persistente) e segue JÁ LOGADO pro destino
+// da compra (assinar.php ou a página do item do Exclusivo, validado por
+// safe_next_path) — sem digitar WhatsApp e senha de novo. Token usado,
+// vencido ou inválido NUNCA entra: cai na página normal de entrar.
+function chat_login_link_for(int $uid, string $destPath = ''): string {
+    $dest = safe_next_path($destPath);
+    $token = bin2hex(random_bytes(32));
+    db()->prepare("INSERT INTO chat_login_links (user_id, token_hash, dest, expires, used_at, created_at) VALUES (?,?,?,?,0,?)")
+        ->execute([$uid, hash('sha256', $token), $dest, time() + 60*60*24*7, time()]);
+    return site_url('entrar-conversa.php?t=' . $token);
+}
+function chat_login_consume(string $token): ?array {
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) return null;
+    $st = db()->prepare("SELECT * FROM chat_login_links WHERE token_hash=?");
+    $st->execute([hash('sha256', $token)]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r || (int)$r['expires'] < time() || (int)$r['used_at'] > 0) return null;
+    // Uso único DE VERDADE: só consome se ainda estava livre (sem corrida).
+    $up = db()->prepare("UPDATE chat_login_links SET used_at=? WHERE id=? AND used_at=0");
+    $up->execute([time(), (int)$r['id']]);
+    if ($up->rowCount() < 1) return null;
+    return $r;
 }
 function chat_buy_link(array $buy): string {
     if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
