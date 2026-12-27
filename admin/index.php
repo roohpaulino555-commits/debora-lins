@@ -451,6 +451,8 @@ $revYest = (int)db()->query("SELECT (SELECT COALESCE(SUM(o.amount_cents),0) FROM
 $salesCount = (int)db()->query("SELECT (SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND $testFilter) + (SELECT COUNT(*) FROM exclusive_purchases x JOIN users u ON u.id=x.user_id WHERE x.status='paid' AND $testFilter)")->fetchColumn();
 // Nº 305: visitas e cliques no botão de comprar — REAIS, contados pelo site (site_stats).
 $stats305 = site_stats_numbers();
+// Nº 338: FUNIL de compra — cliques em comprar, idas ao checkout e pagamentos reais, hoje e no total.
+$funnel338 = funnel_numbers();
 $activeSubs = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT));
 $expiring5 = count(array_filter($subs, fn($s) => (int)$s['sub_until'] > $nowT && (int)$s['sub_until'] <= $nowT + 5 * 86400));
 $lastSales = db()->query("SELECT phone, label, amount_cents, paid_at FROM (
@@ -533,6 +535,34 @@ echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab" data-atab="perfil">' . $iPerson . '<span>Perfil</span></button>'
    . '<button type="button" class="a296-tab" data-atab="config">' . $iGear . '<span>Configurações</span></button></nav>';
 
+// Nº 338: linhas do FUNIL na ordem do caminho da pessoa + onde desiste.
+// Desistência = diferença entre uma etapa e a próxima (nunca negativa na
+// exibição); % = quanto da etapa anterior chegou nesta (só quando há base).
+$funnelRows338 = [];
+$funnelSteps338 = [
+    ['n' => '1', 'ico' => $iClick, 'label' => 'Clicaram no botão de comprar', 'sub' => 'Botão Assinar na página do perfil', 'today' => $funnel338['buy_today'], 'total' => $funnel338['buy_total'], 'prev_today' => null, 'prev_total' => null],
+    ['n' => '2', 'ico' => $iReceipt, 'label' => 'Foram pro checkout', 'sub' => 'Chegaram na página de pagar', 'today' => $funnel338['checkout_today'], 'total' => $funnel338['checkout_total'], 'prev_today' => $funnel338['buy_today'], 'prev_total' => $funnel338['buy_total'], 'lost' => 'clicaram e não foram pro checkout'],
+    ['n' => '3', 'ico' => $iMoney, 'label' => 'Pagaram de verdade', 'sub' => 'Assinatura confirmada pelo pagamento', 'today' => $funnel338['paid_today'], 'total' => $funnel338['paid_total'], 'prev_today' => $funnel338['checkout_today'], 'prev_total' => $funnel338['checkout_total'], 'lost' => 'foram pro checkout e não pagaram'],
+];
+foreach ($funnelSteps338 as $fs338) {
+    $pctT = ($fs338['prev_today'] !== null && $fs338['prev_today'] > 0) ? round($fs338['today'] / $fs338['prev_today'] * 100) : null;
+    $pctA = ($fs338['prev_total'] !== null && $fs338['prev_total'] > 0) ? round($fs338['total'] / $fs338['prev_total'] * 100) : null;
+    $meta338 = '';
+    if (isset($fs338['lost'])) {
+        $lostT = max(0, (int)$fs338['prev_today'] - $fs338['today']);
+        $lostA = max(0, (int)$fs338['prev_total'] - $fs338['total']);
+        $meta338 = '<span class="a338-lost">Hoje: ' . $lostT . ' ' . $fs338['lost'] . ' · Total: ' . $lostA . '</span>';
+    }
+    $conv338 = ($pctT !== null || $pctA !== null) ? '<span class="a338-conv">' . ($pctT !== null ? $pctT . '% de quem clicou hoje' : '') . ($pctT !== null && $pctA !== null ? ' · ' : '') . ($pctA !== null ? $pctA . '% no total' : '') . '</span>' : '';
+    // Na etapa 3 a conversão é sobre quem foi ao checkout, não quem clicou.
+    if (($fs338['n'] ?? '') === '3') $conv338 = ($pctT !== null || $pctA !== null) ? '<span class="a338-conv">' . ($pctT !== null ? $pctT . '% de quem foi ao checkout hoje' : '') . ($pctT !== null && $pctA !== null ? ' · ' : '') . ($pctA !== null ? $pctA . '% no total' : '') . '</span>' : '';
+    $funnelRows338[] = '<div class="a338-step"><span class="a296-ico">' . $fs338['ico'] . '</span><span class="a338-n">' . $fs338['n'] . '</span><div class="a338-main"><strong class="a338-label">' . $fs338['label'] . '</strong><span class="a338-sub">' . $fs338['sub'] . '</span>' . $meta338 . $conv338 . '</div><div class="a338-nums"><div><span>Hoje</span><strong>' . $fs338['today'] . '</strong></div><div><span>Total</span><strong>' . $fs338['total'] . '</strong></div></div></div>';
+}
+$funnelHtml338 = '<div class="a296-card a338-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChart . '</span><h2>Funil de compra</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
+    . '<p class="a338-intro">O caminho de quem compra, um passo embaixo do outro, pra você ver onde as pessoas desistem. Números reais, contados pelo próprio site.</p>'
+    . implode('<div class="a338-arrow" aria-hidden="true">&darr;</div>', $funnelRows338)
+    . '<p class="hint">As idas ao checkout começaram a ser contadas nesta atualização; pagamentos e cliques já vinham sendo contados e valem desde o começo.</p></div>';
+
 // ---------- ABA VISÃO GERAL (idêntica à imagem) ----------
 echo '<section data-panel="geral"><div class="a296-stats">'
    . '<div class="a296-stat"><span class="a296-ico">' . $iMoney . '</span><span class="a296-lab">Receita confirmada</span><strong class="a296-num">' . money($revMonth) . '</strong><span class="a296-pill">Este mês</span></div>'
@@ -543,6 +573,7 @@ echo '<section data-panel="geral"><div class="a296-stats">'
    . '<div class="a296-stat"><span class="a296-ico">' . $iClick . '</span><span class="a296-lab">Cliques em comprar hoje</span><strong class="a296-num">' . $stats305['buy_today'] . '</strong><span class="a296-pill">Total: ' . $stats305['buy_total'] . '</span></div>'
    . '</div>'
    . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje</span><strong class="a296-num a296-num-big">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">&larr;&nbsp; Ontem: ' . money($revYest) . '</span></div></div>'
+   . $funnelHtml338
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';
 if (!$lastSales) {
     echo '<div class="a296-empty"><span class="a296-empty-ico">' . $ic('<path d="M6 3.5h12V20l-2-1.4L14 20l-2-1.4L10 20l-2-1.4L6 20z"/><path d="M9 8h6M9 11.5h6M9 15h3" stroke-width="1.6"/>', 40) . '</span><p class="a296-empty-t">Nenhuma venda ainda.</p><p class="a296-empty-s">Quando alguém assinar, aparece aqui:<br>nome, plano e valor.</p></div>';

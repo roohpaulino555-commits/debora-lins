@@ -351,6 +351,22 @@ body:has(.admin296){background:linear-gradient(180deg,#fff0f6 0%,#fdf3f7 30%,#ff
 .a296-drop span{color:#8a6b76;font-size:14px}
 .a296-drop-ico{line-height:0;margin-bottom:2px}
 .a296-rec{text-align:center;color:#8a6b76;font-size:13px;margin:6px 0 10px}
+/* nº 338: FUNIL de compra (Análises) — etapas uma embaixo da outra */
+.a338-intro{color:#8a6b76;font-size:14px;line-height:1.5;margin:0 0 14px}
+.a338-step{display:flex;align-items:center;gap:12px;background:#fff7fa;border:1px solid #fdf0f5;border-radius:16px;padding:13px 14px;position:relative}
+.a338-step .a296-ico{margin:0;flex:none}
+.a338-n{position:absolute;top:-8px;left:-6px;width:21px;height:21px;border-radius:50%;background:#e3006a;color:#fff;font-size:12.5px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.a338-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.a338-label{font-size:16px;font-weight:800;color:#241a1e;line-height:1.25}
+.a338-sub{color:#8a6b76;font-size:13px}
+.a338-lost{color:#c2186f;font-size:13px;font-weight:600}
+.a338-conv{color:#6f5a64;font-size:12.5px}
+.a338-nums{display:flex;gap:16px;flex:none;text-align:right}
+.a338-nums div{display:flex;flex-direction:column}
+.a338-nums span{color:#8a6b76;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+.a338-nums strong{font-size:24px;font-weight:800;color:#241a1e;line-height:1.15}
+.a338-arrow{text-align:center;color:#f0a8c6;font-size:17px;line-height:1;padding:3px 0}
+@media (max-width:420px){.a338-nums{gap:11px}.a338-nums strong{font-size:20px}.a338-label{font-size:14.5px}}
 .car-count{position:absolute;right:8px;bottom:8px;background:rgba(255,255,255,.92);color:#5b4a52;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;line-height:1.4}
 @media (max-width:420px){.a296-head h1{font-size:20px}.a296-num{font-size:24px}.a296-num-big{font-size:30px}.a296-tab{font-size:11px;min-width:56px}.a296-ptype{font-size:13px}}
 /* nº 298: botãozinho de resposta rápida ('Sim') logo abaixo da prévia */

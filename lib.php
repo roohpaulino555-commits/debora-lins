@@ -158,8 +158,18 @@ function db(): PDO {
     // estimado/inflado): site_stats guarda os totais por dia e
     // site_visit_days deduplica a visita (1 por visitante por dia).
     $pdo->exec("CREATE TABLE IF NOT EXISTS site_stats (
-        day TEXT PRIMARY KEY, visits INTEGER DEFAULT 0, buy_clicks INTEGER DEFAULT 0)");
+        day TEXT PRIMARY KEY, visits INTEGER DEFAULT 0, buy_clicks INTEGER DEFAULT 0, checkout_views INTEGER DEFAULT 0)");
+    // Nº 338 (dono, 27/12): FUNIL — bancos já existentes ganham a coluna
+    // checkout_views (idas ao checkout) sem perder o histórico do nº 305.
+    $scols338 = $pdo->query("PRAGMA table_info(site_stats)")->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('checkout_views', array_column($scols338, 'name'), true)) {
+        $pdo->exec("ALTER TABLE site_stats ADD COLUMN checkout_views INTEGER DEFAULT 0");
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS site_visit_days (
+        day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (day, visitor))");
+    // Nº 338: dedup da ida ao checkout — 1 por pessoa (visitante) por dia,
+    // mesma chave das visitas (dl_vid), pra etapa 2 contar PESSOAS.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS site_checkout_days (
         day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (day, visitor))");
     // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
     $pcols = $pdo->query("PRAGMA table_info(posts)")->fetchAll(PDO::FETCH_ASSOC);
@@ -426,6 +436,46 @@ function site_stats_numbers(): array {
     $t = $st->fetch(PDO::FETCH_ASSOC) ?: ['visits' => 0, 'buy_clicks' => 0];
     $tot = db()->query("SELECT COALESCE(SUM(visits),0) AS v, COALESCE(SUM(buy_clicks),0) AS b FROM site_stats")->fetch(PDO::FETCH_ASSOC) ?: ['v' => 0, 'b' => 0];
     return ['visits_today' => (int)$t['visits'], 'visits_total' => (int)$tot['v'], 'buy_today' => (int)$t['buy_clicks'], 'buy_total' => (int)$tot['b']];
+}
+// ---------- Nº 338: FUNIL de compra (Análises do admin) ----------
+// Etapa 2 — IDA AO CHECKOUT: a pessoa CHEGOU na página de pagar
+// (assinar.php renderizada em GET, depois da porta +18). Contada no
+// SERVIDOR, 1 por pessoa por dia (mesma chave de visitante das visitas,
+// dl_vid): recarregar a página não infla. Dono/conta de teste e robôs
+// NÃO contam, igual às visitas e aos cliques do nº 305.
+function track_checkout_view(): void {
+    try {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || stats_is_bot()) return;
+        $u = current_user();
+        if ($u && (is_owner($u) || is_owner_test($u))) return;
+        $day = date('Y-m-d');
+        $st = db()->prepare("INSERT OR IGNORE INTO site_checkout_days (day, visitor) VALUES (?,?)");
+        $st->execute([$day, stats_visitor_key()]);
+        if ($st->rowCount() > 0) {
+            db()->prepare("INSERT INTO site_stats (day, visits, buy_clicks, checkout_views) VALUES (?,0,0,1) ON CONFLICT(day) DO UPDATE SET checkout_views=checkout_views+1")->execute([$day]);
+        }
+    } catch (Throwable $ex) {}
+}
+// Funil completo, HOJE e TOTAL, só com números REAIS contados pelo site:
+// 1) clicaram no botão de comprar (buy_clicks do nº 305, beacon data-buy);
+// 2) foram pro checkout (checkout_views acima, a partir desta entrega —
+//    antes dela não existia contagem, então o passado fica 0, sem inventar);
+// 3) pagaram de verdade: pedidos de assinatura com status='paid'
+//    (orders.paid_at), fora dono/conta de teste — mesma trava das vendas.
+function funnel_numbers(): array {
+    $today = date('Y-m-d');
+    $st = db()->prepare("SELECT buy_clicks, checkout_views FROM site_stats WHERE day=?"); $st->execute([$today]);
+    $t = $st->fetch(PDO::FETCH_ASSOC) ?: ['buy_clicks' => 0, 'checkout_views' => 0];
+    $tot = db()->query("SELECT COALESCE(SUM(buy_clicks),0) AS b, COALESCE(SUM(checkout_views),0) AS c FROM site_stats")->fetch(PDO::FETCH_ASSOC) ?: ['b' => 0, 'c' => 0];
+    $todayStart = (int)strtotime('today');
+    $paidFilter = "o.status='paid' AND COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'";
+    $paidToday = (int)db()->query("SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE $paidFilter AND o.paid_at>=$todayStart")->fetchColumn();
+    $paidTotal = (int)db()->query("SELECT COUNT(*) FROM orders o JOIN users u ON u.id=o.user_id WHERE $paidFilter")->fetchColumn();
+    return [
+        'buy_today' => (int)$t['buy_clicks'], 'buy_total' => (int)$tot['b'],
+        'checkout_today' => (int)$t['checkout_views'], 'checkout_total' => (int)$tot['c'],
+        'paid_today' => $paidToday, 'paid_total' => $paidTotal,
+    ];
 }
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
