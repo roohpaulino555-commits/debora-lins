@@ -64,8 +64,9 @@ if (!ob_get_level()) ob_start();
 // na porta do conteúdo (idade.php), ao entrar na página de vendas/perfil.
 $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
-// Nº 307: abrir a conversa marca este aparelho como "já entrou" — a
-// próxima entrada pela página inicial vai direto pra página de compra.
+// Nº 307 + nº 337: abrir a conversa marca este aparelho como "já
+// entrou" — a próxima entrada pela página inicial cai na página do
+// PERFIL (não no chat de novo, nem direto no checkout).
 // Chegar aqui pelo link direto continua abrindo a conversa (nº 295).
 entry_mark_seen();
 $sub = has_active_sub($user);

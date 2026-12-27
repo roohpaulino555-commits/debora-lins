@@ -609,8 +609,10 @@ function age_gate_url(string $next = ''): string {
 // ---------- Nº 307 (dono, 27/12): chat só na PRIMEIRA visita ----------
 // Complementa o nº 301: a CONVERSA é a entrada só de quem entra pela
 // PRIMEIRA vez neste aparelho/navegador. Da SEGUNDA vez em diante, a
-// entrada padrão (index) vai DIRETO pra página de compra (assinar.php),
-// sem passar pela conversa de novo. O reconhecimento é por cookie
+// entrada padrão (index) cai na página do PERFIL (fotos/perfil com o
+// botão de assinar, que leva ao checkout) — esclarecimento do nº 337
+// (dono, 27/12): NÃO volta pro chat e NÃO vai direto pra página de
+// compra (assinar.php). O reconhecimento é por cookie
 // persistente neste aparelho/navegador, na mesma base dos demais cookies
 // longos do site (login persistente de 120 dias / dl_vid e chat_guest de
 // 1 ano): vale o marcador próprio dl_seen E, pra quem já visitava o site

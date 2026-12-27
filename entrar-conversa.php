@@ -19,6 +19,6 @@ $u = current_user();
 if (!$u) { header('Location: ' . site_url('entrar.php')); exit; }
 // Destino gravado no link (validado na criação por safe_next_path):
 // página da assinatura ou do item do Exclusivo; sem destino, o perfil
-// (a página inicial decide logado: assinante vê o perfil, quem ainda
-// não assinou segue pra página de assinar, já logado).
+// (nº 337: a página inicial mostra o perfil pra quem já entrou/tem
+// conta, assinante ou não — a compra é pelo botão Assinar do perfil).
 header('Location: ' . ($dest !== '' ? site_url($dest) : site_url(''))); exit;

@@ -4,23 +4,32 @@ start_session();
 // Nº 301 (dono, 27/12): NOVA ENTRADA — quem clica no link do site cai
 // DIRETO NA CONVERSA: a primeira página passa a ser o chat (chat.php),
 // SEM a tela de +18 na frente. Visitante sem conta é mandado pra conversa.
-// Nº 307 (dono, 27/12) complementa: conversa só na PRIMEIRA visita —
-// da segunda em diante a entrada vai direto pra página de compra.
+// Nº 307 (dono, 27/12) complementa: conversa só na PRIMEIRA visita.
+// Nº 337 (dono, 27/12) ESCLARECE o nº 307: da segunda vez em diante a
+// entrada cai na página do PERFIL (esta página: fotos/perfil com o
+// botão de assinar, que leva ao checkout) — NÃO no chat de novo e
+// NÃO direto no checkout (assinar.php).
 // Quem JÁ TEM CONTA (login persistente) e entra direto no perfil segue o
 // fluxo normal desta página — e a confirmação de +18, que NÃO some do
 // site, aparece aqui na PORTA DO CONTEÚDO (idade.php), antes da grade.
 $entryUser = current_user();
-// Nº 307 (dono, 27/12): o CHAT é só pra PRIMEIRA vez. Quem já entrou
-// antes neste aparelho/navegador (cookie persistente — ver
-// entry_seen_before() em lib.php) ou já tem conta sem assinatura ativa
-// entra DIRETO na página de compra (assinar.php, que mantém a porta
-// +18 dela), sem passar pela conversa de novo. Assinante, dono e conta
-// de teste seguem o fluxo normal do perfil abaixo, sem chat (nº 283).
+// Nº 307 + Nº 337 (dono, 27/12): o CHAT é só pra PRIMEIRA vez neste
+// aparelho/celular (reconhecimento em entry_seen_before() em lib.php).
+// Primeira vez (sem conta e nunca entrou): marca o aparelho e vai pro
+// chat. Da segunda vez em diante (aparelho já reconhecido OU conta já
+// criada neste aparelho): segue o fluxo normal do PERFIL abaixo, sem
+// chat e sem pular direto pro checkout — quem quiser comprar usa o
+// botão Assinar do perfil, que leva à página de compra. Assinante,
+// dono e conta de teste seguem o fluxo normal do perfil, sem chat
+// (nº 283).
 $entryPrivileged = $entryUser && (has_active_sub($entryUser) || is_owner($entryUser) || is_owner_test($entryUser));
 if (!$entryPrivileged) {
-    if ($entryUser || entry_seen_before()) { header('Location: ' . site_url('assinar.php')); exit; }
+    if (!$entryUser && !entry_seen_before()) {
+        entry_mark_seen();
+        header('Location: ' . site_url('chat.php')); exit;
+    }
+    // Segunda entrada em diante (nº 337): cai no PERFIL (abaixo).
     entry_mark_seen();
-    header('Location: ' . site_url('chat.php')); exit;
 }
 if (!age_confirmed()) { header('Location: ' . age_gate_url('')); exit; }
 $user = current_user();
