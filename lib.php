@@ -4,6 +4,11 @@
 // login persistente com token guardado SÓ como hash SHA-256, CSRF.
 declare(strict_types=1);
 
+// Nº 339 (dono, 27/12): FUSO DO SITE — todas as datas/horas do site
+// (inclusive a noção de horário da IA do chat) usam America/Fortaleza,
+// o fuso do dono e do público do site, nunca o fuso do servidor.
+date_default_timezone_set('America/Fortaleza');
+
 function cfg(): array {
     static $c = null;
     if ($c === null) {

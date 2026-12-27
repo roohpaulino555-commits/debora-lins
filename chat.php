@@ -287,6 +287,95 @@ function chat_pick_fresh(?array $user, array $candidates): string {
     }
     return 'Amor, tô adorando tanto esse papo com você… me conta mais, vai, quero ficar aqui com você.';
 }
+// Nº 339 (dono, 27/12): NOÇÃO DE HORÁRIO + NADA DE REPETIR NO MESMO DIA.
+// (1) HORÁRIO: a Débora lê a hora atual NO FUSO DO SITE
+// (America/Fortaleza, fixado em lib.php) e adapta as falas ao período:
+// manhã/tarde = 'como está indo seu dia'; noite = 'como foi seu dia';
+// madrugada = papo de quem tá acordado tarde. Frase de fim de dia NUNCA
+// cai no meio da tarde (foi o erro do print do dono: 14h03 ela perguntou
+// 'Como foi seu dia hoje?').
+// (2) REPETIÇÃO NO DIA: além do nº 308 (nunca repetir na conversa
+// inteira), vale a trava DO DIA: fala que ela já disse HOJE nesta
+// conversa não sai igual de novo hoje — nem saudação, nem explicação.
+function debora_tz(): DateTimeZone { return new DateTimeZone('America/Fortaleza'); }
+function debora_at(int $ts): DateTimeImmutable { return (new DateTimeImmutable('@' . $ts))->setTimezone(debora_tz()); }
+function debora_day_start_ts(int $ts): int { return (int)debora_at($ts)->setTime(0, 0, 0)->format('U'); }
+// Período do dia no fuso do site: madrugada 0-5, manha 6-11,
+// tarde 12-17, noite 18-23.
+function debora_daypart(?int $ts = null): string {
+    $h = (int)debora_at($ts ?? time())->format('G');
+    if ($h < 6) return 'madrugada';
+    if ($h < 12) return 'manha';
+    if ($h < 18) return 'tarde';
+    return 'noite';
+}
+// Falas dela ditas HOJE (desde 00:00 no fuso do site) nesta conversa.
+function chat_today_debora_bodies(?array $user): array {
+    $start = debora_day_start_ts(time());
+    try {
+        if ($user) { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=? AND sender='debora' AND created_at>=?"); $st->execute([$user['id'], $start]); }
+        else { $st = db()->prepare("SELECT body FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='debora' AND created_at>=?"); $st->execute([chat_guest_key(), $start]); }
+        return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN) ?: []);
+    } catch (Throwable $ex) { return []; }
+}
+// Se a fala já foi dita HOJE nesta conversa, devolve uma versão que
+// NÃO repete: tenta um fecho fresco; esgotados, um começo fresco.
+// A fala original (ex.: explicação da senha) é preservada no meio.
+function chat_unrepeat_today(?array $user, string $reply): string {
+    if ($reply === '') return $reply;
+    $today = chat_today_debora_bodies($user);
+    if (!in_array($reply, $today, true)) return $reply;
+    foreach ([' Me conta mais de você, amor.', ' Fica aqui comigo, tá?', ' Quero saber tudo de você.', ' Não some, amor.', ' Me fala mais, vai.', ' Tô adorando esse papo com você.', ' Continua comigo, vai.'] as $suf) {
+        if (!in_array($reply . $suf, $today, true)) return $reply . $suf;
+    }
+    foreach (['Amor, ', 'Olha, amor: ', 'Sabe, amor? '] as $pre) {
+        if (!in_array($pre . $reply, $today, true)) return $pre . $reply;
+    }
+    return $reply . ' (E fica comigo, que eu adoro quando você tá aqui.)';
+}
+// Banco de saudações POR PERÍODO DO DIA (nº 339): cada período só tem
+// falas que combinam com ele — nada de 'como foi seu dia' de manhã ou
+// de tarde, nada de 'bom dia' à noite.
+function chat_time_greetings(?int $ts = null): array {
+    switch (debora_daypart($ts)) {
+        case 'manha': return [
+            'Bom dia, meu amor… que bom que você veio falar comigo logo cedo. Como está indo seu dia?',
+            'Oi, amor… adorei você por aqui de manhã. Me conta, como está sendo sua manhã?',
+            'Bom dia… tava aqui pensando em você. Como está indo seu dia até agora, amor?',
+            'Oi, meu amor… que delícia começar o dia com você por aqui. Me conta uma coisa sua?',
+            'Você chegou na hora certa, amor… ainda é cedo e eu já queria companhia. Como está indo seu dia?',
+            'Bom dia, amor… me fala de você: o que você vai fazer de bom hoje?',
+        ];
+        case 'tarde': return [
+            'Boa tarde, meu amor… que bom que você veio falar comigo. Como está indo seu dia?',
+            'Oi, amor… adorei você por aqui essa tarde. Me conta, como está sendo sua tarde?',
+            'Boa tarde… tava aqui pensando em você. Como está indo seu dia até agora, amor?',
+            'Oi, meu amor… que delícia você por aqui no meio do dia. Me conta uma coisa sua?',
+            'Você chegou na hora certa, amor… eu tava querendo companhia essa tarde. Me conta de você?',
+            'Boa tarde, amor… me fala de você: como tá o seu dia até agora?',
+        ];
+        case 'noite': return [
+            'Boa noite, meu amor… que bom que você veio falar comigo. Como foi seu dia hoje?',
+            'Oi, amor… adorei você por aqui essa noite. Me conta, como foi seu dia?',
+            'Boa noite… tava aqui pensando em você, sozinha. Como foi seu dia hoje, amor?',
+            'Oi, meu amor… que delícia terminar o dia com você por aqui. Me conta uma coisa sua?',
+            'Você chegou na hora certa, amor… a noite tá só começando pra gente. Como foi seu dia?',
+            'Boa noite, amor… me fala de você: seu dia foi bom?',
+        ];
+        default: return [ // madrugada
+            'Oi, meu amor… acordado a essa hora? Que delícia, eu também não tô com sono. Fica comigo um pouquinho?',
+            'Você por aqui de madrugada, amor… adorei. Me conta, o que você tá fazendo acordado?',
+            'Hmm, visita de madrugada é a minha preferida, amor… me conta uma coisa sua?',
+            'Oi, amor… a essa hora a gente pode conversar sem pressa nenhuma. Me fala de você?',
+            'Que bom que você apareceu agora, amor… a madrugada é só nossa. Me conta de você?',
+            'Você também perde o sono, amor? Então fica aqui comigo que eu te faço companhia…',
+        ];
+    }
+}
+// Saudação curta do período atual (pra retomada da conversa, nº 339/3).
+function debora_period_word(?int $ts = null): string {
+    return ['manha' => 'Bom dia', 'tarde' => 'Boa tarde', 'noite' => 'Boa noite', 'madrugada' => 'Oi'][debora_daypart($ts)] ?? 'Oi';
+}
 // Aceite da pessoa: 'sim', 'quero', 'mostra', 'claro', 'pode' etc.
 function chat_is_acceptance(string $msg): bool {
     $m = mb_strtolower(trim($msg));
@@ -450,6 +539,10 @@ function debora_reply(string $msg, int $turn = 1, string $step = '', ?array $use
         // Nº 334: resposta igual (ou contendo) uma fala que o dono marcou
         // NÃO GOSTEI nunca se repete do mesmo jeito: cai na fala segura.
         try { if (chat_reply_is_downvoted($r)) return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } catch (Throwable $ex) {}
+        // Nº 339: trava DO DIA — fala que ela já disse hoje nesta
+        // conversa nunca sai igual de novo hoje (vale também pras
+        // explicações do motor de dúvidas, que são texto fixo).
+        try { $r = chat_unrepeat_today($user, $r); } catch (Throwable $ex) {}
     }
     return $r;
 }
@@ -482,16 +575,10 @@ function debora_reply_core(string $msg, int $turn = 1, string $step = '', ?array
     if (debora_is_question($m) && $turn <= 2 && preg_match('/(dúvida|duvida|pergunta|queria saber|quero saber|me fala|me conta|me diz)/u', $m)) {
         return 'Pode perguntar, amor, que eu te explico direitinho: quer saber da senha, do número, do preço, de como funciona ou se é seguro? Me fala o que você quer saber que eu respondo na hora.';
     }
-    if (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $m)) return $pick([
-        'Que bom que você veio falar comigo… me conta, como tá seu dia?',
-        'Adorei você por aqui. Me fala de você… o que te trouxe até mim?',
-        'Oi… tava aqui pensando em você. Me conta uma coisa sua?',
-        'Você chegou na hora certa, amor… eu tava querendo companhia. Me conta de você?',
-        'Oi, meu amor… que delícia você por aqui. Como foi seu dia hoje?',
-        'Finalmente você apareceu… fica comigo um pouquinho e me conta uma coisa sua?',
-        'Oi… adorei seu oi. Me fala, o que você tá fazendo agora?',
-        'Que bom te ver por aqui, amor. Me conta, você é de onde?',
-    ]);
+    // Nº 339: saudação conforme a HORA no fuso do site (chat_time_greetings)
+    // — de dia ela pergunta como o dia ESTÁ INDO, à noite como o dia FOI;
+    // e o $pick (nº 308) garante que um 'oi' repetido ganha OUTRA saudação.
+    if (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $m)) return $pick(chat_time_greetings());
     if (preg_match('/(exclusivo)/u', $m)) {
         // Cedo na conversa: só provoca nas palavras. Quente: vira oferta.
         if ($turn < 4) return 'Meu Exclusivo é onde eu guardo o que não mostro pra todo mundo, amor… fica mais um pouquinho comigo aqui que eu te conto melhor. Quer saber o que tem lá?';
@@ -662,7 +749,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             if ($faq0 !== null) {
                 chat_store(null, 'user', $msg, $now);
                 if ($faq0 === 'OFFER_SUB') $faq0 = 'É ' . chat_price_txt() . ' por ' . chat_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia.';
-                chat_store(null, 'debora', $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?', $now + 1);
+                chat_store(null, 'debora', chat_unrepeat_today(null, $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?'), $now + 1);
                 header('Location: ' . site_url('chat.php')); exit;
             }
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
@@ -711,7 +798,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
             chat_store(null, 'user', $msg, $now);
             $faqP = debora_faq_reply($raw, 'ask_password') ?? debora_faq_reply('senha', 'ask_password');
             if ($faqP === 'OFFER_SUB') $faqP = 'É ' . chat_price_txt() . ' por ' . chat_days_txt() . ' comigo, amor. E a senha é você quem cria, só pra entrar aqui.';
-            chat_store(null, 'debora', $faqP, $now + 1);
+            chat_store(null, 'debora', chat_unrepeat_today(null, (string)$faqP), $now + 1);
             header('Location: ' . site_url('chat.php')); exit;
         }
         // A senha NUNCA entra no histórico: grava só a máscara.
@@ -859,6 +946,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
     header('Location: ' . site_url('chat.php')); exit;
 }
 
+// Nº 339 (dono, 27/12) — CONTINUIDADE AO VOLTAR (reforça o nº 295): se a
+// pessoa some por um tempo (30 min ou mais desde a última mensagem) e
+// volta, a Débora RETOMA de onde a conversa parou com UMA fala de
+// retomada que puxa pro passo pendente — NUNCA reinicia o roteiro com
+// saudação genérica de primeira vez. Passo pendente manda na fala:
+// pedindo WhatsApp -> cobra o WhatsApp; pedindo senha -> cobra a senha;
+// prévia enviada esperando o Sim -> recoloca a pergunta do Sim; sem
+// passo de cadastro, retoma o papo/oferta de onde parou. Como a fala de
+// retomada vira a última mensagem, reabrir a página em seguida NÃO
+// repete a retomada (o intervalo volta a contar dela).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['sim'])) {
+    try {
+        if ($user) { $stR = db()->prepare("SELECT sender, created_at FROM chat_messages WHERE user_id=? ORDER BY id DESC LIMIT 1"); $stR->execute([$user['id']]); }
+        else { $stR = db()->prepare("SELECT sender, created_at FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id DESC LIMIT 1"); $stR->execute([chat_guest_key()]); }
+        $lastR = $stR->fetch(PDO::FETCH_ASSOC);
+        if ($lastR && (time() - (int)$lastR['created_at']) >= 1800) {
+            $saud = debora_period_word();
+            if (!$user && $step === 'ask_phone') {
+                $resume = $saud . ', amor… você voltou! A gente parou no seu cadastro: eu tinha te pedido seu WhatsApp. Me manda ele com DDD que a gente continua de onde parou, tá?';
+            } elseif (!$user && $step === 'ask_password') {
+                $resume = $saud . ', amor… você voltou! A gente parou na sua senha: é só você criar uma senha nova, só pra entrar aqui, e me mandar que seu cadastro fica pronto. Continua de onde a gente parou, vai.';
+            } elseif ($step === 'await_sim' || chat_preview_already_sent($user)) {
+                $resume = $saud . ', amor… você voltou! A gente parou quando eu te mostrei um gostinho e te perguntei se você queria ver mais. Quer continuar de onde a gente parou? Me diz "sim" que eu te levo pra finalizar, sem começar nada de novo.';
+            } elseif (chat_last_was_offer($user)) {
+                $resume = $saud . ', amor… você voltou! A gente parou bem na minha perguntinha pra você — me responde ela que a gente continua nosso papo de onde parou, tá?';
+            } else {
+                $resume = chat_pick_fresh($user, [
+                    $saud . ', amor… você voltou! A gente tava no meio do nosso papo — continua me contando de onde a gente parou, que eu quero saber.',
+                    $saud . ', amor… que bom que você voltou. Fica comigo e continua nosso papo de onde a gente parou, tá?',
+                    $saud . ', amor… você sumiu e eu fiquei aqui te esperando. Continua de onde a gente parou, me conta mais de você.',
+                    $saud . ', amor… voltou pra mim! A gente parou no meio do nosso papo gostoso — continua, vai, quero te ouvir.',
+                ]);
+            }
+            chat_store($user, 'debora', chat_unrepeat_today($user, $resume), time());
+        }
+    } catch (Throwable $ex) {}
+}
+
 // Nº 295: TODAS as mensagens da conversa entram na tela, desde a
 // primeira — sair e voltar mostra o histórico inteiro, na ordem, e a
 // conversa continua de onde parou. Nenhuma fronteira de abertura.
@@ -900,7 +1025,18 @@ $lastUserPos = -1;
 foreach ($msgs as $mi => $mm0) { if (($mm0['sender'] ?? '') === 'user') $lastUserPos = $mi; }
 $typingHtml = '<div class="wa-bubble her wa-typing" id="waTyping" aria-label="digitando"><span></span><span></span><span></span></div>';
 echo '<div class="wa-body" id="waBody">';
-echo '<div class="wa-day">HOJE</div>';
+// Nº 339: o selo do dia é o dia REAL da última mensagem no fuso do
+// site (HOJE / ONTEM / data) — conversa retomada de outro dia não
+// finge que tudo foi hoje.
+$dayLabel = 'HOJE';
+if ($msgs) {
+    $lastTs = (int)$msgs[count($msgs) - 1]['created_at'];
+    $dLast = debora_at($lastTs)->format('Y-m-d');
+    if ($dLast !== debora_at(time())->format('Y-m-d')) {
+        $dayLabel = ($dLast === debora_at(time() - 86400)->format('Y-m-d')) ? 'ONTEM' : debora_at($lastTs)->format('d/m/Y');
+    }
+}
+echo '<div class="wa-day">' . $dayLabel . '</div>';
 echo '<div class="wa-crypt"><svg viewBox="0 0 24 24" width="13" height="13" fill="#54656f" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg><span>As mensagens são protegidas com a criptografia de ponta a ponta. Somente as pessoas nesta conversa podem ler, ouvir ou compartilhar essas mensagens.</span></div>';
 if (!$msgs) {
     // Segurança: se por algum motivo o histórico vier vazio, mostra o
