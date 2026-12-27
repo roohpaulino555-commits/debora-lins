@@ -1,5 +1,5 @@
 <?php
-// Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283 + nº 290 (sons de enviar/receber no script do fim da página).
+// Conversa estilo WhatsApp com a Débora (IA da persona) — nº 258/274 + nº 277 + nº 278 + nº 283 + nº 290 (sons de enviar/receber no script do fim da página) + nº 294 (IA responde na hora o que a pessoa perguntou: motor de dúvidas do processo em debora_faq_reply(), com prioridade sobre a provocação e ativo também nas etapas de número/senha).
 // Nº 283 (dono, 26/12) — CORREÇÃO que muda os nº 258/274/278/279/280: o chat
 // é SÓ pra quem ainda NÃO comprou/assinou. A conversa serve UNICAMENTE pra
 // convencer a pessoa a comprar (o plano de 30 dias e o Exclusivo). Quando a
@@ -177,7 +177,86 @@ function chat_push_exclusive(?array $user, int $ts): void {
         chat_store($user, 'pay', 'Ver meu Exclusivo|' . site_url('') . '#exclusivo', $ts + 1);
     }
 }
-function debora_reply(string $msg, int $turn = 1): string {
+// Nº 294 (dono, 26/12): IA do chat mais inteligente — ela CRIA a resposta
+// na hora a partir do que a pessoa PERGUNTOU, entendendo a pergunta.
+// Pergunta direta sobre o processo (senha, número, preço, como funciona,
+// é seguro, Pix, duração, conta/login) = resposta direta e clara PRIMEIRO,
+// no tom dela, e só depois volta a provocar/oferecer. NADA de resposta
+// pronta fora de contexto: caso concreto do dono — ela pediu 'número e
+// uma senha', a pessoa perguntou 'Que senha?' e recebeu uma provocação
+// sem relação; o certo é EXPLICAR a senha (texto em debora_faq_reply()).
+// Sem API externa no site: a inteligência é este motor de intenções, que
+// roda ANTES de qualquer provocação/flerte em debora_reply() e também
+// dentro das etapas de cadastro (ask_phone/ask_password) — pergunta feita
+// no meio do cadastro é respondida e a etapa NÃO se perde nem trata a
+// pergunta como número/senha.
+function debora_is_question(string $m): bool {
+    if (str_contains($m, '?')) return true;
+    return (bool)preg_match('/^(que|qual|quais|como|por ?que|pra que|para que|o que|onde|quando|quanto|quantos|quantas|explica|me explica|não entendi|nao entendi|como assim|é seguro|e seguro|posso|precisa|preciso|tem que)\b/u', $m);
+}
+// Resposta direta pra dúvida sobre o processo. Retorna null quando a
+// mensagem não é dúvida de processo (aí segue a conversa normal), a
+// string da resposta, ou o sentinela 'OFFER_SUB' (preço, que já tem
+// resposta direta + botão no fluxo principal).
+function debora_faq_reply(string $msg, string $step = ''): ?string {
+    $m = mb_strtolower(trim($msg));
+    // 0) CONTA EXISTENTE vem antes da explicação de criar senha:
+    // 'esqueci minha senha'/'já tenho conta'/'já paguei' pedem o caminho
+    // de entrar, não a explicação de criar uma senha nova.
+    if (preg_match('/(esqueci|não lembro|nao lembro|já tenho conta|ja tenho conta|já paguei|ja paguei|já sou assinante|ja sou assinante)/u', $m)) {
+        return 'Amor, se você já tem conta aqui, é só tocar em Entrar e colocar seu número + a senha que você criou aqui comigo — seu acesso e suas compras ficam guardados nessa conta. Se você já pagou e ainda não liberou, espera só um pouquinho que a confirmação do Pix cai sozinha; se demorar, entra na sua conta de novo que seu acesso aparece lá. A página de entrar é ' . site_url('entrar.php') . ' — e se esqueceu a senha, me manda outro número aqui que a gente resolve juntos.';
+    }
+    // 1) SENHA — o caso do dono (nº 294). Vale com ou sem '?': 'que senha',
+    // 'qual senha', 'senha de quê', 'não entendi a senha' etc.
+    if (str_contains($m, 'senha')) {
+        $r = 'Vou te explicar, amor: eu preciso do seu número de WhatsApp e você vai CRIAR uma senha, que é pra você ter acesso aos conteúdos quando entrar. É uma senha nova, criada por você agora, só pra este site — não é a senha do seu WhatsApp, do banco nem de nenhum outro lugar, tá? Ela precisa ter pelo menos 6 caracteres, e depois você entra aqui com o seu número + essa senha.';
+        if ($step === 'ask_password') $r .= ' Pode criar a sua com calma e me mandar aqui, que eu já preparo seu acesso.';
+        elseif ($step === 'ask_phone') $r .= ' Primeiro me manda seu número com DDD, que logo em seguida você cria a sua senha.';
+        return $r;
+    }
+    // 2) NÚMERO / WHATSAPP / CELULAR — pra que ela pede o número.
+    if (preg_match('/(número|numero|whatsapp|celular|telefone|ddd)/u', $m) && (debora_is_question($m) || preg_match('/(pra que|para que|por ?que|precisa|quer meu|meu n)/u', $m))) {
+        return 'Vou te explicar, amor: eu peço seu número de WhatsApp — seu celular com DDD — porque ele vai ser o seu login aqui comigo. É com ele + a senha que você criar que você entra e vê tudo que liberou pra você. Sem o número eu não consigo criar sua conta nem guardar seu acesso, tá? Pode me mandar assim: 85 99999-9999.';
+    }
+    // 3) É SEGURO / PRIVACIDADE / DISCRIÇÃO.
+    if (preg_match('/(segur|confi[aá]vel|golpe|privacid|discret|algu[eé]m (vai )?saber|algu[eé]m descobre|vaza|meus dados)/u', $m)) {
+        return 'É seguro sim, amor, deixa eu te explicar: a senha você cria só pra este site e ela fica guardada protegida — ninguém vê ela em texto, nem eu. Seu acesso é só seu, o conteúdo que você libera fica na sua conta, e eu não compartilho seu número com ninguém. Só te peço uma coisa: cria uma senha nova, que você não usa em banco nem em outro lugar, tá?';
+    }
+    // 4) PAGAMENTO / PIX / FORMAS DE PAGAR.
+    if (preg_match('/(pix|pagamento|pagar|forma de pagamento|cart[aã]o|boleto)/u', $m) && debora_is_question($m)) {
+        return 'O pagamento é por Pix, amor, e é feito aqui mesmo na nossa conversa: quando sua conta fica pronta (seu número + a senha que você cria), eu gero seu Pix na hora, com o código pra pagar no seu banco, e assim que o pagamento é confirmado seu acesso libera sozinho — você não precisa me mandar comprovante nem esperar ninguém aprovar, tá?';
+    }
+    // 5) COMO FUNCIONA / COMO ASSINA / COMO FAÇO — o processo inteiro.
+    if (preg_match('/(como funciona|como assina|como eu fa|como faço|como faco|como compra|como que|funciona como|como é|como e\b|me explica|explica|não entendi|nao entendi|como assim)/u', $m)) {
+        if ($step === 'ask_password') return debora_faq_reply('senha', $step);
+        if ($step === 'ask_phone') return 'Vou te explicar, amor, é bem simples: 1) você me manda seu número de WhatsApp; 2) você cria uma senha nova, só pra entrar aqui; 3) com isso sua conta fica pronta e eu gero seu Pix aqui na conversa; 4) você paga e seu acesso libera sozinho, na hora que o pagamento cai. Me manda seu número com DDD pra gente começar?';
+        return 'Vou te explicar, amor, é bem simples: você conversa comigo aqui, e quando quiser assinar me diz "quero". Aí eu te peço seu número de WhatsApp e você cria uma senha nova, só pra este site — com isso sua conta fica pronta. Depois eu gero seu Pix aqui na conversa, você paga e seu acesso libera sozinho, sem comprovante e sem espera. São 30 dias comigo por ' . chat_price_txt() . ', vendo tudo de pertinho.';
+    }
+    // 6) PREÇO — resposta direta (sentinela: o fluxo principal responde
+    // o valor exato do plano + botão, sem provocação no lugar da resposta).
+    if (preg_match('/(preç|prec|valor|quanto custa|quanto é|quanto e\b|quanto fica|qual o preço|qual o valor)/u', $m)) return 'OFFER_SUB';
+    // 7) DURAÇÃO / VALIDADE / RENOVAÇÃO / CANCELAMENTO.
+    if (preg_match('/(quanto tempo|duraç|durac|validade|vale por|renova|cancela|mensal|todo mês|todo mes|recorr)/u', $m)) {
+        return 'Amor, é assim: são 30 dias de acesso por ' . chat_price_txt() . ', contando do dia que seu pagamento cai. Não é cobrança automática todo mês, tá? Quando tiver pertinho de vencer, eu te ofereço prolongar — só renova se você quiser pagar de novo, sem surpresa nenhuma.';
+    }
+    // 8) JÁ TENHO CONTA / ESQUECI A SENHA / JÁ PAGUEI / ENTRAR.
+    if (preg_match('/(já tenho conta|ja tenho conta|já sou|ja sou|esqueci (a |minha )?senha|não lembro|nao lembro|já paguei|ja paguei|paguei e não|paguei e nao|como entro|fazer login|meu login|minha conta)/u', $m)) {
+        return 'Amor, se você já tem conta aqui, é só tocar em Entrar e colocar seu número + a senha que você criou aqui comigo — seu acesso e suas compras ficam guardados nessa conta. Se você já pagou e ainda não liberou, espera só um pouquinho que a confirmação do Pix cai sozinha; se demorar, entra na sua conta de novo que seu acesso aparece lá. A página de entrar é ' . site_url('entrar.php') . ' — e se esqueceu a senha, me manda outro número aqui que a gente resolve juntos.';
+    }
+    // 9) O QUE TEM / CONTEÚDO — o que ela vai ver lá dentro.
+    if (preg_match('/(o que tem|que tem (lá|la|aí|ai|no)|o que (eu )?vou ver|o que (eu )?vejo|conteúdo|conteudo|quantas fotos|quantos vídeos|quantos videos)/u', $m)) {
+        return 'Lá dentro, amor, você vê tudo meu sem borrão e sem cadeado: minhas fotos e meus vídeos completinhos, que aqui fora ficam só no gostinho. Assinando, são 30 dias com tudo liberado pra você, pra ver quando quiser, no seu celular. E o meu Exclusivo é uma parte separada, com o que eu guardo de mais especial, liberado item por item.';
+    }
+    // 10) EXCLUSIVO — o que é (pergunta direta ganha explicação, não só oferta).
+    if (preg_match('/(o que é o exclusivo|o que e o exclusivo|que exclusivo|exclusivo é o que|exclusivo e o que)/u', $m)) {
+        $ex = chat_latest_exclusive();
+        $r = 'Meu Exclusivo, amor, é onde eu guardo o que NÃO vai pro feed — o que eu deixo de mais especial, só pra quem quer um pouquinho mais de mim. Ele é liberado item por item, separado da assinatura de 30 dias.';
+        if ($ex) $r .= ' O mais novo tá por ' . money((int)($ex['price_cents'] ?? 0)) . '.';
+        return $r;
+    }
+    return null;
+}
+function debora_reply(string $msg, int $turn = 1, string $step = ''): string {
     // Nº 291 (dono, 26/12) — ajusta os nº 278/284/289: a conversa começa
     // NATURAL e carinhosa, sem oferecer nada de cara. A provocação é nas
     // PALAVRAS dela: ela fala, provoca, diz 'quer ver?' e descreve — NADA
@@ -194,6 +273,18 @@ function debora_reply(string $msg, int $turn = 1): string {
     }
     if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $m)) return $refuse;
     $pick = fn(array $a): string => $a[array_rand($a)];
+    // Nº 294: pergunta sobre o processo se responde PRIMEIRO e direto —
+    // antes de saudação genérica, provocação ('quer ver?') e oferta.
+    // Ex.: 'que senha?', 'quanto custa pra ver?', 'é seguro?' nunca mais
+    // caem numa provocação sem relação com o que foi perguntado.
+    $faq = debora_faq_reply($msg, $step);
+    if ($faq !== null) return $faq;
+    // Nº 294: pergunta que ela não entendeu também NÃO ganha provocação
+    // aleatória: ela pede a dúvida de outro jeito, nomeando o que sabe
+    // explicar na hora — resposta no contexto, nunca pronta e solta.
+    if (debora_is_question($m) && $turn <= 2 && preg_match('/(dúvida|duvida|pergunta|queria saber|quero saber|me fala|me conta|me diz)/u', $m)) {
+        return 'Pode perguntar, amor, que eu te explico direitinho: quer saber da senha, do número, do preço, de como funciona ou se é seguro? Me fala o que você quer saber que eu respondo na hora.';
+    }
     if (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $m)) return $pick([
         'Que bom que você veio falar comigo… me conta, como tá seu dia?',
         'Adorei você por aqui. Me fala de você… o que te trouxe até mim?',
@@ -277,6 +368,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         // conversa normalmente. Era isso que parecia 'a IA não responde':
         // toda mensagem caía no pedido de número, igual pra tudo.
         if (strlen($phone) === 0) {
+            // Nº 294: pergunta no meio do cadastro (ex.: ela pediu número
+            // e senha e a pessoa devolveu 'Que senha?') é RESPONDIDA na
+            // hora, com a explicação daquilo — e a etapa de cadastro NÃO
+            // se perde: depois de explicar, ela volta a pedir o número.
+            $faq0 = debora_faq_reply($msg, 'ask_phone');
+            if ($faq0 !== null) {
+                chat_store(null, 'user', $msg, $now);
+                if ($faq0 === 'OFFER_SUB') $faq0 = 'É ' . chat_price_txt() . ' por 30 dias comigo, amor — vendo tudo de pertinho, todo dia.';
+                chat_store(null, 'debora', $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?', $now + 1);
+                header('Location: ' . site_url('chat.php')); exit;
+            }
             unset($_SESSION['chat_step'], $_SESSION['chat_phone']);
             chat_store(null, 'user', $msg, $now);
             $turn0 = chat_user_msg_count(null);
@@ -304,6 +406,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         header('Location: ' . site_url('chat.php')); exit;
     }
     if (!$user && $step === 'ask_password') {
+        // Nº 294: PERGUNTA nesta etapa não é senha — 'Que senha?', 'qual
+        // senha?', 'como assim?', 'é seguro?' etc. são respondidos com a
+        // explicação, a etapa continua em ask_password e nada é criado
+        // com a pergunta como se fosse a senha da pessoa.
+        $lowRaw = mb_strtolower(trim($raw));
+        $isQuestion = str_contains($lowRaw, '?')
+            || (bool)preg_match('/^(que|qual|quais|como|por ?que|pra que|para que|o que|explica|me explica|não entendi|nao entendi|como assim)\b/iu', $lowRaw)
+            || debora_faq_reply($raw, 'ask_password') !== null;
+        if ($isQuestion && !preg_match('/(cancel|desist)/iu', $raw)) {
+            chat_store(null, 'user', $msg, $now);
+            $faqP = debora_faq_reply($raw, 'ask_password') ?? debora_faq_reply('senha', 'ask_password');
+            if ($faqP === 'OFFER_SUB') $faqP = 'É ' . chat_price_txt() . ' por 30 dias comigo, amor. E a senha é você quem cria, só pra entrar aqui.';
+            chat_store(null, 'debora', $faqP, $now + 1);
+            header('Location: ' . site_url('chat.php')); exit;
+        }
         // A senha NUNCA entra no histórico: grava só a máscara.
         chat_store(null, 'user', '•••••••• (senha criada)', $now);
         if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la)/iu', $raw)) {
@@ -351,7 +468,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && trim((string)($_POST['
         // entra uma resposta de reserva e a conversa continua respondendo.
         // Nº 291: $turn guia a oferta gradual (conta inclui esta mensagem).
         $turn = chat_user_msg_count($user);
-        try { $reply = debora_reply($msg, $turn); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
+        try { $reply = debora_reply($msg, $turn, $step); } catch (Throwable $ex) { $reply = 'Oi meu amor, me conta mais de você… adoro conversar com você assim.'; }
         if (!is_string($reply) || trim($reply) === '') $reply = 'Hmm… gostei, amor. Me conta mais de você.';
         if ($reply === 'TEASE_WORDS') {
             // Nº 291: pediu pra ver — ela provoca e descreve nas palavras
