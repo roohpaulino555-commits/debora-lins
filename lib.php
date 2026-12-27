@@ -1172,6 +1172,7 @@ function age_next_path(string $next): string {
     if ($next === 'conta.php') return $next;
     if (preg_match('#^midias\.php(\?[a-zA-Z0-9_=&%\.\-]*)?$#', $next)) return $next; // nº 324: página própria das Mídias
     if ($next === 'exclusivo-lista.php') return $next; // nº 324: página própria do Exclusivo
+    if ($next === 'perfil.php') return $next; // nº 346: link direto/fixo do perfil (/perfil)
     return '';
 }
 function age_gate_url(string $next = ''): string {
