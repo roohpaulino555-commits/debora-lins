@@ -78,6 +78,7 @@ body.cb-open{padding-bottom:96px}
 .wa-back{color:#fff;text-decoration:none;font-size:22px;line-height:1}
 .wa-avatar{width:40px;height:40px;border-radius:50%;background:#b03060;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;flex:none}
 .wa-who{display:flex;flex-direction:column;line-height:1.2}.wa-who small{opacity:.9;font-size:13px}
+.wa-profile-link{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;cursor:pointer;min-width:0}.wa-profile-link:active{opacity:.85}
 .wa-body{flex:1;padding:16px 12px 8px;display:flex;flex-direction:column;gap:8px;background-color:#ece5dd;background-image:radial-gradient(rgba(0,0,0,.06) 1px,transparent 1px),radial-gradient(rgba(0,0,0,.04) 1px,transparent 1px);background-size:22px 22px,34px 34px;background-position:0 0,11px 17px}
 .wa-bubble{max-width:82%;padding:8px 10px 6px;border-radius:8px;line-height:1.45;box-shadow:0 1px 1px rgba(0,0,0,.12);font-size:15px}
 .wa-bubble.her{align-self:flex-start;background:#fff;border-top-left-radius:0}
