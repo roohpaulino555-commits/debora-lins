@@ -343,3 +343,11 @@ body:has(.admin296){background:linear-gradient(180deg,#fff0f6 0%,#fdf3f7 30%,#ff
 .a296-rec{text-align:center;color:#8a6b76;font-size:13px;margin:6px 0 10px}
 .car-count{position:absolute;right:8px;bottom:8px;background:rgba(255,255,255,.92);color:#5b4a52;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;line-height:1.4}
 @media (max-width:420px){.a296-head h1{font-size:20px}.a296-num{font-size:24px}.a296-num-big{font-size:30px}.a296-tab{font-size:11px;min-width:56px}.a296-ptype{font-size:13px}}
+/* nº 297: barra de progresso REAL do envio de imagens no admin */
+.upbox{margin-top:12px;background:#fff7fa;border:1px solid #f9d3e3;border-radius:12px;padding:12px 14px}
+.upbar{height:10px;border-radius:99px;background:#fbe4ee;overflow:hidden}
+.upbar span{display:block;height:100%;width:0;background:linear-gradient(92deg,#fb2b7c,#e3006a);border-radius:99px;transition:width .2s ease}
+.upmsg{margin:8px 0 0;font-size:14px;font-weight:600;color:#6f5a64}
+.upbox.uperr{background:#fdecec;border-color:#f3b3b3}
+.upbox.uperr .upmsg{color:#8c2b2b}
+.upbox.uperr .upbar span{background:#d9534f}

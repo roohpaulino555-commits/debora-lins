@@ -33,20 +33,40 @@ if (!$user) { header('Location: ' . site_url('entrar.php')); exit; }
 if (!is_owner($user)) { http_response_code(403); head('Acesso negado', 'Área restrita.'); echo '<main class="auth"><h1>Acesso negado</h1><p>Esta área é só do dono do site.</p></main>'; foot(); exit; }
 
 // Ações
-$msg = '';
+// Nº 297: flash de mensagem (o envio com progresso recarrega a página e a
+// mensagem do servidor aparece aqui) + resposta JSON pro envio via XHR.
+$msg = (string)($_SESSION['flash_msg'] ?? ''); unset($_SESSION['flash_msg']);
+$errMsg = (string)($_SESSION['flash_err'] ?? ''); unset($_SESSION['flash_err']);
+$isAjaxUpload = (($_SERVER['HTTP_X_UPLOAD_AJAX'] ?? '') === '1');
+// Nº 297: envio MAIOR que o limite total do PHP chega com $_POST/$_FILES
+// VAZIOS (era o "carrega e some sem erro") — vira mensagem clara.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $tooBig = 'O envio foi grande demais pro servidor e nada foi publicado. Envie fotos de até 20 MB, uma publicação por vez.';
+    if ($isAjaxUpload) { header('Content-Type: application/json; charset=utf-8'); echo json_encode(['ok' => false, 'msg' => $tooBig]); exit; }
+    $errMsg = $tooBig;
+}
+if ($isAjaxUpload && $_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_ok()) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'msg' => 'Sua sessão expirou. Recarregue a página e tente de novo.']);
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     $a = $_POST['action'] ?? '';
     if ($a === 'profile') {
         set_setting('bio', mb_substr(trim((string)($_POST['bio'] ?? '')), 0, 500));
-        foreach (['cover' => ['cover_file', 1600, 900], 'avatar' => ['avatar_file', 800, 800]] as $field => [$key, $mw, $mh]) {
-            if (!empty($_FILES[$field]['tmp_name']) && is_uploaded_file($_FILES[$field]['tmp_name'])) {
+        $perr = [];
+        foreach (['cover' => ['cover_file', 1600, 900, 'capa'], 'avatar' => ['avatar_file', 800, 800, 'foto de perfil']] as $field => [$key, $mw, $mh, $label]) {
+            // Nº 297: campo enviado (mesmo com erro do PHP) SEMPRE gera
+            // retorno: salvou ou mensagem clara — nunca silêncio.
+            if (isset($_FILES[$field]) && (int)($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
-                $dest = __DIR__ . '/../uploads/' . $field . '-' . time();
-                $saved = optimize_image($_FILES[$field]['tmp_name'], $dest, $mw, $mh);
+                [$saved, $serr] = save_uploaded_image($_FILES[$field], __DIR__ . '/../uploads/' . $field . '-' . time(), $mw, $mh);
                 if ($saved) set_setting($key, $saved);
+                else $perr[] = ucfirst($label) . ': ' . $serr;
             }
         }
-        $msg = 'Perfil atualizado.';
+        if ($perr) $errMsg = implode(' ', $perr);
+        else $msg = 'Perfil atualizado.';
     } elseif ($a === 'post') {
         $kind = $_POST['kind'] === 'video' ? 'video' : 'photo';
         $locked = !empty($_POST['locked']) ? 1 : 0;
@@ -54,11 +74,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $exPrice = (int)round(((float)str_replace(',', '.', $_POST['ex_price'] ?? '0')) * 100);
         if ($isExclusive) $locked = 1;
         $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
-        if (!empty($_FILES['file']['tmp_name']) && is_uploaded_file($_FILES['file']['tmp_name'])) {
+        if (!isset($_FILES['file']) || (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            $errMsg = $kind === 'video' ? 'Escolha o vídeo pra publicar — nenhum arquivo foi enviado.' : 'Escolha a foto pra publicar — nenhuma imagem foi enviada.';
+        } elseif ((int)$_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            $errMsg = upload_error_message((int)$_FILES['file']['error']);
+        } elseif (!empty($_FILES['file']['tmp_name']) && is_uploaded_file($_FILES['file']['tmp_name'])) {
             $mediaDir = __DIR__ . '/../data/media';
             if (!is_dir($mediaDir)) mkdir($mediaDir, 0775, true);
             if ($kind === 'photo') {
-                $saved = optimize_image($_FILES['file']['tmp_name'], $mediaDir . '/post-' . time(), 1200, 1200);
+                [$saved, $serr] = save_uploaded_image($_FILES['file'], $mediaDir . '/post-' . time(), 1200, 1200);
+                if (!$saved) $errMsg = $serr;
                 if ($saved) {
                     // miniatura com borrado LEVE (nº 274: deixa entrever, sem abrir)
                     $src = imagecreatefromwebp($mediaDir . '/' . $saved);
@@ -69,10 +94,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                     db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at, exclusive, price_cents) VALUES ('photo',?,?,?,?,?,?,?)")
                         ->execute([$saved, $thumbName, $caption, $locked, time(), $isExclusive, $exPrice]);
                     $msg = 'Foto publicada.';
-                } else $msg = 'Arquivo de imagem inválido.';
+                }
             } else {
                 $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
-                if (!in_array($ext, ['mp4', 'webm', 'mov'], true) || $_FILES['file']['size'] > 200 * 1024 * 1024) $msg = 'Vídeo inválido (mp4/webm/mov, até 200 MB).';
+                if (!in_array($ext, ['mp4', 'webm', 'mov'], true) || $_FILES['file']['size'] > 200 * 1024 * 1024) $errMsg = 'Vídeo inválido (mp4/webm/mov, até 200 MB).';
                 else {
                     $name = 'video-' . time() . '.' . $ext;
                     move_uploaded_file($_FILES['file']['tmp_name'], $mediaDir . '/' . $name);
@@ -98,14 +123,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         if ($isExclusive) $locked = 1;
         $caption = mb_substr(trim((string)($_POST['caption'] ?? '')), 0, 300);
         $savedList = [];
+        $carErrs = [];
         if (!empty($_FILES['files']['tmp_name']) && is_array($_FILES['files']['tmp_name'])) {
             $mediaDir = __DIR__ . '/../data/media';
             if (!is_dir($mediaDir)) mkdir($mediaDir, 0775, true);
             foreach ($_FILES['files']['tmp_name'] as $fi => $tmpF) {
-                if ($tmpF && is_uploaded_file($tmpF)) {
-                    $sv = optimize_image($tmpF, $mediaDir . '/post-' . time() . '-' . $fi . '-' . bin2hex(random_bytes(2)), 1200, 1200);
-                    if ($sv) $savedList[] = $sv;
-                }
+                // Nº 297: cada foto do carrossel é validada — a que falhar
+                // entra na mensagem, nunca some em silêncio.
+                $one = ['tmp_name' => $tmpF, 'error' => (int)($_FILES['files']['error'][$fi] ?? UPLOAD_ERR_NO_FILE), 'size' => (int)($_FILES['files']['size'][$fi] ?? 0), 'name' => (string)($_FILES['files']['name'][$fi] ?? '')];
+                if ($one['error'] === UPLOAD_ERR_NO_FILE) continue;
+                [$sv, $serr] = save_uploaded_image($one, $mediaDir . '/post-' . time() . '-' . $fi . '-' . bin2hex(random_bytes(2)), 1200, 1200);
+                if ($sv) $savedList[] = $sv;
+                else $carErrs[] = 'Foto ' . ($fi + 1) . ': ' . $serr;
             }
         }
         if ($savedList) {
@@ -119,7 +148,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             db()->prepare("INSERT INTO posts (kind, file, thumb, caption, locked, created_at, exclusive, price_cents, extra_files) VALUES ('photo',?,?,?,?,?,?,?,?)")
                 ->execute([$first, $thumbName, $caption, $locked, time(), $isExclusive, $exPrice, $extras ? json_encode($extras) : '']);
             $msg = 'Carrossel publicado com ' . count($savedList) . ' fotos.';
-        } else $msg = 'Nenhuma imagem válida no carrossel.';
+            if ($carErrs) $errMsg = implode(' ', $carErrs);
+        } else $errMsg = $carErrs ? implode(' ', $carErrs) : 'Nenhuma imagem válida no carrossel. Escolha fotos JPG, PNG ou WebP de até 20 MB.';
     } elseif ($a === 'editpost') {
         // Nº 296: EDITAR publicação pela grade (legenda/bloqueio/exclusivo/preço).
         $locked = !empty($_POST['locked']) ? 1 : 0;
@@ -154,11 +184,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             $delOld();
             set_setting('chat_preview_file', '');
             $msg = 'Prévia do chat removida. A conversa volta a provocar só nas palavras até você definir outra foto.';
-        } elseif (!empty($_FILES['preview_file']['tmp_name']) && is_uploaded_file($_FILES['preview_file']['tmp_name'])) {
+        } elseif (isset($_FILES['preview_file']) && (int)($_FILES['preview_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            // Nº 297: erro do envio da prévia vira mensagem clara (antes a
+            // foto grande/inválida caía em silêncio ou carregava pra sempre).
             if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
-            $saved = optimize_image($_FILES['preview_file']['tmp_name'], __DIR__ . '/../uploads/chatprev-' . time(), 900, 900);
+            [$saved, $serr] = save_uploaded_image($_FILES['preview_file'], __DIR__ . '/../uploads/chatprev-' . time(), 900, 900);
             if ($saved) { $delOld(); set_setting('chat_preview_file', $saved); $msg = 'Prévia do chat salva. É essa foto que a Débora vai mandar na conversa, no momento certo do papo.'; }
-            else $msg = 'Arquivo de imagem inválido. Envie uma foto (jpg, png ou webp).';
+            else $errMsg = $serr;
         } elseif ((int)($_POST['preview_post_id'] ?? 0) > 0) {
             $st = db()->prepare("SELECT * FROM posts WHERE id=? AND kind='photo'"); $st->execute([(int)$_POST['preview_post_id']]);
             $pp = $st->fetch(PDO::FETCH_ASSOC);
@@ -195,6 +227,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         $msg = 'Configurações salvas.';
     }
     $user = current_user();
+    // Nº 297: envio via XHR (com barra de progresso) recebe JSON curto e a
+    // página recarrega mostrando esta mensagem como flash — a resposta
+    // NUNCA fica pendurada: sucesso ou erro, sempre volta.
+    if ($isAjaxUpload) {
+        if ($errMsg !== '') $_SESSION['flash_err'] = $errMsg;
+        if ($msg !== '') $_SESSION['flash_msg'] = $msg;
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => $errMsg === '', 'msg' => $errMsg !== '' ? $errMsg : $msg]);
+        exit;
+    }
 }
 $subs = db()->query("SELECT * FROM users WHERE is_owner=0 AND COALESCE(is_test,0)=0 AND phone<>'85991886568' AND sub_until > 0 ORDER BY sub_until DESC")->fetchAll(PDO::FETCH_ASSOC);
 $testAccounts = db()->query("SELECT * FROM users WHERE COALESCE(is_test,0)=1 OR phone='85991886568' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
@@ -268,6 +310,7 @@ echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . 
    . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora</p></div></div>'
    . '<button type="button" class="a296-bell" data-goto="geral" aria-label="Últimas vendas">' . $iBell . '<span class="a296-dot"></span></button></header>';
 if ($msg) echo '<p class="ok">' . e($msg) . '</p>';
+if ($errMsg) echo '<p class="err">' . e($errMsg) . '</p>';
 if (trim(setting('livepix_url', '')) === '') echo '<p class="err">Pagamento: falta colar o link da sua página de pagamento (LivePix) na aba Configurações — é o único passo pendente para começar a vender.</p>';
 
 echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
@@ -438,5 +481,34 @@ echo '<script>var toneSel=document.querySelector("select[name=chat_tone]");if(to
    . 'if(t==="carrossel"){npA.value="post_carousel";npK.value="photo";npS.hidden=true;npM.hidden=false;npF.required=false;npFs.required=true;}'
    . 'else if(t==="video"){npA.value="post";npK.value="video";npS.hidden=false;npM.hidden=true;npF.accept="video/*,.mp4,.webm,.mov";npF.required=true;npFs.required=false;}'
    . 'else{npA.value="post";npK.value="photo";npS.hidden=false;npM.hidden=true;npF.accept="image/*";npF.required=true;npFs.required=false;}})});'
+   . '})();</script>';
+// Nº 297: ENVIO COM PROGRESSO DE VERDADE — todo formulário com arquivo do
+// admin envia por XHR mostrando % real, com timeout de 120s e mensagens
+// claras (arquivo grande/inválido é barrado ANTES de enviar). Sem JS, o
+// formulário segue o envio normal e o servidor responde com a mensagem.
+echo '<script>(function(){'
+   . 'var MAXI=20*1024*1024;'
+   . 'function fmt(b){return (b/1048576).toFixed(1).replace(".",",")+" MB"}'
+   . 'document.querySelectorAll("form[enctype]").forEach(function(form){'
+   . 'form.addEventListener("submit",function(ev){'
+   . 'var files=[];form.querySelectorAll("input[type=file]").forEach(function(inp){for(var i=0;i<inp.files.length;i++)files.push(inp.files[i]);});'
+   . 'if(!files.length)return;'
+   . 'for(var i=0;i<files.length;i++){var f=files[i];'
+   . 'if(/image/.test(f.type)&&f.size>MAXI){ev.preventDefault();showErr(form,"A imagem \\""+f.name+"\\" é grande demais ("+fmt(f.size)+"). Envie uma foto de até 20 MB.");return;}'
+   . 'if(/\\.(heic|heif)$/i.test(f.name)){ev.preventDefault();showErr(form,"A foto \\""+f.name+"\\" está no formato do iPhone (HEIC), que o site não aceita. Envie um JPG/PNG dela (um print funciona).");return;}}'
+   . 'ev.preventDefault();send(form,files);});});'
+   . 'function box(form){var b=form.querySelector(".upbox");if(!b){b=document.createElement("div");b.className="upbox";b.innerHTML="<div class=\\"upbar\\"><span></span></div><p class=\\"upmsg\\"></p>";form.appendChild(b);}b.hidden=false;return b;}'
+   . 'function showErr(form,text){var b=box(form);b.classList.add("uperr");b.querySelector(".upmsg").textContent=text;b.querySelector(".upbar span").style.width="0";var btn=form.querySelector("button");if(btn){btn.disabled=false;}}'
+   . 'function send(form,files){var b=box(form);b.classList.remove("uperr");var bar=b.querySelector(".upbar span"),msg=b.querySelector(".upmsg");'
+   . 'var btn=form.querySelector("button");if(btn)btn.disabled=true;msg.textContent="Enviando... 0%";bar.style.width="0";'
+   . 'var xhr=new XMLHttpRequest();xhr.open("POST",location.href);xhr.setRequestHeader("X-Upload-Ajax","1");xhr.timeout=120000;'
+   . 'xhr.upload.onprogress=function(e){if(e.lengthComputable){var p=Math.round(e.loaded*100/e.total);bar.style.width=p+"%";msg.textContent="Enviando... "+p+"% ("+fmt(e.loaded)+" de "+fmt(e.total)+")";}};'
+   . 'xhr.onload=function(){var r=null;try{r=JSON.parse(xhr.responseText);}catch(e){}'
+   . 'if(r&&r.ok){bar.style.width="100%";msg.textContent=r.msg||"Pronto! Atualizando...";setTimeout(function(){location.reload();},600);}'
+   . 'else if(r&&r.msg){showErr(form,r.msg);}'
+   . 'else{showErr(form,"O servidor não respondeu direito (código "+xhr.status+"). Tente de novo.");}};'
+   . 'xhr.onerror=function(){showErr(form,"O envio falhou — confira sua internet e tente de novo. Nada foi publicado.");};'
+   . 'xhr.ontimeout=function(){showErr(form,"O envio demorou demais (mais de 2 minutos) e foi cancelado. Tente com uma foto menor ou numa internet melhor.");};'
+   . 'xhr.send(new FormData(form));}'
    . '})();</script>';
 foot();

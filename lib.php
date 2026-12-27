@@ -452,26 +452,97 @@ function send_whatsapp_reminder(array $u, string $msg): string {
 }
 
 // ---------- Otimizador de imagens (WebP no tamanho real de exibição) ----------
+// Nº 297 (dono, 27/12): CORREÇÃO do envio que ficava CARREGANDO PRA SEMPRE.
+// Causas encontradas: (1) nenhum ponto de envio conferia o erro/tamanho do
+// upload — foto maior que o limite do PHP chegava vazia ou nem chegava e a
+// página só recarregava (ou ficava esperando), sem mensagem nenhuma;
+// (2) o otimizador carregava a foto INTEIRA na memória (GD) sem nenhum
+// limite prévio — foto grande de celular (iPhone: 24–48 MP, vários MB)
+// estourava a memória/tempo do servidor e a resposta nunca voltava;
+// (3) formato HEIC/HEIF do iPhone não é aceito pelo GD e caía no mesmo
+// silêncio. Correção: validação ANTES de decodificar (erro do PHP, tamanho
+// em MB, dimensões e total de pixels), mensagem CLARA de cada falha,
+// teto de pixels com redução prévia e salvamento conferido (imagewebp
+// precisa retornar true e o arquivo existir). Nada aqui pode travar:
+// qualquer problema vira retorno null + motivo em upload_last_error().
+const UPLOAD_MAX_BYTES = 20 * 1024 * 1024; // 20 MB por imagem
+const UPLOAD_MAX_PIXELS = 24000000;        // 24 MP — acima disso, erro claro
+function upload_last_error(string $set = ''): string {
+    static $err = '';
+    if ($set !== '') $err = $set;
+    return $err;
+}
+function upload_error_message(int $code): string {
+    return match ($code) {
+        UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'A imagem é grande demais pro servidor. Envie uma foto menor (até 20 MB).',
+        UPLOAD_ERR_PARTIAL => 'O envio foi interrompido no meio. Confira sua internet e tente de novo.',
+        UPLOAD_ERR_NO_FILE => 'Nenhuma imagem foi escolhida. Toque no campo da foto e escolha uma imagem.',
+        UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE, UPLOAD_ERR_EXTENSION => 'O servidor não conseguiu gravar a imagem agora. Tente de novo em alguns instantes.',
+        default => 'Não consegui receber essa imagem. Tente de novo.',
+    };
+}
+// Valida um item de $_FILES SEM decodificar nada. Retorna '' se está ok
+// ou a mensagem clara do problema.
+function validate_image_upload(array $f): string {
+    $code = (int)($f['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($code !== UPLOAD_ERR_OK) return upload_error_message($code);
+    if (empty($f['tmp_name']) || !is_uploaded_file((string)$f['tmp_name'])) return 'Não consegui receber essa imagem. Tente de novo.';
+    $size = (int)($f['size'] ?? 0);
+    if ($size <= 0) return 'A imagem chegou vazia. Escolha outra foto.';
+    if ($size > UPLOAD_MAX_BYTES) return 'A imagem é grande demais (' . number_format($size / 1048576, 1, ',', '.') . ' MB). Envie uma foto de até 20 MB.';
+    $name = strtolower((string)($f['name'] ?? ''));
+    if (preg_match('/\.(heic|heif)$/', $name)) return 'Essa foto está no formato do iPhone (HEIC), que o site não aceita. No iPhone: Ajustes > Câmera > Formatos > "Mais compatível", ou envie um print/JPG da foto.';
+    $info = @getimagesize((string)$f['tmp_name']);
+    if (!$info) return 'Arquivo de imagem inválido. Envie uma foto JPG, PNG ou WebP.';
+    if (!in_array($info['mime'], ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) return 'Formato não aceito. Envie uma foto JPG, PNG ou WebP.';
+    if ((int)$info[0] * (int)$info[1] > UPLOAD_MAX_PIXELS) return 'A foto tem resolução alta demais (' . (int)$info[0] . 'x' . (int)$info[1] . '). Envie uma versão menor da foto.';
+    return '';
+}
 function optimize_image(string $tmp, string $destNoExt, int $maxW, int $maxH): ?string {
+    $GLOBALS['__up_err'] = '';
+    $fail = function (string $m): ?string { $GLOBALS['__up_err'] = $m; return null; };
+    if (!is_file($tmp)) return $fail('Não consegui receber essa imagem. Tente de novo.');
+    $fsize = (int)@filesize($tmp);
+    if ($fsize > UPLOAD_MAX_BYTES) return $fail('A imagem é grande demais. Envie uma foto de até 20 MB.');
     $info = @getimagesize($tmp);
-    if (!$info) return null;
+    if (!$info) return $fail('Arquivo de imagem inválido. Envie uma foto JPG, PNG ou WebP.');
+    $w0 = (int)$info[0]; $h0 = (int)$info[1];
+    if ($w0 < 1 || $h0 < 1) return $fail('Arquivo de imagem inválido. Envie uma foto JPG, PNG ou WebP.');
+    if ($w0 * $h0 > UPLOAD_MAX_PIXELS) return $fail('A foto tem resolução alta demais (' . $w0 . 'x' . $h0 . '). Envie uma versão menor da foto.');
     $src = null;
     switch ($info['mime']) {
         case 'image/jpeg': $src = @imagecreatefromjpeg($tmp); break;
         case 'image/png':  $src = @imagecreatefrompng($tmp); break;
         case 'image/webp': $src = @imagecreatefromwebp($tmp); break;
-        default: return null;
+        case 'image/gif':  $src = @imagecreatefromgif($tmp); break;
+        default: return $fail('Formato não aceito. Envie uma foto JPG, PNG ou WebP (foto HEIC do iPhone precisa ser convertida pra JPG).');
     }
-    if (!$src) return null;
+    if (!$src) return $fail('Não consegui abrir essa imagem. Tente outra foto (JPG ou PNG).');
     $w = imagesx($src); $h = imagesy($src);
     $scale = min(1, $maxW / max(1,$w), $maxH / max(1,$h));
     $nw = max(1, (int)round($w * $scale)); $nh = max(1, (int)round($h * $scale));
     $dst = imagecreatetruecolor($nw, $nh);
+    if (!$dst) { imagedestroy($src); return $fail('O servidor ficou sem memória pra essa foto. Envie uma versão menor.'); }
+    // Fundo branco pra PNG/GIF com transparência (WebP de capa/foto de perfil)
+    $bg = imagecolorallocate($dst, 255, 255, 255); imagefill($dst, 0, 0, $bg);
     imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
     $dest = $destNoExt . '.webp';
-    imagewebp($dst, $dest, 82);
+    $ok = @imagewebp($dst, $dest, 82);
     imagedestroy($src); imagedestroy($dst);
+    if (!$ok || !is_file($dest) || (int)@filesize($dest) <= 0) return $fail('Não consegui salvar a imagem otimizada. Tente de novo.');
     return basename($dest);
+}
+// Ponto ÚNICO de envio de imagem do site (nº 297): valida o $_FILES,
+// otimiza e devolve [nomeSalvo|null, mensagemDeErro]. Todo ponto de envio
+// (postar no admin, capa/perfil e prévia do chat) passa por aqui — erro
+// NUNCA é silêncio: sempre volta mensagem clara pra mostrar na tela.
+function save_uploaded_image(array $f, string $destNoExt, int $maxW, int $maxH): array {
+    $v = validate_image_upload($f);
+    if ($v !== '') return [null, $v];
+    $saved = optimize_image((string)$f['tmp_name'], $destNoExt, $maxW, $maxH);
+    if ($saved) return [$saved, ''];
+    $e = (string)($GLOBALS['__up_err'] ?? '');
+    return [null, $e !== '' ? $e : 'Arquivo de imagem inválido. Envie uma foto (jpg, png ou webp).'];
 }
 
 function head(string $title, string $desc, string $path = ''): void {
@@ -486,7 +557,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=296">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=297">';
     echo '</head><body>';
 }
 function foot(): void {
