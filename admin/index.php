@@ -52,6 +52,14 @@ if ($isAjaxUpload && $_SERVER['REQUEST_METHOD'] === 'POST' && !csrf_ok()) {
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
     $a = $_POST['action'] ?? '';
+    if ($a === 'notif_seen') {
+        // Nº 323: dono abriu o sininho — marca tudo como lido (o contador
+        // de não lidos zera; os avisos continuam na lista e no vigia).
+        owner_notifications_mark_seen();
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => true]);
+        exit;
+    }
     if ($a === 'profile') {
         set_setting('bio', mb_substr(trim((string)($_POST['bio'] ?? '')), 0, 500));
         $perr = [];
@@ -332,19 +340,26 @@ $avatarF = trim(setting('avatar_file', ''));
 
 head('Admin — Débora Lins', 'Painel do dono do site Débora Lins.');
 echo '<main class="admin admin296">';
-// Nº 321 (dono, 27/12): SINO DE NOTIFICAÇÕES DE VERDADE — antes o sino
-// era só um atalho pra aba Visão geral (nenhuma caixinha abria, então
-// parecia quebrado). Agora clicar no sino ABRE a caixinha de
-// notificações com os avisos reais do site (últimas vendas, assinantes
-// vencendo, visitas e cliques de hoje) e as opções de navegação.
-$notifCount321 = count($lastSales) + ($expiring5 > 0 ? 1 : 0);
+// Nº 321 (dono, 27/12): clicar no sino ABRE a caixinha de notificações.
+// Nº 323 (dono, 27/12): o sino vira a CENTRAL DE AVISOS DO DONO de verdade
+// — a lista vem da tabela DURÁVEL owner_notifications (lib.php), gravada
+// na hora do evento: cadastro novo, assinatura paga confirmada e item
+// exclusivo vendido, cada um com QUEM foi (celular, o identificador que
+// o site guarda) e QUANDO. O selo mostra o número de NÃO LIDOS; abrir a
+// caixinha marca como lido (action notif_seen, script no fim da página).
+// É a MESMA tabela que o vigia da Central (nº 249) consome pelo canal
+// protegido vigia-notificacoes.php pra avisar no chat e no WhatsApp.
+// Os resumos de vencimento/hoje continuam embaixo, como contexto.
+$notifs323 = owner_notifications_list(12);
+$notifUnread323 = owner_notifications_unread();
+$notifSeen323 = (int)setting('owner_notif_seen_id', '0');
 echo '<header class="a296-head"><div class="a296-id"><div class="a296-mono" ' . ($avatarF ? 'style="background-image:url(' . e(site_url('uploads/' . $avatarF)) . ')"' : '') . '>' . ($avatarF ? '' : 'DL') . '</div>'
    . '<div><h1>Admin — Débora Lins</h1><p>Painel da criadora</p></div></div>'
-   . '<div class="a296-bellwrap"><button type="button" class="a296-bell" id="notifBtn" aria-label="Notificações" aria-haspopup="true" aria-expanded="false" aria-controls="notifPanel">' . $iBell . ($notifCount321 > 0 ? '<span class="a296-dot"></span>' : '') . '</button>'
+   . '<div class="a296-bellwrap"><button type="button" class="a296-bell" id="notifBtn" aria-label="Notificações" aria-haspopup="true" aria-expanded="false" aria-controls="notifPanel">' . $iBell . ($notifUnread323 > 0 ? '<span class="a296-dot a323-dot">' . $notifUnread323 . '</span>' : '') . '</button>'
    . '<div class="a296-notif" id="notifPanel" hidden role="menu" aria-label="Notificações"><p class="a296-notif-t">Notificações</p>';
+if (!$notifs323) echo '<p class="a296-notif-i"><strong>Nenhum aviso ainda.</strong><span>Quando entrar um novo inscrito ou uma assinatura paga for confirmada, cai aqui na hora, com quem foi e quando.</span></p>';
+foreach ($notifs323 as $n323) echo '<p class="a296-notif-i' . ((int)$n323['id'] > $notifSeen323 ? ' a323-new' : '') . '"><strong>' . e($n323['title']) . '</strong><span>' . e($n323['body']) . '</span></p>';
 if ($expiring5 > 0) echo '<p class="a296-notif-i"><strong>' . $expiring5 . ($expiring5 === 1 ? ' assinante vence' : ' assinantes vencem') . ' em até 5 dias</strong><span>Confira na aba Assinantes.</span></p>';
-if (!$lastSales && $expiring5 <= 0) echo '<p class="a296-notif-i"><strong>Nenhuma notificação nova.</strong><span>Quando houver venda ou vencimento, aparece aqui.</span></p>';
-foreach ($lastSales as $ls) echo '<p class="a296-notif-i"><strong>Venda: ' . e($ls['label']) . ' — ' . money((int)$ls['amount_cents']) . '</strong><span>' . e($ls['phone']) . ' · ' . date('d/m H:i', (int)$ls['paid_at']) . '</span></p>';
 echo '<p class="a296-notif-i"><strong>Hoje: ' . $stats305['visits_today'] . ' visitas · ' . $stats305['buy_today'] . ' cliques em comprar</strong><span>Vendido hoje: ' . money($revToday) . ' · Assinantes ativos: ' . $activeSubs . '</span></p>'
    . '<div class="a296-notif-opts"><button type="button" data-goto="geral">Visão geral</button><button type="button" data-goto="assinantes">Assinantes</button><button type="button" data-goto="conteudo">Conteúdo</button></div>'
    . '</div></div></header>';
@@ -549,7 +564,8 @@ echo '<script>var toneSel=document.querySelector("select[name=chat_tone]");if(to
    . 'tabs.forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-atab"))})});'
    . 'document.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-goto"))})});'
    . 'var nb321=document.getElementById("notifBtn"),np321=document.getElementById("notifPanel");'
-   . 'if(nb321&&np321){nb321.addEventListener("click",function(ev){ev.stopPropagation();var open=np321.hidden;np321.hidden=!open;nb321.setAttribute("aria-expanded",open?"true":"false")});'
+   . 'if(nb321&&np321){nb321.addEventListener("click",function(ev){ev.stopPropagation();var open=np321.hidden;np321.hidden=!open;nb321.setAttribute("aria-expanded",open?"true":"false");'
+   . 'if(open){var dot=nb321.querySelector(".a323-dot");if(dot){dot.remove();try{var fd=new FormData();fd.append("csrf","' . e(csrf()) . '");fd.append("action","notif_seen");fetch(location.href,{method:"POST",body:fd,keepalive:true}).catch(function(){})}catch(e){}}}});'
    . 'np321.addEventListener("click",function(ev){if(ev.target.closest&&ev.target.closest("[data-goto]")){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});'
    . 'document.addEventListener("click",function(ev){if(!np321.hidden&&!np321.contains(ev.target)){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});'
    . 'document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&!np321.hidden){np321.hidden=true;nb321.setAttribute("aria-expanded","false")}});}'

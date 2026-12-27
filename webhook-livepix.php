@@ -119,6 +119,10 @@ if ($buy) {
     if ($buy['status'] !== 'paid') {
         db()->prepare("UPDATE exclusive_purchases SET status='paid', paid_at=?, provider_ref=? WHERE id=?")
             ->execute([time(), $providerRef !== '' ? $providerRef : (string)($buy['provider_id'] ?? ''), $buy['id']]);
+        // Nº 323: venda confirmada do Exclusivo cai no sininho do dono
+        // (só nesta transição pendente->pago: repetição não duplica).
+        $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([(int)$buy['user_id']]);
+        if ($bu = $st->fetch(PDO::FETCH_ASSOC)) notify_new_exclusive($bu, (int)$buy['amount_cents'], (string)$buy['uniq']);
         chat_end_conversation_for_user((int)$buy['user_id']);
         pay_log('exclusivo liberado: item ' . $buy['post_id'] . ' compra ' . $buy['uniq']);
     }
@@ -140,6 +144,10 @@ if ($order) {
             $until = max(time(), (int)$u['sub_until']) + (int)$plan['days'] * 86400;
             db()->prepare("UPDATE users SET sub_until=?, plan_label=? WHERE id=?")
                 ->execute([$until, $plan['label'], $u['id']]);
+            // Nº 323: ASSINATURA PAGA confirmada cai no sininho do dono
+            // com quem foi e quando (e alimenta o vigia nº 249). Só aqui,
+            // na transição pendente->pago — idempotente por construção.
+            notify_new_subscription($u, (string)$plan['label'], (int)$order['amount_cents'], (string)$order['uniq']);
             chat_end_conversation_for_user((int)$u['id']);
             pay_log('acesso liberado (+' . (int)$plan['days'] . ' dias): pedido ' . $order['uniq'] . ' até ' . date('d/m/Y', $until));
         }

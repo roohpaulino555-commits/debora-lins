@@ -23,7 +23,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
                 $isTest = ($phone === '85991886568') ? 1 : 0;
                 db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
                     ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
-                login_user((int)db()->lastInsertId());
+                $newUid = (int)db()->lastInsertId();
+                // Nº 323: cadastro novo cai na hora no sininho do dono
+                // (e alimenta o vigia da Central nº 249).
+                notify_new_registration(['id' => $newUid, 'phone' => $phone, 'is_owner' => 0, 'is_test' => $isTest, 'created_at' => time()]);
+                login_user($newUid);
                 header('Location: ' . $afterLogin); exit;
             }
         }

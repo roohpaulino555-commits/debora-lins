@@ -91,6 +91,26 @@ function db(): PDO {
         updated_at INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
+    // Nº 323 (dono, 27/12): SININHO DO DONO de verdade — tabela DURÁVEL de
+    // avisos (owner_notifications). Antes (nº 321) o sino só RESUMIA as
+    // últimas vendas na hora de abrir o admin: cadastro novo não gerava
+    // aviso nenhum e nada ficava guardado nem alimentava vigia nenhum.
+    // Agora cada evento real grava UMA linha aqui (ref única = sem
+    // duplicar): 'cadastro' (conta nova), 'assinatura' (pagamento de
+    // plano confirmado) e 'exclusivo' (item pago). O sino lê desta tabela
+    // (com contador de NÃO LIDOS pela marca owner_notif_seen_id) e o
+    // vigia da Central (nº 249) consome a mesma tabela pelo canal
+    // protegido vigia-notificacoes.php — uma fonte só, sem divergência.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS owner_notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+        title TEXT NOT NULL, body TEXT DEFAULT '',
+        ref TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL)");
+    // Chave do canal do vigia: gerada UMA vez, guardada SÓ no banco do
+    // servidor (nunca no GitHub/chat); sem ela o canal responde 403.
+    if (trim((string)$pdo->query("SELECT v FROM settings WHERE k='vigia_feed_key'")->fetchColumn()) === '') {
+        $pdo->prepare("INSERT INTO settings (k,v) VALUES ('vigia_feed_key',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")
+            ->execute([bin2hex(random_bytes(24))]);
+    }
     // Nº 305 (dono, 27/12): MOVIMENTO REAL do site pro admin — visitas e
     // cliques no botão de comprar, contados pelo PRÓPRIO site (nada
     // estimado/inflado): site_stats guarda os totais por dia e
@@ -270,6 +290,61 @@ function site_stats_numbers(): array {
 }
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
+}
+
+// ---------- Nº 323: avisos do dono (sininho + vigia da Central nº 249) ----------
+// Grava um aviso durável pro dono. $ref é ÚNICO: repetir a chamada com a
+// mesma ref NÃO duplica (webhook/polling podem confirmar o mesmo evento
+// mais de uma vez). Conta do dono e conta de teste NUNCA geram aviso
+// (não são inscrito de verdade). Falha aqui nunca derruba o fluxo
+// principal (cadastro/pagamento): o aviso é consequência, não pré-condição.
+function owner_notify(string $kind, string $title, string $body, string $ref): void {
+    try {
+        db()->prepare("INSERT OR IGNORE INTO owner_notifications (kind, title, body, ref, created_at) VALUES (?,?,?,?,?)")
+            ->execute([$kind, $title, $body, $ref, time()]);
+    } catch (Throwable $ex) {}
+}
+function owner_notify_user(array $u, string $kind, string $title, string $body, string $ref): void {
+    if (!$u || (int)($u['is_owner'] ?? 0) === 1 || is_owner_test($u)) return;
+    owner_notify($kind, $title, $body, $ref);
+}
+// Cadastro novo (vale pros DOIS caminhos de criação de conta: entrar.php
+// e a conversa — create_account_from_chat). Quem = celular da conta
+// (é o identificador que o site guarda; o site não pede nome).
+function notify_new_registration(array $u): void {
+    owner_notify_user($u, 'cadastro',
+        'Novo inscrito no site',
+        (string)($u['phone'] ?? '') . ' criou uma conta em ' . date('d/m/Y H:i', (int)($u['created_at'] ?? time())) . '.',
+        'cadastro:user:' . (int)($u['id'] ?? 0));
+}
+// Assinatura PAGA confirmada — chamada SÓ na transição pendente->pago
+// (webhook), então renovação também avisa e repetição não duplica.
+function notify_new_subscription(array $u, string $planLabel, int $amountCents, string $orderUniq): void {
+    owner_notify_user($u, 'assinatura',
+        'Nova assinatura paga',
+        (string)($u['phone'] ?? '') . ' assinou ' . ($planLabel !== '' ? $planLabel : '30 dias') . ' — ' . money($amountCents) . ' confirmados em ' . date('d/m/Y H:i') . '.',
+        'assinatura:order:' . $orderUniq);
+}
+function notify_new_exclusive(array $u, int $amountCents, string $buyUniq): void {
+    owner_notify_user($u, 'exclusivo',
+        'Item exclusivo vendido',
+        (string)($u['phone'] ?? '') . ' comprou um item exclusivo — ' . money($amountCents) . ' confirmados em ' . date('d/m/Y H:i') . '.',
+        'exclusivo:buy:' . $buyUniq);
+}
+function owner_notifications_list(int $limit = 12): array {
+    $st = db()->prepare("SELECT * FROM owner_notifications ORDER BY id DESC LIMIT ?");
+    $st->execute([$limit]);
+    return $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+function owner_notifications_unread(): int {
+    $seen = (int)setting('owner_notif_seen_id', '0');
+    $st = db()->prepare("SELECT COUNT(*) FROM owner_notifications WHERE id>?");
+    $st->execute([$seen]);
+    return (int)$st->fetchColumn();
+}
+function owner_notifications_mark_seen(): void {
+    $max = (int)db()->query("SELECT COALESCE(MAX(id),0) FROM owner_notifications")->fetchColumn();
+    set_setting('owner_notif_seen_id', (string)$max);
 }
 
 // ---------- Sessão e login persistente ----------
@@ -528,7 +603,9 @@ function create_account_from_chat(string $phoneRaw, string $pass): array {
         ->execute([$uid, chat_guest_key()]);
     login_user($uid);
     $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$uid]);
-    return [$st->fetch(PDO::FETCH_ASSOC), ''];
+    $newUser = $st->fetch(PDO::FETCH_ASSOC);
+    notify_new_registration($newUser ?: ['id' => $uid, 'phone' => $phone, 'is_owner' => 0, 'is_test' => $isTest, 'created_at' => time()]); // nº 323: cai no sininho do dono
+    return [$newUser, ''];
 }
 // ---------- Nº 309 (dono, 27/12): botão 'Entrar na minha conta' ----------
 // O cadastro da conversa CRIA a conta na hora (create_account_from_chat:
@@ -984,7 +1061,7 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:url" content="' . e($url) . '">';
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=321">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=323">';
     echo '</head><body>';
 }
 function foot(): void {
