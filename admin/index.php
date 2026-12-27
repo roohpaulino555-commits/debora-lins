@@ -268,6 +268,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         set_setting('chat_enabled', !empty($_POST['chat_enabled']) ? '1' : '0');
         set_setting('chat_tone', in_array($_POST['chat_tone'] ?? '', ['provocante', 'carinhosa', 'direta'], true) ? $_POST['chat_tone'] : 'provocante');
         $msg = 'Configurações salvas.';
+    } elseif ($a === 'livepix_test') {
+        // Nº 327 (dono, 27/12): TESTE REAL de geração de cobrança logo
+        // depois de salvar as chaves — cria uma cobrança de R$ 1,00 pela
+        // API com as credenciais salvas (config.php ou admin), SEM pedido
+        // e SEM cliente: ela nunca libera acesso (o webhook só ativa
+        // pedido que existe e confere o valor dele) e serve só pra provar
+        // que token + criação de cobrança funcionam de ponta a ponta.
+        if (!livepix_configured()) {
+            $errMsg = 'Teste do LivePix: ainda faltam as chaves. Cole o Client ID e o Client Secret aqui em Configurações e salve antes de testar.';
+        } else {
+            $pay = livepix_create_payment(100, site_url('admin/'));
+            if ($pay) {
+                pay_log('nº 327: teste de cobrança do dono OK — cobrança de R$ 1,00 gerada com as chaves salvas (id ' . $pay['id'] . '), sem pedido e sem liberar acesso.');
+                $msg = 'Teste do LivePix OK: a cobrança de R$ 1,00 foi gerada com as chaves salvas. O botão de pagar já consegue gerar a cobrança com o valor do plano salvo no admin. Link da cobrança de teste: ' . $pay['url'];
+            } else {
+                $errMsg = 'Teste do LivePix FALHOU: a API recusou a geração da cobrança com as chaves salvas. O motivo exato está no “Registro de pagamentos” aqui embaixo — confira se as chaves são do app “Site Débora Lins” e se o app tem permissão de pagamentos.';
+            }
+        }
     }
     $user = current_user();
     // Nº 297: envio via XHR (com barra de progresso) recebe JSON curto e a
@@ -554,8 +572,9 @@ if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2he
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGear . '</span><h2>Configurações e pagamento</h2></div><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="settings">'
    . '<p class="hint"><strong>Pagamento (nº 319/320/325/326): cobrança pela API do LivePix, valor travado no preço do admin. REGRA PERMANENTE (nº 326): mudou o preço aqui, cobrança, botão de assinar, página de vendas, checkout, termos/FAQ e as falas da conversa acompanham sozinhos — nenhum preço fica fixo no código; o mesmo vale pros preços dos itens do Exclusivo.</strong> ' . (livepix_configured() ? 'API ligada: cada compra cria a cobrança com o valor ATUAL do plano salvo aqui no admin (ou do preço do item do Exclusivo) amarrada ao pedido da pessoa, e ela paga nessa cobrança, sem poder mudar o valor. Mudou o preço aqui, as próximas cobranças já saem com o valor novo.' : 'API NÃO ligada: cole abaixo o Client ID e o Client Secret do app “Site Débora Lins” do LivePix — eles ficam guardados SÓ no servidor deste site, nunca no GitHub nem no chat.') . '</p>'
    . '<h3>Chaves do app do LivePix (Site Débora Lins)</h3>'
-   . '<label>Client ID<input type="text" name="livepix_client_id" value="' . e(livepix_client_id()) . '" autocomplete="off" placeholder="Client ID do app no LivePix"></label>'
-   . '<label>Client Secret<input type="password" name="livepix_client_secret" value="" autocomplete="new-password" placeholder="' . (livepix_client_secret() !== '' ? 'Já salvo no servidor — deixe vazio pra manter' : 'Client Secret do app no LivePix') . '"></label>'
+   . '<p class="hint">' . (livepix_configured() ? 'Status (nº 327): chaves SALVAS no servidor — Client ID ' . e(livepix_mask(livepix_client_id())) . ' · Client Secret ' . e(livepix_mask(livepix_client_secret())) . '. Mascarado de propósito: depois de salva, a chave inteira nunca aparece em tela nenhuma. Pra trocar, cole a chave nova no campo e salve; deixar o campo vazio mantém a que está salva.' : 'Status (nº 327): chaves AINDA NÃO salvas — sem elas o site NÃO vende. Cole o Client ID e o Client Secret do app “Site Débora Lins” nos campos abaixo e clique em Salvar configurações.') . '</p>'
+   . '<label>Client ID<input type="password" name="livepix_client_id" value="" autocomplete="off" placeholder="' . (livepix_client_id() !== '' ? 'Já salvo (' . e(livepix_mask(livepix_client_id())) . ') — deixe vazio pra manter' : 'Client ID do app no LivePix') . '"></label>'
+   . '<label>Client Secret<input type="password" name="livepix_client_secret" value="" autocomplete="new-password" placeholder="' . (livepix_client_secret() !== '' ? 'Já salvo (' . e(livepix_mask(livepix_client_secret())) . ') — deixe vazio pra manter' : 'Client Secret do app no LivePix') . '"></label>'
    . '<label>Segredo do webhook (se você criou um no LivePix)<input type="password" name="livepix_webhook_secret" value="" autocomplete="new-password" placeholder="' . ((trim((string)(cfg()['livepix_webhook_secret'] ?? '')) !== '' || trim(setting('livepix_webhook_secret', '')) !== '') ? 'Já salvo — deixe vazio pra manter' : 'Opcional') . '"></label>'
    . '<p class="hint">O app precisa ter permissão de pagamentos (ler e criar cobranças). Se a cobrança falhar, o motivo exato da API fica no “Registro de pagamentos” aqui embaixo. Trocar as chaves vale na hora: o token antigo é apagado e a próxima compra já usa as novas.</p>'
    . '<p class="hint">A página genérica do LivePix (valor livre) não é mais usada pra vender. Só o pagamento confirmado DAQUELA cobrança e DAQUELE valor libera o período do plano atual; outro valor não libera nada. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
@@ -568,7 +587,8 @@ echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">
    . '<p class="hint">Sem a URL da API preenchida, os lembretes ficam registrados como “na fila” — nada é fingido como enviado. Endereço do cron dos lembretes: <code>' . e(site_url('lembretes.php?key=' . setting('reminder_key', ''))) . '</code> (rodar 1x ao dia).</p>'
    . '<label class="chk"><input type="checkbox" name="chat_enabled" value="1" ' . (setting('chat_enabled', '1') === '1' ? 'checked' : '') . '> Bate-papo com a Débora ligado</label>'
    . '<label>Tom do bate-papo<select name="chat_tone"><option value="provocante">Provocante</option><option value="carinhosa">Carinhosa</option><option value="direta">Direta</option></select></label>'
-   . '<button class="a296-bigbtn">Salvar configurações</button></form></div>'
+   . '<button class="a296-bigbtn">Salvar configurações</button></form>'
+   . '<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="livepix_test"><button class="a296-bigbtn" type="submit">Testar cobrança do LivePix (R$ 1,00)</button><p class="hint">Depois de salvar as chaves, clique aqui: o site gera uma cobrança de teste de R$ 1,00 com as chaves salvas, só pra provar que a geração funciona com o valor certo. Essa cobrança de teste não é de nenhum cliente, não entra em nenhum pedido e não libera acesso pra ninguém.</p></form></div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Registro de pagamentos</h2></div>';
 foreach ($logs as $l) echo '<p>' . e($l['msg']) . ' <small>' . date('d/m H:i', (int)$l['created_at']) . '</small></p>';
 if (!$logs) echo '<p>Nenhum registro ainda.</p>';

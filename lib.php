@@ -709,6 +709,15 @@ function livepix_client_secret(): string {
 function livepix_configured(): bool {
     return livepix_client_id() !== '' && livepix_client_secret() !== '';
 }
+// Nº 327 (dono, 27/12): chave salva NUNCA aparece por inteiro em tela
+// nenhuma — nem no campo do admin. Isto devolve só o miolo mascarado
+// (primeiros 4 + últimos 4) pra ele conferir que salvou a chave certa.
+function livepix_mask(string $v): string {
+    $v = trim($v);
+    if ($v === '') return '';
+    if (mb_strlen($v) <= 8) return '••••••••';
+    return mb_substr($v, 0, 4) . '••••••••' . mb_substr($v, -4);
+}
 function livepix_http(string $method, string $url, array $headers, ?string $body): array {
     $headers[] = 'Accept: application/json';
     if (function_exists('curl_init')) {
