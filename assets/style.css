@@ -139,7 +139,8 @@ body:has(.agegate) .foot{display:none}
 .cta-note{margin:9px 0 4px;color:#8a6b76;font-size:14.5px}
 .btn-chat{display:flex;width:100%;align-items:center;justify-content:center;gap:9px;background:#fff;color:#241a1e;border:1.5px solid #f3b8cf;border-radius:16px;padding:14px 20px;font-size:17px;font-weight:700;text-decoration:none;margin-top:12px}
 .btn-chat svg{color:#ec1163;flex:none}
-.btn-whatsapp{font-size:16.5px}
+.btn-whatsapp{font-size:16.5px;background:#25D366;color:#fff;border:1.5px solid #25D366;box-shadow:0 10px 22px rgba(37,211,102,.35)}
+.btn-whatsapp:active{opacity:.92}
 .btn-whatsapp .wa-logo{flex:none;display:block}
 .cta-center{text-align:center}
 .btn-chat-pill{display:inline-flex;width:auto;border-color:#ec1163;color:#ec1163;border-radius:999px;padding:12px 26px;margin-top:2px;font-size:17px}
