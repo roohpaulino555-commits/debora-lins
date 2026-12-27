@@ -328,7 +328,19 @@ $logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll
 // o histórico INTEIRO só daquela conversa, em ordem.
 $convRows = db()->query("SELECT ck, user_id, guest_key, COUNT(*) AS n, MIN(created_at) AS fa, MAX(created_at) AS la FROM (SELECT *, CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END AS ck FROM chat_messages) GROUP BY ck ORDER BY la DESC")->fetchAll(PDO::FETCH_ASSOC);
 $userPhones = [];
-foreach (db()->query("SELECT id, phone FROM users")->fetchAll(PDO::FETCH_ASSOC) as $uu) $userPhones[(int)$uu['id']] = (string)$uu['phone'];
+$userSubUntil = [];
+foreach (db()->query("SELECT id, phone, sub_until FROM users")->fetchAll(PDO::FETCH_ASSOC) as $uu) { $userPhones[(int)$uu['id']] = (string)$uu['phone']; $userSubUntil[(int)$uu['id']] = (int)$uu['sub_until']; }
+// Nº 330 (dono, 27/12): CATEGORIA da conversa pelo estado REAL da conta
+// — sub_until só é gravado quando o pagamento é confirmado (webhook) e
+// vale enquanto estiver dentro da validade: sub_until > agora =
+// ASSINANTE; sem conta, nunca pagou (sub_until=0) ou venceu =
+// NÃO ASSINANTE. Automático, sem campo manual: pagou/renovou ou
+// venceu, o selo muda sozinho na próxima abertura do admin.
+$convBadge330 = function (bool $isSub): string {
+    return $isSub
+        ? '<span class="a330-badge a330-badge-sub">ASSINANTE</span>'
+        : '<span class="a330-badge a330-badge-no">NÃO ASSINANTE</span>';
+};
 $convs328 = [];
 $devNum = 0;
 $convRowsByFirst = $convRows; usort($convRowsByFirst, fn($x, $y) => (int)$x['fa'] <=> (int)$y['fa']);
@@ -340,12 +352,15 @@ foreach ($convRows as $cr) {
     $lst->execute([$ck]); $lastM = $lst->fetch(PDO::FETCH_ASSOC);
     $isUser = (int)$cr['user_id'] > 0;
     $label = $isUser ? ($userPhones[(int)$cr['user_id']] ?? ('Conta #' . (int)$cr['user_id'])) : ('Aparelho ' . ($devNumByKey[$ck] ?? 1) . (((string)$cr['guest_key']) !== '' ? ' (final ' . e(mb_substr((string)$cr['guest_key'], -6)) . ')' : ''));
-    $convs328[] = ['ck' => $ck, 'label' => $label, 'is_user' => $isUser, 'n' => (int)$cr['n'], 'fa' => (int)$cr['fa'], 'la' => (int)$cr['la'], 'last' => $lastM];
+    $subUntil330 = $isUser ? (int)($userSubUntil[(int)$cr['user_id']] ?? 0) : 0;
+    $isSub330 = $subUntil330 > time();
+    $convs328[] = ['ck' => $ck, 'label' => $label, 'is_user' => $isUser, 'n' => (int)$cr['n'], 'fa' => (int)$cr['fa'], 'la' => (int)$cr['la'], 'last' => $lastM, 'is_sub' => $isSub330, 'sub_until' => $subUntil330];
 }
 $convSel = (string)($_GET['conv'] ?? '');
 $convDetail = null; $convDetailLabel = '';
+$convDetailIsSub330 = false; $convDetailSubUntil330 = 0;
 if ($convSel !== '' && preg_match('/^(u-\d+|g-[a-f0-9]{6,64}|g-sem-chave)$/', $convSel)) {
-    foreach ($convs328 as $cv) if ($cv['ck'] === $convSel) $convDetailLabel = $cv['label'];
+    foreach ($convs328 as $cv) if ($cv['ck'] === $convSel) { $convDetailLabel = $cv['label']; $convDetailIsSub330 = !empty($cv['is_sub']); $convDetailSubUntil330 = (int)($cv['sub_until'] ?? 0); }
     if (str_starts_with($convSel, 'u-')) { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=? ORDER BY id ASC"); $st->execute([(int)substr($convSel, 2)]); }
     elseif ($convSel === 'g-sem-chave') { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND COALESCE(guest_key,'')='' ORDER BY id ASC"); $st->execute(); }
     else { $st = db()->prepare("SELECT * FROM chat_messages WHERE user_id=0 AND guest_key=? ORDER BY id ASC"); $st->execute([substr($convSel, 2)]); }
@@ -599,12 +614,12 @@ echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-
 
 // ---------- ABA CONVERSAS (nº 328: separadas por aparelho/pessoa + Ensinar) ----------
 echo '<section data-panel="conversas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
-   . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela.</p>';
+   . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela. O selo <strong>ASSINANTE</strong> / <strong>NÃO ASSINANTE</strong> (nº 330) sai do estado real da conta na hora: pagou e está dentro da validade = ASSINANTE; nunca pagou ou venceu = NÃO ASSINANTE.</p>';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 foreach ($convs328 as $cv) {
     $lastTxt = '';
     if ($cv['last']) $lastTxt = $cv['last']['sender'] === 'preview' ? '[foto da Prévia 1 enviada]' : ($cv['last']['sender'] === 'preview2' ? '[foto da Prévia 2 enviada]' : ($cv['last']['sender'] === 'uphoto' ? '[foto enviada pela pessoa]' : ($cv['last']['sender'] === 'pay' || $cv['last']['sender'] === 'quick' ? '[botão enviado]' : mb_strimwidth((string)$cv['last']['body'], 0, 90, '…'))));
-    echo '<p class="a296-row a328-conv"><a class="a328-conv-link" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '"><strong>' . e($cv['label']) . '</strong><span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante (sem cadastro)') . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . ' · começou ' . date('d/m H:i', $cv['fa']) . ' · última ' . date('d/m H:i', $cv['la']) . '</span><span class="a328-last">' . e($lastTxt) . '</span></a></p>';
+    echo '<p class="a296-row a328-conv"><a class="a328-conv-link" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '"><strong>' . e($cv['label']) . ' ' . $convBadge330(!empty($cv['is_sub'])) . '</strong><span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante (sem cadastro)') . (!empty($cv['is_sub']) ? ' · assinatura ativa até ' . date('d/m/Y', (int)$cv['sub_until']) : ($cv['is_user'] && (int)($cv['sub_until'] ?? 0) > 0 ? ' · assinatura vencida em ' . date('d/m/Y', (int)$cv['sub_until']) : '')) . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . ' · começou ' . date('d/m H:i', $cv['fa']) . ' · última ' . date('d/m H:i', $cv['la']) . '</span><span class="a328-last">' . e($lastTxt) . '</span></a></p>';
 }
 echo '</div>';
 if ($convDetail !== null) {
@@ -616,7 +631,8 @@ if ($convDetail !== null) {
     // da Débora com selo "Botão enviado" e o texto do botão em pílula;
     // foto que a pessoa mandou (uphoto) vira bolha da pessoa com a foto.
     // É desta leitura que o dono decide o que ensinar no Ensinar abaixo.
-    echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2><a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
+    echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2>' . $convBadge330($convDetailIsSub330) . '<a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
+       . '<p class="hint">Categoria desta conversa (nº 330): ' . ($convDetailIsSub330 ? '<strong>ASSINANTE</strong> — assinatura paga e ativa até ' . date('d/m/Y', $convDetailSubUntil330) . '.' : '<strong>NÃO ASSINANTE</strong>' . ($convDetailSubUntil330 > 0 ? ' — a assinatura desta conta venceu em ' . date('d/m/Y', $convDetailSubUntil330) . '.' : ' — esta pessoa ainda não pagou uma assinatura.')) . '</p>'
        . '<p class="hint">Histórico inteiro desta conversa, em ordem, em balõezinhos — só desta pessoa/aparelho. <strong>Direita (verde) = o que a pessoa escreveu</strong> · <strong>Esquerda (branca) = o que a Débora respondeu</strong>. Foto da prévia e botões aparecem marcados dentro da conversa, no ponto em que aconteceram.</p><div class="a329-thread">';
     if (!$convDetail) echo '<p class="a329-empty">Nenhuma mensagem nesta conversa.</p>';
     $a329Day = '';

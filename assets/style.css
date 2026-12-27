@@ -600,6 +600,11 @@ input,textarea,select{max-width:100%}
 .a328-conv-link strong{color:#241a1e;display:block}
 .a328-conv-link span{display:block;color:#8a6b76;font-size:13px;margin-top:2px}
 .a328-conv-link .a328-last{color:#5b4a52;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Nº 330: selo ASSINANTE / NÃO ASSINANTE nas conversas (lista e detalhe) */
+.a330-badge{display:inline-block;vertical-align:2px;font-size:11px;font-weight:800;letter-spacing:.4px;border-radius:999px;padding:3px 10px;line-height:1.4;white-space:nowrap}
+.a328-conv-link span.a330-badge{display:inline-block;margin-top:0}
+.a330-badge-sub{background:#e3006a;color:#fff}
+.a330-badge-no{background:#f3ecee;color:#8a6b76;border:1px solid #e3d3da}
 .a328-thread{display:flex;flex-direction:column;gap:8px}
 .a328-msg{margin:0;border-radius:14px;padding:9px 12px;font-size:14.5px;line-height:1.45;max-width:92%}
 .a328-msg small{color:#a07d8c;font-size:12px;white-space:nowrap}
