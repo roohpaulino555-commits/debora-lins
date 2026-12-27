@@ -36,8 +36,9 @@
 // PALAVRAS dela e oferta gradual conforme o papo esquenta, sem nenhuma
 // mídia travada no chat, conduzindo no fim pra finalização (nº 289).
 // Objetivo de TODA conversa: convencer a comprar o pacote e os conteúdos.
-// Travas do nº 258 mantidas: só maiores de idade confirmados e nada
-// envolvendo menor, em hipótese nenhuma (ver debora_reply()).
+// Travas do nº 258 mantidas: nada envolvendo menor, em hipótese nenhuma
+// (ver debora_reply()). A confirmação de idade em si mudou de lugar no
+// nº 301: saiu da frente da conversa e foi pra porta do conteúdo.
 // Nº 277 (dono, 26/12): conversar NÃO exige cadastro — qualquer visitante
 // abre e conversa livre (histórico por chave de sessão). Cadastro só na hora
 // de PAGAR, dentro da própria conversa: quando a pessoa mostra que quer
@@ -51,7 +52,9 @@ require __DIR__ . '/lib.php';
 // redirecionamentos depois do envio da mensagem funcionem sempre (sem
 // 'headers already sent'), pra resposta da Débora nunca se perder.
 if (!ob_get_level()) ob_start();
-if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
+// Nº 301 (dono, 27/12): o chat é a PRIMEIRA página do site — a conversa
+// abre SEM a confirmação de +18 na frente. O +18 mudou de lugar: aparece
+// na porta do conteúdo (idade.php), ao entrar na página de vendas/perfil.
 $user = current_user();
 $sub = has_active_sub($user);
 // Nº 283: assinante NÃO tem chat — bloqueio no servidor (não é só esconder

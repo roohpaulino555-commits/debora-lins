@@ -1,9 +1,11 @@
 <?php
 require __DIR__ . '/lib.php';
-if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
 $err = '';
 // Nº 300: retorno pós-login validado (ex.: voltar pra gerar o Pix).
 $next = safe_next_path((string)($_POST['next'] ?? $_GET['next'] ?? ''));
+// Nº 301: entrar é caminho do perfil/vendas — +18 (idade.php) antes, com
+// o retorno de pagamento preservado dentro do destino da confirmação.
+if (!age_confirmed()) { header('Location: ' . age_gate_url('entrar.php' . ($next !== '' ? '?next=' . urlencode($next) : ''))); exit; }
 $afterLogin = site_url($next !== '' ? $next : '');
 // Já logado e com destino de pagamento: vai direto, sem ver o login de novo.
 if ($next !== '' && current_user()) { header('Location: ' . $afterLogin); exit; }

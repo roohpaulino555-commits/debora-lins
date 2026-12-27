@@ -211,6 +211,25 @@ function login_url_for(string $next): string {
     $n = safe_next_path($next);
     return site_url('entrar.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
 }
+// ---------- Nº 301 (dono, 27/12): +18 na PORTA DO CONTEÚDO ----------
+// A entrada do site passa a ser a CONVERSA (chat.php, sem +18 na frente).
+// A confirmação de idade NÃO some: ela mora na página própria idade.php e
+// aparece ao entrar na página de vendas/perfil (index/assinar/exclusivo/
+// entrar), ANTES de ver a grade. O destino pós-confirmação é validado numa
+// lista fechada de páginas internas — nunca um endereço livre.
+function age_next_path(string $next): string {
+    $next = trim($next);
+    if ($next === '') return '';
+    if (preg_match('#^assinar\.php(\?[a-zA-Z0-9_=&%\.\-]*)?$#', $next)) return $next;
+    if (preg_match('#^exclusivo\.php\?id=\d+$#', $next)) return $next;
+    if (preg_match('#^entrar\.php(\?[a-zA-Z0-9_=&%\.\-]*)?$#', $next)) return $next;
+    if ($next === 'conta.php') return $next;
+    return '';
+}
+function age_gate_url(string $next = ''): string {
+    $n = age_next_path($next);
+    return site_url('idade.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
+}
 function logout_user(): void {
     start_session();
     if (!empty($_COOKIE['remember'])) {

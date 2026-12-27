@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/lib.php';
-if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
+// Nº 301: página de vendas é porta do conteúdo — +18 (idade.php) antes dela.
+if (!age_confirmed()) { header('Location: ' . age_gate_url('assinar.php')); exit; }
 $user = current_user();
 // MODELO NOVO nº 270: pagamento AVULSO único — 30 dias, sem assinatura recorrente.
 $plan = avulso_plan();

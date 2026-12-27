@@ -3,9 +3,10 @@
 // pra aquela conta — mesmo pra quem já é assinante. Compra duplicada não
 // cobra duas vezes: compra pendente é reusada.
 require __DIR__ . '/lib.php';
-if (!age_confirmed()) { header('Location: ' . site_url('')); exit; }
-$user = current_user();
 $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
+// Nº 301: item do Exclusivo é porta do conteúdo — +18 (idade.php) antes dele.
+if (!age_confirmed()) { header('Location: ' . age_gate_url('exclusivo.php?id=' . $id)); exit; }
+$user = current_user();
 // Nº 277 mandava quem não tinha conta pra CONVERSA na hora de pagar.
 // Nº 300 (dono, 27/12) ATUALIZA: gerar o Pix sem estar logado cai na
 // PÁGINA DE LOGIN (WhatsApp + senha; quem não tem conta cria ali, na mesma
