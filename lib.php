@@ -151,6 +151,22 @@ function db(): PDO {
         }
         $pdo->prepare("INSERT INTO settings (k,v) VALUES ('plano_unico271','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
     }
+    // Nº 319 (dono, 27/12): TRAVA DE PREÇO — a cobrança é de R$ 29,90
+    // TRAVADO. No servidor o plano de 30 dias estava em R$ 19,90 (conferido
+    // no ar em 27/12 no teste do botão de comprar), fora do preço definido
+    // pelo dono pro plano único. Migração ÚNICA: volta o plano de 30 dias
+    // pra 2990 centavos; depois dela, o dono pode mudar no admin e vale o
+    // que ele salvar lá (a trava é da cobrança: o valor cobrado é sempre
+    // exatamente o valor do pedido, sem digitação e sem valor livre).
+    if ((string)$pdo->query("SELECT v FROM settings WHERE k='trava2990_319'")->fetchColumn() !== '1') {
+        $st = $pdo->prepare("SELECT id FROM plans WHERE days=30 ORDER BY id LIMIT 1");
+        $st->execute(); $pid = $st->fetchColumn();
+        if ($pid) {
+            $pdo->prepare("UPDATE plans SET label='30 dias', price_cents=2990, active=1 WHERE id=?")->execute([$pid]);
+            $pdo->prepare("UPDATE plans SET active=0 WHERE id<>?")->execute([$pid]);
+        }
+        $pdo->prepare("INSERT INTO settings (k,v) VALUES ('trava2990_319','1') ON CONFLICT(k) DO UPDATE SET v='1'")->execute();
+    }
     // Plano inicial único (só entra se ainda não existir nenhum plano)
     if ((int)$pdo->query("SELECT COUNT(*) FROM plans")->fetchColumn() === 0) {
         $st = $pdo->prepare("INSERT INTO plans (label, days, price_cents, active) VALUES (?,?,?,1)");
