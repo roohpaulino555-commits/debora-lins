@@ -575,3 +575,16 @@ input,textarea,select{max-width:100%}
 .a318-removes{margin-top:12px}
 .a318-remove{width:100%;background:#ffeef5;border:1.6px solid #f0a8c6;color:#d6336c;border-radius:11px;padding:10px 8px;font-weight:700;font-size:14.5px;cursor:pointer;font-family:inherit}
 @media (max-width:560px){.a318-grid{grid-template-columns:1fr}}
+
+/* Nº 322: barrinha de dias restantes (conta + perfil do assinante) */
+.subbar{background:#fff;border:1px solid #f0e4e8;border-radius:12px;padding:12px 14px;margin:12px 0;text-align:left}
+.subbar-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.subbar-head strong{color:#241a1e;font-size:15px}
+.subbar-head span{color:#8a6b76;font-size:13px;white-space:nowrap}
+.subbar-track{height:12px;background:#f3e3ea;border-radius:999px;overflow:hidden;margin:8px 0 6px}
+.subbar-fill{height:100%;background:#b03060;border-radius:999px;min-width:0}
+.subbar-perm .subbar-fill{background:#2e9e5b}
+.subbar-warn .subbar-fill{background:#e08a00}
+.subbar-note{margin:4px 0 0;color:#8a6b76;font-size:13px}
+.subbar-warn-note{color:#8a5a00}
+.profile .subbar{max-width:480px;margin:12px auto}
