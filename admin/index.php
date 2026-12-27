@@ -402,7 +402,16 @@ foreach ($convRows as $cr) {
     $lst = db()->prepare("SELECT sender, body FROM chat_messages WHERE (CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END)=? ORDER BY id DESC LIMIT 1");
     $lst->execute([$ck]); $lastM = $lst->fetch(PDO::FETCH_ASSOC);
     $isUser = (int)$cr['user_id'] > 0;
-    $label = $isUser ? ($userPhones[(int)$cr['user_id']] ?? ('Conta #' . (int)$cr['user_id'])) : ('Aparelho ' . ($devNumByKey[$ck] ?? 1) . (((string)$cr['guest_key']) !== '' ? ' (final ' . e(mb_substr((string)$cr['guest_key'], -6)) . ')' : ''));
+    // Nº 335 (desenho aprovado): nome da conversa = número FORMATADO de
+    // quem tem cadastro; sem cadastro, 'Visitante · Aparelho N'.
+    $fmtPhone335 = function (string $ph): string {
+        $d = preg_replace('/\D/', '', $ph);
+        if (str_starts_with($d, '55') && (strlen($d) === 12 || strlen($d) === 13)) $d = substr($d, 2);
+        if (strlen($d) === 11) return '(' . substr($d, 0, 2) . ') ' . substr($d, 2, 5) . '-' . substr($d, 7);
+        if (strlen($d) === 10) return '(' . substr($d, 0, 2) . ') ' . substr($d, 2, 4) . '-' . substr($d, 6);
+        return $ph;
+    };
+    $label = $isUser ? $fmtPhone335((string)($userPhones[(int)$cr['user_id']] ?? ('Conta #' . (int)$cr['user_id']))) : ('Visitante · Aparelho ' . ($devNumByKey[$ck] ?? 1));
     $subUntil330 = $isUser ? (int)($userSubUntil[(int)$cr['user_id']] ?? 0) : 0;
     $isSub330 = $subUntil330 > time();
     $convs328[] = ['ck' => $ck, 'label' => $label, 'is_user' => $isUser, 'n' => (int)$cr['n'], 'fa' => (int)$cr['fa'], 'la' => (int)$cr['la'], 'last' => $lastM, 'is_sub' => $isSub330, 'sub_until' => $subUntil330];
@@ -684,7 +693,7 @@ foreach ($contacts331 as $ct331) {
     echo '<p class="a296-row"><strong>' . e($ct331['phone']) . '</strong> ' . $convBadge330(!empty($ct331['is_sub'])) . '<span>' . e($ct331['origin_label']) . $subTxt331 . ' · na base desde ' . date('d/m/Y', (int)$ct331['first_at']) . '</span></p>';
 }
 echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas</h2><span class="a296-pill a296-pill-r">' . count($convs328) . (count($convs328) === 1 ? ' conversa' : ' conversas') . '</span></div>'
-   . '<p class="hint">Cada pessoa que conversou com a Débora é <strong>uma conversa própria</strong>: quem tem conta aparece pelo celular; quem conversou sem cadastro aparece pelo <strong>aparelho</strong> (conversou por outro aparelho, é outra conversa). Toque numa conversa pra ver o histórico inteiro dela. O selo <strong>ASSINANTE</strong> / <strong>NÃO ASSINANTE</strong> (nº 330) sai do estado real da conta na hora: pagou e está dentro da validade = ASSINANTE; nunca pagou ou venceu = NÃO ASSINANTE.</p>';
+';
 if (!$convs328) echo '<p>Nenhuma conversa ainda.</p>';
 echo '<div class="a334-convlist">';
 foreach ($convs328 as $cv) {
@@ -699,13 +708,18 @@ foreach ($convs328 as $cv) {
     }
     $la334 = (int)$cv['la'];
     $time334 = date('Y-m-d', $la334) === date('Y-m-d') ? date('H:i', $la334) : (date('Y-m-d', $la334) === date('Y-m-d', time() - 86400) ? 'Ontem' : date('d/m', $la334));
-    $ini334 = $cv['is_user'] ? mb_substr(preg_replace('/\D/', '', (string)$cv['label']), -2) : 'Ap';
-    if ($ini334 === '') $ini334 = 'Ap';
+    // Nº 335 (desenho aprovado): cartão branco separado, avatar de
+    // bonequinho em círculo rosa claro, nome + horário, selo da
+    // categoria (verde ASSINANTE / rosa NÃO ASSINANTE), prévia da
+    // última mensagem e total de mensagens com ícone de balãozinho.
+    $ava335 = '<svg viewBox="0 0 24 24" width="26" height="26" fill="#c39dab" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 20.5c.8-4.3 4.2-6.4 8.5-6.4s7.7 2.1 8.5 6.4z"/></svg>';
+    $chatIco335 = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#8a6b76" stroke-width="2" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>';
     echo '<a class="a334-conv-card" href="' . e(site_url('admin/?tab=conversas&conv=' . urlencode($cv['ck']))) . '">'
-       . '<span class="a334-conv-ava" aria-hidden="true">' . e($ini334) . '</span>'
+       . '<span class="a334-conv-ava" aria-hidden="true">' . $ava335 . '</span>'
        . '<span class="a334-conv-main"><span class="a334-conv-top"><strong class="a334-conv-name">' . e($cv['label']) . '</strong><time class="a334-conv-time">' . e($time334) . '</time></span>'
+       . '<span class="a334-conv-badge">' . $convBadge330(!empty($cv['is_sub'])) . '</span>'
        . '<span class="a334-conv-prev">' . e($lastWho . $lastTxt) . '</span>'
-       . '<span class="a334-conv-meta">' . $convBadge330(!empty($cv['is_sub'])) . '<span>' . ($cv['is_user'] ? 'Conta cadastrada' : 'Visitante') . ' · ' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . (!empty($cv['is_sub']) ? ' · ativa até ' . date('d/m/Y', (int)$cv['sub_until']) : ($cv['is_user'] && (int)($cv['sub_until'] ?? 0) > 0 ? ' · venceu ' . date('d/m/Y', (int)$cv['sub_until']) : '')) . '</span></span></span></a>';
+       . '<span class="a334-conv-meta">' . $chatIco335 . '<span>' . $cv['n'] . ($cv['n'] === 1 ? ' mensagem' : ' mensagens') . '</span></span></span></a>';
 }
 echo '</div></div>';
 // Nº 334: barra de AVALIAÇÃO embaixo de cada resposta da IA — joinha
@@ -716,66 +730,85 @@ $fbBar334 = function (array $cm) use ($feedback334, $convSel): string {
     $f = $feedback334[$mid] ?? null;
     $act = e(site_url('admin/?tab=conversas&conv=' . urlencode($convSel) . '#conversa'));
     $hid = '<input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="message_id" value="' . $mid . '"><input type="hidden" name="conv" value="' . e($convSel) . '">';
+    // Nº 335 (desenho aprovado): joinha e não gostei em ícones de
+    // contorno embaixo de cada resposta dela; o não gostei abre o
+    // cartão com o campo 'Por que você não gostou dessa resposta?'
+    // e o botão rosa Salvar (salvar = nº 334: vira ensinamento).
+    $upSvg = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 22V11L12 2.5c1.8 0 2.8 1.2 2.6 3L14.2 9H20a2 2 0 0 1 2 2.4l-1.2 8.1A2 2 0 0 1 18.8 21H7z"/><path d="M7 11H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></svg>';
+    $dnSvg = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2v11l-5 8.5c-1.8 0-2.8-1.2-2.6-3L10.8 15H4a2 2 0 0 1-2-2.4l1.2-8.1A2 2 0 0 1 5.2 3H17z"/><path d="M17 13h3a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1h-3"/></svg>';
+    $isUp = $f && ($f['rating'] ?? '') === 'up';
+    $isDown = $f && ($f['rating'] ?? '') === 'down';
     $h = '<div class="a334-fb">';
-    if ($f && ($f['rating'] ?? '') === 'up') {
-        $h .= '<span class="a334-fb-state a334-fb-up">👍 Você marcou: resposta boa</span>';
-    } elseif ($f && ($f['rating'] ?? '') === 'down') {
-        $h .= '<span class="a334-fb-state a334-fb-down">👎 Não gostei — já aprendido</span><span class="a334-fb-reason">Motivo: ' . e((string)$f['reason']) . '</span>';
-    }
+    if ($isUp) $h .= '<span class="a334-fb-state a334-fb-up">Você marcou: resposta boa</span>';
+    if ($isDown) $h .= '<span class="a334-fb-state a334-fb-down">Não gostei — já aprendido</span>' . ((string)($f['reason'] ?? '') !== '' ? '<span class="a334-fb-reason">Motivo: ' . e((string)$f['reason']) . '</span>' : '');
     $h .= '<span class="a334-fb-btns">'
-       . '<form method="post" action="' . $act . '" class="a334-fb-form"><input type="hidden" name="action" value="msg_feedback_up">' . $hid . '<button type="submit" class="a334-fb-btn" title="Resposta boa — ela entende que acertou" aria-label="Joinha: resposta boa">👍</button></form>'
-       . '<details class="a334-fb-det"><summary class="a334-fb-btn" title="Não gostei — escrever o motivo pra ela aprender" aria-label="Não gostei: escrever o motivo">👎</summary>'
+       . '<form method="post" action="' . $act . '" class="a334-fb-form"><input type="hidden" name="action" value="msg_feedback_up">' . $hid . '<button type="submit" class="a334-fb-btn' . ($isUp ? ' a334-fb-on' : '') . '" title="Resposta boa — ela entende que acertou" aria-label="Joinha: resposta boa">' . $upSvg . '</button></form>'
+       . '<details class="a334-fb-det"' . ($isDown ? ' open' : '') . '><summary class="a334-fb-btn' . ($isDown ? ' a334-fb-on a334-fb-on-down' : '') . '" title="Não gostei — escrever o motivo pra ela aprender" aria-label="Não gostei: escrever o motivo">' . $dnSvg . '</summary>'
        . '<form method="post" action="' . $act . '" class="a334-fb-form2"><input type="hidden" name="action" value="msg_feedback_down">' . $hid
-       . '<label>Por que você não gostou desta resposta?<textarea name="reason" rows="3" maxlength="600" required placeholder="Escreva o motivo — é isso que ela aprende…">' . e($f && ($f['rating'] ?? '') === 'down' ? (string)$f['reason'] : '') . '</textarea></label>'
-       . '<button type="submit" class="a334-fb-save">Salvar e ensinar</button></form></details>'
+       . '<textarea name="reason" rows="3" maxlength="600" required placeholder="Por que você não gostou dessa resposta?">' . e($isDown ? (string)$f['reason'] : '') . '</textarea>'
+       . '<span class="a334-fb-saverow"><button type="submit" class="a334-fb-save">Salvar</button></span></form></details>'
        . '</span></div>';
     return $h;
 };
 if ($convDetail !== null) {
-    // Nº 329 (dono, 27/12): BALÕEZINHOS — o histórico inteiro em bolhas
-    // de conversa, igual a ler um WhatsApp: PESSOA de um lado (direita,
-    // verde, como a bolha "mine" do chat público) e DÉBORA/IA do outro
-    // (esquerda, branca), mensagem por mensagem, na ordem. Prévia vira
-    // bolha com a foto de verdade + selo; botão (pay/quick) vira bolha
-    // da Débora com selo "Botão enviado" e o texto do botão em pílula;
-    // foto que a pessoa mandou (uphoto) vira bolha da pessoa com a foto.
-    // É desta leitura que o dono decide o que ensinar no Ensinar abaixo.
-    echo '<div class="a296-card" id="conversa"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</h2>' . $convBadge330($convDetailIsSub330) . '<a class="a296-link" href="' . e(site_url('admin/?tab=conversas')) . '">Voltar à lista</a></div>'
-       . '<p class="hint">Categoria desta conversa (nº 330): ' . ($convDetailIsSub330 ? '<strong>ASSINANTE</strong> — assinatura paga e ativa até ' . date('d/m/Y', $convDetailSubUntil330) . '.' : '<strong>NÃO ASSINANTE</strong>' . ($convDetailSubUntil330 > 0 ? ' — a assinatura desta conta venceu em ' . date('d/m/Y', $convDetailSubUntil330) . '.' : ' — esta pessoa ainda não pagou uma assinatura.')) . '</p>'
-       . '<p class="hint">Histórico inteiro desta conversa, em ordem, em balõezinhos — só desta pessoa/aparelho. <strong>Direita (verde) = o que a pessoa escreveu</strong> · <strong>Esquerda (branca) = o que a Débora respondeu</strong>. Foto da prévia e botões aparecem marcados dentro da conversa, no ponto em que aconteceram. <strong>Avalie cada resposta dela (nº 334):</strong> 👍 = resposta boa, ela entende que acertou; 👎 = abre o campo pra você escrever o motivo, e esse aprendizado entra no Ensinar e vale na hora — a resposta reprovada não se repete do mesmo jeito.</p><div class="a329-thread">';
+    // Nº 335 (dono, 27/12): CONVERSA ABERTA igual ao desenho aprovado —
+    // cabeçalho com voltar, avatar, nome e selo da categoria; fundo rosa
+    // claro; respostas DELA em balão branco à esquerda com o avatarzinho
+    // dela ao lado; falas da PESSOA em balão verde à direita; horário ao
+    // lado de cada balão; joinha/não gostei embaixo de cada resposta
+    // dela (nº 334); rodapé SOMENTE LEITURA (só observação).
+    $herAva335 = ($avatarF !== '' && is_file(__DIR__ . '/../uploads/' . $avatarF))
+        ? '<img class="a335-herava-img" src="' . e(site_url('uploads/' . $avatarF)) . '" alt="" width="72" height="72">'
+        : '<svg viewBox="0 0 24 24" width="18" height="18" fill="#fff" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+    $personAva335 = '<svg viewBox="0 0 24 24" width="30" height="30" fill="#c39dab" aria-hidden="true"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 20.5c.8-4.3 4.2-6.4 8.5-6.4s7.7 2.1 8.5 6.4z"/></svg>';
+    echo '<div class="a296-card a335-conv" id="conversa"><div class="a335-head">'
+       . '<a class="a335-back" href="' . e(site_url('admin/?tab=conversas')) . '" aria-label="Voltar à lista de conversas"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>'
+       . '<span class="a335-headava" aria-hidden="true">' . $personAva335 . '</span>'
+       . '<span class="a335-headmain"><span class="a335-headtop"><strong class="a335-headname">' . e($convDetailLabel !== '' ? $convDetailLabel : 'Conversa') . '</strong>' . $convBadge330($convDetailIsSub330) . '</span>'
+       . '<span class="a335-headsub">Conversa' . ($convDetailIsSub330 && $convDetailSubUntil330 > 0 ? ' · assinatura ativa até ' . date('d/m/Y', $convDetailSubUntil330) : ($convDetailSubUntil330 > 0 ? ' · assinatura vencida em ' . date('d/m/Y', $convDetailSubUntil330) : '')) . '</span></span></div>'
+       . '<div class="a329-thread a335-thread">';
     if (!$convDetail) echo '<p class="a329-empty">Nenhuma mensagem nesta conversa.</p>';
     $a329Day = '';
     foreach ($convDetail as $cm) {
         $sender329 = (string)$cm['sender'];
         $ts329 = (int)$cm['created_at'];
         $day329 = date('d/m/Y', $ts329);
-        if ($day329 !== $a329Day) { $a329Day = $day329; echo '<div class="a329-day"><span>' . e($day329) . '</span></div>'; }
+        if ($day329 !== $a329Day) {
+            $a329Day = $day329;
+            $dayLbl335 = date('Y-m-d', $ts329) === date('Y-m-d') ? 'Hoje' : (date('Y-m-d', $ts329) === date('Y-m-d', time() - 86400) ? 'Ontem' : $day329);
+            echo '<div class="a329-day"><span>' . e($dayLbl335) . '</span></div>';
+        }
         $time329 = '<span class="a329-time">' . date('H:i', $ts329) . '</span>';
         if ($sender329 === 'user') {
-            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-who">Pessoa</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . '</div></div>';
+            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span></div>' . $time329 . '</div>';
         } elseif ($sender329 === 'uphoto') {
             $uf329 = basename((string)$cm['body']);
             $uImg329 = ($uf329 !== '' && is_file(__DIR__ . '/../uploads/' . $uf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $uf329)) . '" alt="Foto enviada pela pessoa" width="260" height="260" loading="lazy">' : '';
-            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-who">Pessoa</span><span class="a329-tag">Foto enviada pela pessoa</span>' . $uImg329 . ($uImg329 === '' ? '<span class="a329-body">' . e($uf329) . '</span>' : '') . $time329 . '</div></div>';
-        } elseif ($sender329 === 'preview' || $sender329 === 'preview2') {
-            $pf329 = basename((string)$cm['body']);
-            $pImg329 = ($pf329 !== '' && is_file(__DIR__ . '/../uploads/' . $pf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $pf329)) . '" alt="Foto da prévia enviada" width="260" height="260" loading="lazy">' : '';
-            $pLabel329 = $sender329 === 'preview' ? 'Prévia 1 enviada' : 'Prévia 2 enviada (fechamento)';
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag a329-tag-prev">' . $pLabel329 . '</span>' . $pImg329 . ($pImg329 === '' ? '<span class="a329-body">' . e($pf329) . '</span>' : '<span class="a329-file">' . e($pf329) . '</span>') . $time329 . $fbBar334($cm) . '</div></div>';
-        } elseif ($sender329 === 'pay' || $sender329 === 'quick') {
-            $parts329 = explode('|', (string)$cm['body'], 2);
-            $bLabel329 = trim((string)($parts329[0] ?? ''));
-            $bLink329 = trim((string)($parts329[1] ?? ''));
-            $bTag329 = $sender329 === 'pay' ? 'Botão enviado' : 'Botão de resposta rápida enviado';
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-tag">' . $bTag329 . '</span><span class="a329-btn">' . e($bLabel329 !== '' ? $bLabel329 : (string)$cm['body']) . '</span>' . ($bLink329 !== '' ? '<span class="a329-file">' . e($bLink329) . '</span>' : '') . $time329 . $fbBar334($cm) . '</div></div>';
+            echo '<div class="a329-row a329-row-u"><div class="a329-bubble a329-bubble-u"><span class="a329-tag">Foto enviada pela pessoa</span>' . $uImg329 . ($uImg329 === '' ? '<span class="a329-body">' . e($uf329) . '</span>' : '') . '</div>' . $time329 . '</div>';
         } elseif ($sender329 === 'teaser') {
             echo '<div class="a329-day"><span>Mensagem antiga (teaser) — não é exibida na conversa atual</span></div>';
         } else {
-            echo '<div class="a329-row a329-row-d"><div class="a329-bubble a329-bubble-d"><span class="a329-who">Débora</span><span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>' . $time329 . $fbBar334($cm) . '</div></div>';
+            $inner335 = '';
+            if ($sender329 === 'preview' || $sender329 === 'preview2') {
+                $pf329 = basename((string)$cm['body']);
+                $pImg329 = ($pf329 !== '' && is_file(__DIR__ . '/../uploads/' . $pf329)) ? '<img class="a329-img" src="' . e(site_url('uploads/' . $pf329)) . '" alt="Foto da prévia enviada" width="260" height="260" loading="lazy">' : '';
+                $pLabel329 = $sender329 === 'preview' ? 'Prévia 1 enviada' : 'Prévia 2 enviada (fechamento)';
+                $inner335 = '<span class="a329-tag a329-tag-prev">' . $pLabel329 . '</span>' . $pImg329 . ($pImg329 === '' ? '<span class="a329-body">' . e($pf329) . '</span>' : '<span class="a329-file">' . e($pf329) . '</span>');
+            } elseif ($sender329 === 'pay' || $sender329 === 'quick') {
+                $parts329 = explode('|', (string)$cm['body'], 2);
+                $bLabel329 = trim((string)($parts329[0] ?? ''));
+                $bLink329 = trim((string)($parts329[1] ?? ''));
+                $bTag329 = $sender329 === 'pay' ? 'Botão enviado' : 'Botão de resposta rápida enviado';
+                $inner335 = '<span class="a329-tag">' . $bTag329 . '</span><span class="a329-btn">' . e($bLabel329 !== '' ? $bLabel329 : (string)$cm['body']) . '</span>' . ($bLink329 !== '' ? '<span class="a329-file">' . e($bLink329) . '</span>' : '');
+            } else {
+                $inner335 = '<span class="a329-body">' . nl2br(e((string)$cm['body'])) . '</span>';
+            }
+            echo '<div class="a335-dwrap"><div class="a329-row a329-row-d"><span class="a335-herava" aria-hidden="true">' . $herAva335 . '</span><div class="a329-bubble a329-bubble-d">' . $inner335 . '</div>' . $time329 . '</div>' . $fbBar334($cm) . '</div>';
         }
     }
-    echo '</div></div>';
+    echo '</div><div class="a335-readonly"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span><strong>Somente leitura</strong><small>Conversa apenas para visualização</small></span></div></div>';
 }
+
 echo '<div class="a296-card a328-teach"><div class="a296-cardhead"><span class="a296-hico">' . $iSpark . '</span><h2>Ensinar a Débora</h2></div>'
    . '<p class="hint">Escreva o que ela deve aprender e toque em <strong>Ensinar</strong>: o sistema <strong>analisa</strong> o que você escreveu (assunto, tipo e palavras-chave) e transforma numa <strong>regra de comportamento</strong> que a IA do chat passa a obedecer na hora — não é texto solto. Dicas do que funciona: uma fala pronta entre aspas vira a resposta dela quando aquele assunto aparecer (ex.: quando perguntarem do meu signo, responda "Sou sagitariana, amor, fogo puro…"); começar com "nunca" vira proibição nas respostas (ex.: nunca chame a pessoa de querido).</p>'
    . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="teach">'
