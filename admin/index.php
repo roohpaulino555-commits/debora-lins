@@ -176,45 +176,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         // pouquinho, amor?', conduzindo pra assinatura. Trocar aqui troca
         // na hora a foto que a conversa usa (setting chat_preview_file,
         // arquivo em uploads/ como capa/avatar — fora do deploy).
-        $oldPrev = trim(setting('chat_preview_file', ''));
-        // Nº 316: nome ÚNICO por salvamento (tempo + aleatório) — antes era
-        // só time(): trocar a prévia duas vezes no mesmo segundo gerava o
-        // MESMO nome e o $delOld apagava a foto NOVA recém-salva, deixando
-        // o setting apontando pra um arquivo que não existe (a conversa
-        // conferia is_file, não achava e NUNCA mandava a prévia — era esse
-        // o 'não funciona direito' do nº 294). E só apaga a antiga se for
-        // OUTRO arquivo, depois de conferir que a nova existe de verdade.
-        $prevDest = __DIR__ . '/../uploads/chatprev-' . time() . '-' . bin2hex(random_bytes(3));
-        $delOld = function (?string $newSaved = null) use ($oldPrev) {
-            if ($oldPrev !== '' && basename($oldPrev) !== basename((string)$newSaved) && str_starts_with(basename($oldPrev), 'chatprev-')) @unlink(__DIR__ . '/../uploads/' . basename($oldPrev));
+        // Nº 317 (dono, 27/12): DUAS prévias, dois campos independentes —
+        // Prévia 1 (chat_preview_file): ela sozinha, na primeira
+        // oportunidade pra instigar. Prévia 2 (chat_preview2_file): pra
+        // fechar, logo antes/junto do pedido de cadastro. Trocar qualquer
+        // uma aqui troca na hora a foto que a conversa usa naquele papel.
+        // Nº 316 mantido por campo: nome ÚNICO por salvamento (tempo +
+        // aleatório), só troca o setting depois de conferir que o arquivo
+        // novo EXISTE em uploads/, e só apaga a antiga se for outro arquivo.
+        $savePrevSlot = function (string $settingKey, string $fileField, string $postField, string $prefix, string $label) use (&$msg, &$errMsg): void {
+            $oldPrev = trim(setting($settingKey, ''));
+            $prevDest = __DIR__ . '/../uploads/' . $prefix . '-' . time() . '-' . bin2hex(random_bytes(3));
+            $delOld = function (?string $newSaved = null) use ($oldPrev, $prefix) {
+                if ($oldPrev !== '' && basename($oldPrev) !== basename((string)$newSaved) && str_starts_with(basename($oldPrev), $prefix . '-')) @unlink(__DIR__ . '/../uploads/' . basename($oldPrev));
+            };
+            if (isset($_FILES[$fileField]) && (int)($_FILES[$fileField]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
+                [$saved, $serr] = save_uploaded_image($_FILES[$fileField], $prevDest, 900, 900);
+                if ($saved && is_file(__DIR__ . '/../uploads/' . basename($saved))) { set_setting($settingKey, $saved); $delOld($saved); $msg = trim($msg . ' ' . $label . ' salva. É essa foto que a conversa usa.'); }
+                else $errMsg = trim($errMsg . ' ' . ($saved ? $label . ': a foto foi enviada, mas não ficou salva no servidor. Tente de novo.' : $label . ': ' . $serr));
+            } elseif ((int)($_POST[$postField] ?? 0) > 0) {
+                $st = db()->prepare("SELECT * FROM posts WHERE id=? AND kind='photo'"); $st->execute([(int)$_POST[$postField]]);
+                $pp = $st->fetch(PDO::FETCH_ASSOC);
+                $srcF = $pp ? __DIR__ . '/../data/media/' . basename((string)$pp['file']) : '';
+                if ($pp && is_file($srcF)) {
+                    if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
+                    $saved = optimize_image($srcF, $prevDest, 900, 900);
+                    if ($saved && is_file(__DIR__ . '/../uploads/' . basename($saved))) { set_setting($settingKey, $saved); $delOld($saved); $msg = trim($msg . ' ' . $label . ' salva a partir da publicação #' . (int)$pp['id'] . '.'); }
+                    else $errMsg = trim($errMsg . ' ' . $label . ': não consegui usar essa publicação como prévia. Tente enviar a foto pelo campo de envio.');
+                } else $errMsg = trim($errMsg . ' ' . $label . ': publicação não encontrada. Escolha uma foto já publicada ou envie uma nova.');
+            }
         };
         if (!empty($_POST['remove_preview'])) {
-            $delOld();
+            $oldPrev = trim(setting('chat_preview_file', ''));
+            if ($oldPrev !== '' && str_starts_with(basename($oldPrev), 'chatprev-')) @unlink(__DIR__ . '/../uploads/' . basename($oldPrev));
             set_setting('chat_preview_file', '');
-            $msg = 'Prévia do chat removida. A conversa volta a provocar só nas palavras até você definir outra foto.';
-        } elseif (isset($_FILES['preview_file']) && (int)($_FILES['preview_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-            // Nº 297: erro do envio da prévia vira mensagem clara (antes a
-            // foto grande/inválida caía em silêncio ou carregava pra sempre).
-            if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
-            [$saved, $serr] = save_uploaded_image($_FILES['preview_file'], $prevDest, 900, 900);
-            // Nº 316: só troca o setting depois de conferir que o arquivo
-            // novo EXISTE em uploads/ — é esse arquivo que a conversa lê.
-            if ($saved && is_file(__DIR__ . '/../uploads/' . basename($saved))) { set_setting('chat_preview_file', $saved); $delOld($saved); $msg = 'Prévia do chat salva. É essa foto que a Débora vai mandar na conversa, na primeira oportunidade do papo.'; }
-            else $errMsg = $saved ? 'A foto foi enviada, mas não ficou salva no servidor. Tente de novo.' : $serr;
-        } elseif ((int)($_POST['preview_post_id'] ?? 0) > 0) {
-            $st = db()->prepare("SELECT * FROM posts WHERE id=? AND kind='photo'"); $st->execute([(int)$_POST['preview_post_id']]);
-            $pp = $st->fetch(PDO::FETCH_ASSOC);
-            $srcF = $pp ? __DIR__ . '/../data/media/' . basename((string)$pp['file']) : '';
-            if ($pp && is_file($srcF)) {
-                if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
-                $saved = optimize_image($srcF, $prevDest, 900, 900);
-                if ($saved && is_file(__DIR__ . '/../uploads/' . basename($saved))) { set_setting('chat_preview_file', $saved); $delOld($saved); $msg = 'Prévia do chat salva a partir da publicação #' . (int)$pp['id'] . '. É essa foto que a Débora vai mandar na conversa.'; }
-                // Nº 316: falha aqui é ERRO de verdade ($errMsg) — antes era
-                // $msg, e o envio via XHR respondia ok=true: o dono achava
-                // que salvou e a conversa seguia com a prévia antiga/sem foto.
-                else $errMsg = 'Não consegui usar essa publicação como prévia. Tente enviar a foto pelo campo de envio.';
-            } else $errMsg = 'Publicação não encontrada. Escolha uma foto já publicada ou envie uma nova.';
-        } else $errMsg = 'Escolha uma foto: envie um arquivo novo ou selecione uma foto já publicada.';
+            $msg = 'Prévia 1 removida. A conversa volta a provocar só nas palavras na primeira oportunidade até você definir outra foto.';
+        } elseif (!empty($_POST['remove_preview2'])) {
+            $oldPrev2 = trim(setting('chat_preview2_file', ''));
+            if ($oldPrev2 !== '' && str_starts_with(basename($oldPrev2), 'chatprev2-')) @unlink(__DIR__ . '/../uploads/' . basename($oldPrev2));
+            set_setting('chat_preview2_file', '');
+            $msg = 'Prévia 2 removida. O fechamento volta a ir direto pro pedido de cadastro até você definir outra foto.';
+        } else {
+            $has1 = (isset($_FILES['preview_file']) && (int)($_FILES['preview_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) || (int)($_POST['preview_post_id'] ?? 0) > 0;
+            $has2 = (isset($_FILES['preview2_file']) && (int)($_FILES['preview2_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) || (int)($_POST['preview2_post_id'] ?? 0) > 0;
+            if ($has1) $savePrevSlot('chat_preview_file', 'preview_file', 'preview_post_id', 'chatprev', 'Prévia 1');
+            if ($has2) $savePrevSlot('chat_preview2_file', 'preview2_file', 'preview2_post_id', 'chatprev2', 'Prévia 2');
+            if (!$has1 && !$has2) $errMsg = 'Escolha pelo menos uma foto: envie um arquivo novo ou selecione uma foto já publicada (Prévia 1 e/ou Prévia 2).';
+        }
     } elseif ($a === 'formats') {
         // Nº 285: caixinhas VÍDEO e IMAGEM — vale na hora, só exibição.
         set_setting('format_video_enabled', !empty($_POST['fmt_video']) ? '1' : '0');
@@ -414,20 +423,34 @@ echo '</div><p class="a296-note">&#9432;&nbsp; Toque em Editar para alterar ou A
 // Prévia do chat (nº 293/294) — cartão no padrão da imagem
 $prevFile = trim(setting('chat_preview_file', ''));
 $photoPosts = array_values(array_filter($posts, fn($p) => ($p['kind'] ?? '') === 'photo'));
+$prev2File = trim(setting('chat_preview2_file', ''));
 echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Prévia do chat</h2><span class="a296-opt">Opcional</span></div>'
-   . '<p class="hint">É a foto de gostinho (não explícita) que a Débora manda na conversa, no momento certo do papo, conduzindo pra assinatura. Trocar aqui troca na hora.</p>';
-if ($prevFile !== '' && is_file(__DIR__ . '/../uploads/' . basename($prevFile))) echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prevFile)) . '" alt="Prévia do chat atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia atual: ' . e($prevFile) . ' — é ESSA foto que a conversa manda, uma vez por conversa, na primeira oportunidade.</p>';
-elseif ($prevFile !== '') echo '<p class="err">A prévia salva (' . e($prevFile) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto. Envie a foto de novo aqui embaixo e toque em Salvar.</p>';
+   . '<p class="hint">São DUAS fotos (nº 317): a Prévia 1 é ela sozinha, mandada na primeira oportunidade pra instigar; a Prévia 2 é pra fechar, mandada logo antes do pedido de cadastro (WhatsApp + senha), chamando pro site. Trocar qualquer uma aqui troca na hora a foto que a conversa usa.</p>'
+   . '<h3 class="a296-sub">Prévia 1 — primeira oportunidade (ela sozinha)</h3>';
+if ($prevFile !== '' && is_file(__DIR__ . '/../uploads/' . basename($prevFile))) echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prevFile)) . '" alt="Prévia 1 atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia 1 atual: ' . e($prevFile) . ' — é ESSA foto que a conversa manda, uma vez por conversa, na primeira oportunidade.</p>';
+elseif ($prevFile !== '') echo '<p class="err">A Prévia 1 salva (' . e($prevFile) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto. Envie a foto de novo aqui embaixo e toque em Salvar.</p>';
+echo '<h3 class="a296-sub">Prévia 2 — fechamento (antes do cadastro)</h3>';
+if ($prev2File !== '' && is_file(__DIR__ . '/../uploads/' . basename($prev2File))) echo '<p><img class="admin-preview-img" src="' . e(site_url('uploads/' . $prev2File)) . '" alt="Prévia 2 atual" width="220" height="220" loading="lazy"></p><p class="hint">Prévia 2 atual: ' . e($prev2File) . ' — é ESSA foto que a conversa manda, uma vez por conversa, no fechamento, logo antes do pedido de cadastro.</p>';
+elseif ($prev2File !== '') echo '<p class="err">A Prévia 2 salva (' . e($prev2File) . ') não foi encontrada no servidor — assim a conversa NÃO consegue mandar a foto de fechamento. Envie a foto de novo aqui embaixo e toque em Salvar.</p>';
+else echo '<p class="hint">Prévia 2 ainda não definida: sem ela, o fechamento vai direto pro pedido de cadastro, sem a segunda foto.</p>';
 echo '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview">'
-   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a foto de prévia</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview_file" accept="image/*"></label>'
+   . '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a Prévia 1</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview_file" accept="image/*"></label>'
    . '<p class="a296-rec">Recomendado: 1080 x 1080 px</p>';
 if ($photoPosts) {
-    echo '<label>Ou escolher uma foto já publicada<select name="preview_post_id"><option value="0">— nenhuma —</option>';
+    echo '<label>Ou escolher uma foto já publicada pra Prévia 1<select name="preview_post_id"><option value="0">— nenhuma —</option>';
     foreach ($photoPosts as $pp) echo '<option value="' . (int)$pp['id'] . '">#' . (int)$pp['id'] . ' — ' . e($pp['caption'] !== '' ? $pp['caption'] : 'foto sem legenda') . ' (' . date('d/m/Y', (int)$pp['created_at']) . ')</option>';
     echo '</select></label>';
 }
-echo '<button class="a296-bigbtn">Salvar prévia do chat</button></form>';
-if ($prevFile !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview" value="1"><button>Remover prévia</button></form>';
+echo '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar a Prévia 2</strong><span>Toque para escolher uma imagem</span><input type="file" name="preview2_file" accept="image/*"></label>'
+   . '<p class="a296-rec">Recomendado: 1080 x 1080 px</p>';
+if ($photoPosts) {
+    echo '<label>Ou escolher uma foto já publicada pra Prévia 2<select name="preview2_post_id"><option value="0">— nenhuma —</option>';
+    foreach ($photoPosts as $pp) echo '<option value="' . (int)$pp['id'] . '">#' . (int)$pp['id'] . ' — ' . e($pp['caption'] !== '' ? $pp['caption'] : 'foto sem legenda') . ' (' . date('d/m/Y', (int)$pp['created_at']) . ')</option>';
+    echo '</select></label>';
+}
+echo '<button class="a296-bigbtn">Salvar prévias do chat</button></form>';
+if ($prevFile !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview" value="1"><button>Remover Prévia 1</button></form>';
+if ($prev2File !== '') echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="chat_preview"><input type="hidden" name="remove_preview2" value="1"><button>Remover Prévia 2</button></form>';
 echo '</div></section>';
 
 // ---------- ABA ASSINANTES (mesma identidade) ----------
@@ -444,7 +467,7 @@ if (!$reminders) echo '<p>Nenhum lembrete gerado ainda.</p>';
 foreach ($reminders as $r) echo '<p class="a296-row"><strong>' . e($r['phone']) . '</strong><span>' . ($r['kind'] === 'd3' ? '3 dias antes' : 'dia do vencimento') . '</span><span>vence ' . date('d/m/Y', (int)$r['sub_until']) . '</span><strong>' . e($r['status']) . '</strong></p>';
 echo '</div><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Conversas do bate-papo</h2></div>';
 if (!$chats) echo '<p>Nenhuma conversa ainda.</p>';
-foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['sender'] === 'preview' ? '[foto da prévia do chat enviada: ' . $cm['body'] . ']' : $cm['body']) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
+foreach ($chats as $cm) echo '<p><strong>' . e($cm['phone']) . '</strong> [' . e($cm['sender'] === 'user' ? 'assinante' : 'Débora') . '] ' . e($cm['sender'] === 'preview' ? '[foto da Prévia 1 enviada: ' . $cm['body'] . ']' : ($cm['sender'] === 'preview2' ? '[foto da Prévia 2 (fechamento) enviada: ' . $cm['body'] . ']' : $cm['body'])) . ' <small>' . date('d/m H:i', (int)$cm['created_at']) . '</small></p>';
 echo '</div></section>';
 
 // ---------- ABA PERFIL (mesma identidade) ----------

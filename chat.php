@@ -152,6 +152,44 @@ function chat_preview_available(?array $user): bool {
     if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
     return !chat_preview_already_sent($user);
 }
+// Nº 317 (dono, 27/12): PRÉVIA 2 — a segunda imagem, definida pelo dono
+// no admin (setting chat_preview2_file, campo 'Prévia 2'). Ela NÃO entra
+// na primeira oportunidade (essa é a Prévia 1, ela sozinha, pra instigar):
+// a Prévia 2 é pra FECHAR — vai no momento de fechar a venda, logo
+// antes/junto do pedido de cadastro (WhatsApp + senha, nº 298/309), com
+// a fala de fechamento chamando pro site e pro cadastro. Uma vez por
+// conversa (sender próprio 'preview2', separado do 'preview' da 1ª, pra
+// uma não bloquear a outra). Trocar no admin vale na hora pras próximas.
+function chat_preview2_already_sent(?array $user): bool {
+    $from = 0;
+    if ($user) {
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=? AND sender='preview2' AND id>?");
+        $st->execute([$user['id'], $from]);
+    } else {
+        $st = db()->prepare("SELECT COUNT(*) FROM chat_messages WHERE user_id=0 AND guest_key=? AND sender='preview2' AND id>?");
+        $st->execute([chat_guest_key(), $from]);
+    }
+    return (int)$st->fetchColumn() > 0;
+}
+function chat_preview2_available(?array $user): bool {
+    $f = basename(trim(setting('chat_preview2_file', '')));
+    if ($f === '' || $f === '.' || $f === '..') return false;
+    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
+    return !chat_preview2_already_sent($user);
+}
+function chat_send_preview2(?array $user, int $ts): bool {
+    $f = basename(trim(setting('chat_preview2_file', '')));
+    if ($f === '' || $f === '.' || $f === '..') return false;
+    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
+    if (chat_preview2_already_sent($user)) return false;
+    chat_store($user, 'preview2', $f, $ts);
+    // Fala de FECHAMENTO do nº 317, no estilo definido pelo dono
+    // ('eu queria que fosse você aqui'), chamando pro site e pro cadastro
+    // — o pedido de WhatsApp + senha vem logo em seguida, no fluxo que
+    // chamou esta função (chat_start_signup_after_sim / intenção direta).
+    chat_store($user, 'debora', 'Essa aqui é só pra você, amor… eu queria que fosse você aqui comigo. No meu site tem muito mais de mim te esperando — faz seu cadastro com seu WhatsApp e uma senha que eu te mostro tudo de pertinho.', $ts + 1);
+    return true;
+}
 function chat_send_preview(?array $user, int $ts): bool {
     $f = basename(trim(setting('chat_preview_file', '')));
     if ($f === '' || $f === '.' || $f === '..') return false;
@@ -176,13 +214,21 @@ function chat_send_preview(?array $user, int $ts): bool {
 function chat_start_signup_after_sim(?array $user, int $ts): void {
     if ($user) {
         // Quem já tem conta não refaz cadastro: vai direto pro botão final.
-        chat_store($user, 'debora', 'Que bom, amor… sua conta já está pronta. Toca no botão aqui embaixo pra acessar o conteúdo e assinar por lá.', $ts);
-        chat_store($user, 'pay', 'Seu cadastro foi concluído — Acessar conteúdo|' . site_url('assinar.php'), $ts + 1);
+        // Nº 317: este também é o momento de fechar — a Prévia 2 entra
+        // antes do botão final, se definida no admin e ainda não enviada.
+        $off = chat_send_preview2($user, $ts) ? 2 : 0;
+        chat_store($user, 'debora', 'Que bom, amor… sua conta já está pronta. Toca no botão aqui embaixo pra acessar o conteúdo e assinar por lá.', $ts + $off);
+        chat_store($user, 'pay', 'Seu cadastro foi concluído — Acessar conteúdo|' . site_url('assinar.php'), $ts + $off + 1);
         return;
     }
     $_SESSION['chat_step'] = 'ask_phone';
     if (empty($_SESSION['chat_buy'])) $_SESSION['chat_buy'] = ['type' => 'sub'];
-    chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $ts);
+    // Nº 317: FECHAMENTO — a Prévia 2 (se definida no admin e ainda não
+    // enviada nesta conversa) vai AGORA, logo antes do pedido de cadastro
+    // (WhatsApp + senha): imagem + fala de fechamento, e em seguida o
+    // pedido do WhatsApp, tudo na mesma sequência.
+    $off = chat_send_preview2(null, $ts) ? 2 : 0;
+    chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $ts + $off);
 }
 // Nº 278/283: item do Exclusivo mais recente à venda (pra IA vendedora
 // oferecer a quem ainda NÃO assinou — assinante não entra no chat).
@@ -721,8 +767,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && (trim((string)($_POST[
     if ($intent && !$user) {
         $_SESSION['chat_buy'] = $intent;
         $_SESSION['chat_step'] = 'ask_phone';
+        // Nº 317: caminho direto pro cadastro (sem passar pelo Sim da
+        // Prévia 1) também é fechamento — a Prévia 2 entra logo antes
+        // do pedido de WhatsApp + senha, se definida e ainda não enviada.
+        $off317 = chat_send_preview2(null, $now + 1) ? 2 : 0;
         // Nº 298: mesma fala do cadastro que segue o botão 'Sim'.
-        chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $now + 1);
+        chat_store(null, 'debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $now + 1 + $off317);
     } elseif ($intent && $user) {
         // Nº 289: quem já tem conta também finaliza direto — o Pix deste
         // pedido é gerado na hora, aqui na conversa, sem pedir mais nada.
@@ -838,9 +888,11 @@ foreach ($msgs as $mi => $mm) {
         // borrada com cadeado, nº 282) NÃO é mais exibido na conversa.
         continue;
     }
-    elseif ($mm['sender'] === 'preview') {
+    elseif ($mm['sender'] === 'preview' || $mm['sender'] === 'preview2') {
         // Nº 293: a PRÉVIA DO CHAT que o dono definiu no admin — foto de
         // gostinho ABERTA (sem borrão e sem cadeado; não é mídia paga).
+        // Nº 317: 'preview' = Prévia 1 (primeira oportunidade); 'preview2'
+        // = Prévia 2 (fechamento, antes do cadastro) — mesma bolha aberta.
         $pf = basename((string)$mm['body']);
         echo '<div class="wa-bubble her wa-preview' . $fresh . '" data-tlen="40"><img src="' . e(site_url('uploads/' . $pf)) . '" alt="Prévia da Débora" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . '</span></div>';
     }
