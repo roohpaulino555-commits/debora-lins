@@ -77,6 +77,14 @@ if ($user) {
 echo '</div></div></div>';
 echo '<div class="avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</div>';
 echo '<h1 class="profile-name">Débora Lins ' . $icoBadge . '</h1><p class="handle">@deboralins</p>';
+// Nº 355 (dono, 27/12): BIO DO ADMIN NO PERFIL — a descrição salva na
+// aba Perfil do admin (setting 'bio') tem que aparecer AQUI, embaixo
+// do nome/@, e mudar no site sempre que ele editar no admin. Antes
+// este arquivo nunca lia setting('bio'): salvava no admin e não
+// aparecia em nenhuma página pública. Sem bio salva, nada é exibido
+// (nenhum texto inventado no lugar).
+$bio355 = trim((string)setting('bio', ''));
+if ($bio355 !== '') echo '<p class="bio profile-bio">' . nl2br(e($bio355)) . '</p>';
 // Nº 322: barrinha de dias restantes também no perfil do assinante/permanente (visível sem precisar abrir a conta)
 if ($user && $sub) echo sub_bar_html($user);
 if (!$sub) {
