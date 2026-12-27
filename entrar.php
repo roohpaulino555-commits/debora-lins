@@ -33,22 +33,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             }
         }
     } else {
-        $st = db()->prepare("SELECT * FROM login_attempts WHERE phone=?"); $st->execute([$phone]);
-        $att = $st->fetch(PDO::FETCH_ASSOC);
-        if ($att && (int)$att['locked_until'] > time()) $err = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
-        else {
-            $st = db()->prepare("SELECT * FROM users WHERE phone=?"); $st->execute([$phone]);
-            $u = $st->fetch(PDO::FETCH_ASSOC);
-            if ($u && password_verify($pass, $u['pass_hash'])) {
+        // Nº 332 (dono, 27/12): entrar SEM rejeição — entrar e criar conta
+        // viraram uma coisa só. Número que NÃO existe no sistema NÃO é
+        // rejeitado: a conta é criada na hora com aquele WhatsApp e aquela
+        // senha e a pessoa já entra logada (sem erro de 'conta não
+        // encontrada'). Número que JÁ tem conta confere a senha normalmente:
+        // senha errada continua barrando (com a trava de tentativas).
+        $st = db()->prepare("SELECT * FROM users WHERE phone=?"); $st->execute([$phone]);
+        $u = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$u) {
+            if (strlen($phone) < 10 || strlen($phone) > 13) $err = 'Confira o número de celular (com DDD).';
+            elseif (strlen($pass) < 6) $err = 'A senha precisa de pelo menos 6 caracteres.';
+            else {
+                $isTest = ($phone === '85991886568') ? 1 : 0;
+                db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
+                    ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
+                $newUid = (int)db()->lastInsertId();
+                db()->prepare("DELETE FROM login_attempts WHERE phone=?")->execute([$phone]);
+                contact_save($phone, 'login', $newUid); // nº 331: WhatsApp guardado pra sempre na base de contatos
+                // Nº 323: cadastro novo (criado pelo entrar) cai na hora no sininho do dono.
+                notify_new_registration(['id' => $newUid, 'phone' => $phone, 'is_owner' => 0, 'is_test' => $isTest, 'created_at' => time()]);
+                login_user($newUid);
+                header('Location: ' . $afterLogin); exit;
+            }
+        } else {
+            $st = db()->prepare("SELECT * FROM login_attempts WHERE phone=?"); $st->execute([$phone]);
+            $att = $st->fetch(PDO::FETCH_ASSOC);
+            if ($att && (int)$att['locked_until'] > time()) $err = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+            elseif (password_verify($pass, $u['pass_hash'])) {
                 db()->prepare("DELETE FROM login_attempts WHERE phone=?")->execute([$phone]);
                 login_user((int)$u['id']);
                 header('Location: ' . $afterLogin); exit;
+            } else {
+                $tries = $att ? (int)$att['tries'] + 1 : 1;
+                $lock = $tries >= 5 ? time() + 900 : 0;
+                db()->prepare("INSERT INTO login_attempts (phone, tries, locked_until) VALUES (?,?,?) ON CONFLICT(phone) DO UPDATE SET tries=excluded.tries, locked_until=excluded.locked_until")
+                    ->execute([$phone, $tries, $lock]);
+                $err = 'WhatsApp ou senha não conferem. Confira e tente de novo.';
             }
-            $tries = $att ? (int)$att['tries'] + 1 : 1;
-            $lock = $tries >= 5 ? time() + 900 : 0;
-            db()->prepare("INSERT INTO login_attempts (phone, tries, locked_until) VALUES (?,?,?) ON CONFLICT(phone) DO UPDATE SET tries=excluded.tries, locked_until=excluded.locked_until")
-                ->execute([$phone, $tries, $lock]);
-            $err = 'WhatsApp ou senha não conferem. Confira e tente de novo.';
         }
     }
 }
@@ -68,6 +90,6 @@ echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) 
    . '<button class="btn-main">' . ($mode === 'register' ? 'Criar minha conta' : 'Entrar') . '</button></form>';
 echo $mode === 'register'
     ? '<p>Ainda não tem conta? Você está criando agora. Já tem? <a href="' . e($loginLink) . '">Entrar</a></p>'
-    : '<p>Não tem conta? <a href="' . e($registerLink) . '">Criar conta</a></p>';
+    : '<p class="hint">Ainda não tem conta? Não precisa criar antes: digite seu WhatsApp e uma senha e toque em Entrar — com um número novo, sua conta é criada na hora e você já entra.</p>';
 echo '<p class="hint">Você fica conectado neste aparelho, sem precisar digitar a senha a cada visita.</p></main>';
 foot();
