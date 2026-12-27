@@ -398,7 +398,7 @@ $icoDotsWa = '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fff" aria-h
 $icoBadgeWa = '<svg class="verified wa-verified" viewBox="-2 -2 28 28" width="16" height="16" aria-label="Perfil verificado" overflow="visible"><path fill="#fff" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#008069" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
 echo '<div class="wa-head"><a class="wa-back" href="' . e(site_url('')) . '" aria-label="Voltar">&#8592;</a>'
    . '<span class="wa-avatar" ' . ($avatar ? 'style="background-image:url(' . e(site_url('uploads/' . $avatar)) . ')"' : '') . '>' . ($avatar ? '' : 'DL') . '</span>'
-   . '<span class="wa-who"><strong class="wa-name">Débora Lins ' . $icoBadgeWa . '</strong><small>online</small></span>'
+   . '<span class="wa-who"><strong class="wa-name">Débora Lins ' . $icoBadgeWa . '</strong><small id="waStatus">online</small></span>'
    . '<span class="wa-head-icos" aria-hidden="true"><span>' . $icoVideo . '</span><span>' . $icoPhone . '</span><span>' . $icoDotsWa . '</span></span></div>';
 if (setting('chat_enabled', '1') !== '1') {
     echo '<div class="wa-body"><div class="wa-bubble her">O bate-papo está pausado agora, amor. Volte em breve.</div></div></main>'; foot(); exit;
@@ -649,7 +649,8 @@ $lastUserPos = -1;
 foreach ($msgs as $mi => $mm0) { if (($mm0['sender'] ?? '') === 'user') $lastUserPos = $mi; }
 $typingHtml = '<div class="wa-bubble her wa-typing" id="waTyping" aria-label="digitando"><span></span><span></span><span></span></div>';
 echo '<div class="wa-body" id="waBody">';
-echo '<div class="wa-day">Hoje</div>';
+echo '<div class="wa-day">HOJE</div>';
+echo '<div class="wa-crypt"><svg viewBox="0 0 24 24" width="13" height="13" fill="#54656f" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg><span>As mensagens são protegidas com a criptografia de ponta a ponta. Somente as pessoas nesta conversa podem ler, ouvir ou compartilhar essas mensagens.</span></div>';
 if (!$msgs) {
     // Segurança: se por algum motivo o histórico vier vazio, mostra o
     // 'digitando...' (a abertura gravada acima aparece na próxima abertura).
@@ -659,7 +660,7 @@ foreach ($msgs as $mi => $mm) {
     $fresh = ($showTyping && $mi > $lastUserPos && $mm['sender'] !== 'user') ? ' wa-fresh' : '';
     if ($fresh !== '' && $mi === $lastUserPos + 1) echo $typingHtml;
     $time = date('H:i', (int)$mm['created_at']);
-    if ($mm['sender'] === 'user') echo '<div class="wa-bubble mine">' . e($mm['body']) . '<span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
+    if ($mm['sender'] === 'user') echo '<div class="wa-bubble mine">' . e($mm['body']) . '<span class="wa-time">' . $time . ' <svg class="wa-tick" viewBox="0 0 18 11" width="16" height="11" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-label="Lida"><path d="M1 6.2 4.2 9.4 11 1.6"/><path d="M7.6 9.2l1 .9L17 1.6"/></svg></span></div>';
     elseif ($mm['sender'] === 'teaser') {
         // Nº 291: NADA de mídia travada no chat — teaser antigo (foto
         // borrada com cadeado, nº 282) NÃO é mais exibido na conversa.
@@ -676,7 +677,7 @@ foreach ($msgs as $mi => $mm) {
         // câmera) — bolha verde à direita, como no WhatsApp, e fica no
         // histórico pra sempre, na ordem (nº 295).
         $uf = basename((string)$mm['body']);
-        echo '<div class="wa-bubble mine wa-uphoto"><img src="' . e(site_url('uploads/' . $uf)) . '" alt="Foto que você enviou" width="320" height="320" loading="lazy"><span class="wa-time">' . $time . ' <span class="wa-tick">&#10003;&#10003;</span></span></div>';
+        echo '<div class="wa-bubble mine wa-uphoto"><img src="' . e(site_url('uploads/' . $uf)) . '" alt="Foto que você enviou" width="320" height="320" loading="lazy"><span class="wa-time wa-time-photo">' . $time . ' <svg class="wa-tick" viewBox="0 0 18 11" width="16" height="11" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-label="Lida"><path d="M1 6.2 4.2 9.4 11 1.6"/><path d="M7.6 9.2l1 .9L17 1.6"/></svg></span></div>';
     }
     elseif ($mm['sender'] === 'pay') {
         $parts = explode('|', (string)$mm['body'], 2);
@@ -694,16 +695,11 @@ foreach ($msgs as $mi => $mm) {
     else echo '<div class="wa-bubble her' . $fresh . '">' . e($mm['body']) . '<span class="wa-time">' . $time . '</span></div>';
 }
 echo '</div>';
-// Faixa de assinatura embaixo da conversa (some nas etapas de cadastro).
-if ($msgs && $step !== 'ask_phone' && $step !== 'ask_password') {
-    $ctaLink = $user ? site_url('assinar.php') : site_url('chat.php?buy=sub');
-    echo '<p class="wa-cta"><a href="' . e($ctaLink) . '">Assinar · R$ 29,90</a> — 30 dias comigo, sem borrão e sem cadeado. Aqui fora é só o gostinho.</p>';
-}
-if (!$user && ($step === 'ask_phone' || $step === 'ask_password')) {
-    echo '<p class="wa-cta">' . ($step === 'ask_phone'
-        ? 'Me manda seu número de celular aqui embaixo pra eu preparar sua conta.'
-        : 'Agora cria sua senha nova, só pra entrar aqui no meu site, e me manda aqui embaixo.') . '</p>';
-}
+// Nº 302 (dono, 27/12): NENHUMA faixa de site dentro da conversa — a
+// faixa amarela de assinatura e os avisos de etapa denunciavam que é
+// uma página, não o WhatsApp. A oferta e as instruções de cadastro
+// vivem SÓ nas bolhas dela e nos botões da própria conversa (pay/quick),
+// como numa conversa real. Nada de banner entre as mensagens e a barra.
 $ph = ($step === 'ask_password' && !$user) ? 'Crie sua senha nova do site' : 'Mensagem';
 $icoSmile = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8"/><circle cx="9" cy="9.8" r=".6" fill="#8696a0"/><circle cx="15" cy="9.8" r=".6" fill="#8696a0"/></svg>';
 $icoClip = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12.2l-8.6 8.1a5.2 5.2 0 0 1-7.3-7.4l8.3-7.8a3.5 3.5 0 0 1 4.9 4.9l-8.2 7.7a1.8 1.8 0 0 1-2.5-2.6l7.5-7"/></svg>';
@@ -737,7 +733,8 @@ echo '<form method="post" class="wa-form" enctype="multipart/form-data"><input t
    . '<input type="' . ($isPwStep ? 'password' : 'text') . '" name="msg" id="waMsg" maxlength="1000" placeholder="' . e($ph) . '"' . ($isPwStep || $chatDraft === '' ? '' : ' value="' . e($chatDraft) . '"') . ' autocomplete="off" aria-label="Mensagem">'
    . ($isPwStep ? '' : '<button type="button" class="wa-inbtn" id="waClipBtn" aria-label="Anexar foto">' . $icoClip . '</button><button type="button" class="wa-inbtn" id="waCamBtn" aria-label="Câmera">' . $icoCam . '</button>')
    . '</span>'
-   . '<button class="wa-send" aria-label="Enviar">' . $icoSendWa . '</button></form>';
+   . '<button type="button" class="wa-send wa-mic" id="waMic" aria-label="Mensagem de voz"><svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg></button>'
+   . '<button class="wa-send" id="waSend" aria-label="Enviar" hidden>' . $icoSendWa . '</button></form>';
 // Nº 284: script da conversa — rola sozinho pra última mensagem (embaixo),
 // mostra o 'digitando...' e só depois revela a fala nova dela, e ao enviar
 // mostra o 'digitando...' na hora antes de mandar o formulário.
@@ -754,17 +751,17 @@ echo '<script>(function(){'
    . 'var AC=window.AudioContext||window.webkitAudioContext,actx=null,pendingRecv=false;'
    . 'function actxGet(){if(!AC)return null;if(!actx){try{actx=new AC();}catch(e){return null;}}if(actx.state==="suspended"){actx.resume();}return actx;}'
    . 'function tone(c,f0,f1,delay,dur,type,vol){var t=c.currentTime+delay,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),t+dur*0.7);g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.015);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+dur+0.05);}'
-   . 'function sentTones(c){tone(c,540,1040,0,0.16,"sine",0.22);tone(c,1080,1760,0.02,0.11,"triangle",0.07);}'
-   . 'function recvTones(c){tone(c,1180,760,0,0.13,"sine",0.20);tone(c,880,1320,0.085,0.14,"sine",0.16);}'
+   . 'function sentTones(c){tone(c,620,1180,0,0.09,"sine",0.20);tone(c,1180,1500,0.055,0.07,"sine",0.10);}'
+   . 'function recvTones(c){tone(c,987,987,0,0.09,"sine",0.18);tone(c,1318,1318,0.09,0.12,"sine",0.16);}'
    . 'function playSent(){pendingRecv=false;var c=actxGet();if(!c)return;if(c.state==="running"){sentTones(c);}else if(c.resume){c.resume().then(function(){if(c.state==="running")sentTones(c);}).catch(function(){});}}'
    . 'function playReceived(){var c=actxGet();if(!c)return;if(c.state==="running"){pendingRecv=false;recvTones(c);}else{pendingRecv=true;if(c.resume){c.resume().then(function(){if(pendingRecv&&c.state==="running"){pendingRecv=false;recvTones(c);}}).catch(function(){});}}}'
    . 'function unlock(){var c=actxGet();if(c&&pendingRecv){if(c.state==="running"){pendingRecv=false;recvTones(c);}else if(c.resume){c.resume().then(function(){if(pendingRecv&&c.state==="running"){pendingRecv=false;recvTones(c);}}).catch(function(){});}}}'
    . 'document.addEventListener("pointerdown",unlock);document.addEventListener("keydown",unlock);document.addEventListener("touchstart",unlock,{passive:true});'
    . 'var body=document.getElementById("waBody");'
    . 'function down(){if(body){var last=body.lastElementChild;if(last&&last.scrollIntoView)last.scrollIntoView({block:"end"});}window.scrollTo(0,document.documentElement.scrollHeight);}'
-   . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh");'
-   . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";down();'
-   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";down();playReceived();},1400);}'
+   . 'var typing=document.getElementById("waTyping"),fresh=document.querySelectorAll(".wa-fresh"),wst=document.getElementById("waStatus");'
+   . 'if(typing&&fresh.length){for(var i=0;i<fresh.length;i++)fresh[i].style.display="none";if(wst)wst.textContent="digitando...";down();'
+   . 'setTimeout(function(){typing.style.display="none";for(var j=0;j<fresh.length;j++)fresh[j].style.display="";if(wst)wst.textContent="online";down();playReceived();},1400);}'
    . 'else{if(typing)typing.style.display="none";down();}'
    . 'var form=document.querySelector(".wa-form");'
    // Nº 299: envio SEM timer — antes o formulário esperava 900ms num
@@ -781,7 +778,7 @@ echo '<script>(function(){'
    . 'if(sent){ev.preventDefault();return;}'
    . 'if(!hasFile&&(!inp||!inp.value.trim())){ev.preventDefault();return;}'
    . 'sent=true;playSent();'
-   . 'if(inp&&inp.value.trim()&&inp.type!=="password"){var mine=document.createElement("div");mine.className="wa-bubble mine";mine.textContent=inp.value;var tm=document.createElement("span");tm.className="wa-time";tm.textContent="agora";mine.appendChild(tm);body.appendChild(mine);}'
+   . 'if(inp&&inp.value.trim()&&inp.type!=="password"){var mine=document.createElement("div");mine.className="wa-bubble mine";mine.textContent=inp.value;var tm=document.createElement("span");tm.className="wa-time";tm.innerHTML="<svg viewBox=\\"0 0 24 24\\" width=\\"13\\" height=\\"13\\" fill=\\"none\\" stroke=\\"#667781\\" stroke-width=\\"2\\" aria-label=\\"Enviando\\"><circle cx=\\"12\\" cy=\\"12\\" r=\\"9\\"/><path d=\\"M12 7v5l3.5 2\\"/></svg>";mine.appendChild(tm);body.appendChild(mine);}'
    . 'var t=document.createElement("div");t.className="wa-bubble her wa-typing";t.innerHTML="<span></span><span></span><span></span>";body.appendChild(t);down();});}'
    // Nº 299: barra completa — painel de emojis (insere no campo),
    // clipe abre a galeria e câmera abre a câmera; escolheu a foto,
@@ -795,6 +792,14 @@ echo '<script>(function(){'
    . 'function fileGo(){if(form){if(form.requestSubmit)form.requestSubmit();else form.submit();}}'
    . 'if(aInp)aInp.addEventListener("change",function(){if(aInp.files&&aInp.files.length)fileGo();});'
    . 'if(camInp)camInp.addEventListener("change",function(){if(camInp.files&&camInp.files.length)fileGo();});'
+   // Nº 302: microfone x enviar igual ao WhatsApp — campo vazio mostra
+   // o microfone; digitou qualquer coisa, vira o aviãozinho de enviar.
+   // Tocar no microfone dita por voz (reconhecimento do aparelho, se
+   // houver) direto pro campo; sem suporte, só foca o campo.
+   . 'var micB=document.getElementById("waMic"),sndB=document.getElementById("waSend");'
+   . 'function micSync(){if(!micB||!sndB||!msgInp)return;var has=msgInp.value.trim().length>0||msgInp.type==="password";micB.hidden=has;sndB.hidden=!has;}'
+   . 'if(msgInp){msgInp.addEventListener("input",micSync);micSync();}'
+   . 'if(micB)micB.addEventListener("click",function(){var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(SR&&msgInp){try{var r=new SR();r.lang="pt-BR";r.interimResults=false;r.onresult=function(ev){if(ev.results&&ev.results[0]){msgInp.value=(msgInp.value?msgInp.value+" ":"")+ev.results[0][0].transcript;micSync();msgInp.focus();}};r.start();return;}catch(e){}}if(msgInp)msgInp.focus();});'
    // Rede de segurança da revelação: fala dela escondida pelo efeito
    // 'digitando...' sempre reaparece, mesmo se algo interromper o script.
    . 'setTimeout(function(){var fr=document.querySelectorAll(".wa-fresh");for(var fi=0;fi<fr.length;fi++)fr[fi].style.display="";var tp=document.getElementById("waTyping");if(tp)tp.style.display="none";},3500);'

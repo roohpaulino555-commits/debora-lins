@@ -364,3 +364,42 @@ body:has(.admin296){background:linear-gradient(180deg,#fff0f6 0%,#fdf3f7 30%,#ff
 .upbox.uperr{background:#fdecec;border-color:#f3b3b3}
 .upbox.uperr .upmsg{color:#8c2b2b}
 .upbox.uperr .upbar span{background:#d9534f}
+/* nº 302: conversa 100% WhatsApp — tela cheia, papel de parede com doodles,
+   rabinho nas bolhas, hora dentro da bolha, selo HOJE branco, aviso de
+   criptografia, barra flutuante com microfone/enviar e NADA de site
+   (rodapé do site escondido nesta página, sem faixa de assinatura) */
+body:has(.wa){background:#d1d7db}
+body:has(.wa) .foot{display:none}
+.wa{max-width:680px;height:100dvh;min-height:100dvh;margin:0 auto;background-color:#efeae2;box-shadow:0 0 24px rgba(11,20,26,.18);position:relative}
+.wa-head{background:#008069;padding:8px 10px 8px 6px;box-shadow:0 1px 3px rgba(11,20,26,.25);flex:none;position:relative;top:auto}
+.wa-back{font-size:20px;padding:4px 2px}
+.wa-avatar{width:40px;height:40px}
+.wa-who strong{font-size:16.5px;font-weight:600}
+.wa-who small{font-size:13px;opacity:.92}
+.wa-head-icos{gap:22px}
+.wa-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px 10px;gap:3px;background-color:#efeae2;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23d8cfc0' stroke-width='1.6' opacity='0.65'%3E%3Ccircle cx='24' cy='26' r='7'/%3E%3Cpath d='M52 14l3.5 7 7 1-5 5 1.2 7-6.7-3.5L45.5 34 46.7 27l-5-5 7-1z'/%3E%3Cpath d='M96 22c4-5 12-5 14 1 1.6 5-3 9-8 12-5-3-9.6-7-8-12z'/%3E%3Cpath d='M14 74c6-2 10 2 12 6M30 92c5 1 8 5 8 9'/%3E%3Ccircle cx='112' cy='76' r='9'/%3E%3Cpath d='M104 108h24M110 100v16M126 100v16'/%3E%3Cpath d='M58 66l14 8-14 8z'/%3E%3Cpath d='M20 122c4-6 12-6 16 0M84 128c3-4 9-4 12 0'/%3E%3C/g%3E%3C/svg%3E");background-size:140px 140px}
+.wa-day{align-self:center;background:#fff;color:#54656f;font-size:12px;font-weight:600;letter-spacing:.2px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(11,20,26,.13);margin:2px 0 6px}
+.wa-crypt{align-self:center;max-width:92%;background:#fdf3c6;color:#54656f;font-size:12.5px;line-height:1.45;text-align:center;padding:7px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(11,20,26,.13);margin-bottom:8px;display:flex;gap:5px;align-items:flex-start}
+.wa-crypt svg{flex:none;margin-top:1px}
+.wa-bubble{position:relative;max-width:85%;padding:6px 8px 6px 9px;border-radius:7.5px;font-size:14.8px;line-height:1.42;color:#111b21;box-shadow:0 1px .5px rgba(11,20,26,.13);margin-bottom:2px;overflow-wrap:anywhere}
+.wa-bubble.her{border-top-left-radius:0}
+.wa-bubble.her::before{content:'';position:absolute;top:0;left:-8px;width:0;height:0;border:4px solid transparent;border-top-color:#fff;border-right-color:#fff}
+.wa-bubble.mine{background:#d9fdd3;border-top-right-radius:0}
+.wa-bubble.mine::before{content:'';position:absolute;top:0;right:-8px;width:0;height:0;border:4px solid transparent;border-top-color:#d9fdd3;border-left-color:#d9fdd3}
+.wa-typing::before{display:none}
+.wa-time{float:right;display:inline-flex;align-items:center;gap:3px;margin:10px 0 0 14px;font-size:11px;color:#667781;line-height:1}
+.wa-time-photo{background:rgba(11,20,26,.45);color:#fff;border-radius:8px;padding:2px 6px;margin-top:-22px;position:relative}
+.wa-tick{flex:none}
+.wa-teaser{border:0;background:#fff}
+.wa-teaser a{display:block;background:#00a884;color:#fff;text-align:center;font-weight:600;border-radius:8px;padding:10px 12px;text-decoration:none;margin:2px 0 3px}
+.wa-quick a{background:#fff;color:#00a884;border:1px solid rgba(0,168,132,.35);box-shadow:0 1px 1px rgba(11,20,26,.13)}
+.wa-cta{align-self:center;max-width:92%;background:#fdf3c6;border:0;color:#54656f;font-size:12.5px;line-height:1.45;text-align:center;border-radius:8px;box-shadow:0 1px 1px rgba(11,20,26,.13);padding:7px 12px;margin:4px auto}
+.wa-form{flex:none;position:relative;bottom:auto;background:transparent;padding:5px 6px calc(6px + env(safe-area-inset-bottom));gap:6px;align-items:flex-end}
+.wa-inputwrap{border-radius:24px;padding:0 8px 0 12px;box-shadow:0 1px 1px rgba(11,20,26,.13);min-height:48px}
+.wa-inputwrap input{padding:13px 0;font-size:16px;color:#111b21}
+.wa-send{width:48px;height:48px;background:#00a884;box-shadow:0 1px 2px rgba(11,20,26,.25)}
+.wa-send[hidden]{display:none!important}
+.wa-emojis{position:relative;bottom:auto;background:#f0f2f5;flex:none}
+.wa-preview,.wa-uphoto{padding:4px 4px 5px}
+.wa-preview img,.wa-uphoto img{border-radius:6px}
+@media (max-width:680px){.wa{max-width:none;box-shadow:none}body:has(.wa){background:#efeae2}}
