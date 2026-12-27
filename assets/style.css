@@ -268,6 +268,15 @@ body:has(.admin296){background:linear-gradient(180deg,#fff0f6 0%,#fdf3f7 30%,#ff
 .a296-head p{margin:2px 0 0;color:#c2527f;font-size:14.5px;font-weight:600}
 .a296-bell{position:relative;width:48px;height:48px;flex:none;border-radius:50%;background:#fff;border:1px solid #f9d3e3;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 12px rgba(227,0,106,.10)}
 .a296-dot{position:absolute;top:11px;right:12px;width:8px;height:8px;border-radius:50%;background:#e3006a;border:1.5px solid #fff}
+.a296-bellwrap{position:relative;flex:none}
+.a296-notif{position:absolute;top:56px;right:0;width:min(330px,86vw);background:#fff;border:1px solid #f9d3e3;border-radius:16px;box-shadow:0 16px 40px rgba(36,26,30,.22);padding:14px;z-index:80;text-align:left}
+.a296-notif[hidden]{display:none!important}
+.a296-notif-t{font-weight:800;font-size:16px;margin:0 0 8px;color:#241a1e}
+.a296-notif-i{margin:0;padding:9px 0;border-top:1px solid #fdf0f5;display:flex;flex-direction:column;gap:1px}
+.a296-notif-i strong{font-size:14.5px;color:#241a1e}
+.a296-notif-i span{font-size:13px;color:#8a6b76}
+.a296-notif-opts{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.a296-notif-opts button{flex:1;background:#ffeef5;border:0;color:#d6336c;border-radius:10px;padding:9px 6px;font-weight:700;font-size:13.5px;cursor:pointer;font-family:inherit;white-space:nowrap}
 .a296-tabs{display:flex;gap:4px;background:#fff;border-radius:18px;padding:7px;box-shadow:0 6px 20px rgba(227,0,106,.08);margin:0 0 18px;overflow-x:auto}
 .a296-tab{flex:1;min-width:64px;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;border-radius:13px;padding:9px 2px 8px;font-family:inherit;font-size:12.5px;font-weight:600;color:#4a3540;cursor:pointer;line-height:1.1}
 .a296-tab svg{stroke:#4a3540}
