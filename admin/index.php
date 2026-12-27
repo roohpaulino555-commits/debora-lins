@@ -1045,9 +1045,14 @@ $simFbBar343 = function (array $cm) use ($simFeedback343): string {
        . '</span></div>';
     return $h;
 };
+// Nº 352 (dono, 27/12): a conversa do simulador vive numa CAIXA FIXA
+// (.a352-simbox, CSS): cabeçalho dela e campo de digitar são flex:none
+// e SÓ a área das mensagens (.a343-thread) rola por dentro da caixa —
+// a tela do admin não se mexe junto. Mesmo princípio da casca fixa do
+// chat real (nº 303).
 echo '<section data-panel="simulador"><div class="a296-card a343-card" id="simulador"><div class="a296-cardhead"><span class="a296-hico">' . $iChatIc . '</span><h2>Simulador de conversa</h2><span class="a296-pill a343-testepill">TESTE</span></div>'
    . '<p class="hint">Converse com a Débora <strong>como se você fosse um cliente</strong>: ela responde com a <strong>mesma inteligência do site</strong> (mesmos ensinamentos, prévias, preço e roteiro de venda). Use pra testar e ensinar de forma consciente: <strong>avalie cada resposta</strong> (joinha/não gostei com o motivo) e use o <strong>Ensinar</strong> aqui embaixo — <strong>tudo que ela aprender neste simulador vale na hora pras conversas reais</strong>. Estas conversas são <strong>TESTE</strong>: não entram na lista de conversas, não contam nas estatísticas e não gravam WhatsApp na base de contatos; o cadastro que ela faz aqui dentro é só encenação, não cria conta de verdade.</p>'
-   . '<div class="a335-head a343-head"><span class="a335-headava" aria-hidden="true">' . (($avatarF !== '' && is_file(__DIR__ . '/../uploads/' . $avatarF)) ? '<img class="a335-herava-img" src="' . e(site_url('uploads/' . $avatarF)) . '" alt="" width="72" height="72">' : '<span class="a343-mono">DL</span>') . '</span>'
+   . '<div class="a352-simbox"><div class="a335-head a343-head"><span class="a335-headava" aria-hidden="true">' . (($avatarF !== '' && is_file(__DIR__ . '/../uploads/' . $avatarF)) ? '<img class="a335-herava-img" src="' . e(site_url('uploads/' . $avatarF)) . '" alt="" width="72" height="72">' : '<span class="a343-mono">DL</span>') . '</span>'
    . '<span class="a335-headmain"><span class="a335-headtop"><strong class="a335-headname">Débora Lins</strong><span class="a330-badge a330-badge-no">TESTE</span></span><span class="a335-headsub">online · você está falando como cliente</span></span>'
    . '<form method="post" class="a343-reset" onsubmit="return confirm(\'Começar uma conversa de teste nova, do zero? As mensagens deste teste somem; o que ela já aprendeu fica.\')"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="sim_reset"><button type="submit" class="a296-mini">Nova conversa</button></form></div>'
    . '<div class="a329-thread a335-thread a343-thread">';
@@ -1091,7 +1096,7 @@ $simPh343 = $simStep343 === 'ask_password' ? 'Crie sua senha nova do site' : ($s
 echo '</div>'
    . '<form method="post" action="' . e(site_url('admin/?tab=simulador#simulador')) . '" class="a343-composer"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="sim_send">'
    . '<label class="a343-composer-label" for="simMsg">Escreva como cliente e ela responde na hora</label>'
-   . '<div class="a343-composer-row"><textarea id="simMsg" name="sim_msg" rows="2" maxlength="1000" required placeholder="' . e($simPh343) . '"></textarea><button type="submit" class="a343-send">Enviar</button></div></form>'
+   . '<div class="a343-composer-row"><textarea id="simMsg" name="sim_msg" rows="2" maxlength="1000" required placeholder="' . e($simPh343) . '"></textarea><button type="submit" class="a343-send">Enviar</button></div></form></div>'
    . '<p class="hint">Dica de teste: peça pra ver foto, pergunte o preço, pergunte "que senha é essa?" no meio do cadastro e tente uma objeção ("vou pensar", "tá caro") — é o mesmo caminho que o cliente de verdade faz.</p>'
    . '</div>'
    . '<div class="a296-card a328-teach"><div class="a296-cardhead"><span class="a296-hico">' . $iSpark . '</span><h2>Ensinar a Débora (pelo simulador)</h2></div>'
@@ -1148,6 +1153,7 @@ echo '<script>var toneSel=document.querySelector("select[name=chat_tone]");if(to
    . '(function(){var tabs=document.querySelectorAll(".a296-tab"),panels=document.querySelectorAll("[data-panel]");'
    . 'function show(name){tabs.forEach(function(b){b.classList.toggle("on",b.getAttribute("data-atab")===name)});'
    . 'panels.forEach(function(s){s.style.display=(s.getAttribute("data-panel")===name)?"":"none"});'
+   . 'if(name==="simulador"){var st352=document.querySelector(".a352-simbox .a343-thread");if(st352)st352.scrollTop=st352.scrollHeight;}'
    . 'try{localStorage.removeItem("dlAdminTab")}catch(e){}}'
    . 'window.dlShowTab=show;'
    . 'tabs.forEach(function(b){b.addEventListener("click",function(){show(b.getAttribute("data-atab"))})});'
