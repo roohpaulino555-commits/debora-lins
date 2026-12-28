@@ -155,6 +155,17 @@ function db(): PDO {
     // mesma chave das visitas (dl_vid), pra etapa 2 contar PESSOAS.
     $pdo->exec("CREATE TABLE IF NOT EXISTS site_checkout_days (
         day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (day, visitor))");
+    // Nº 373 (dono, 28/12): PRESENTINHO — 30 segundos POR APARELHO no
+    // total, guardados NO SISTEMA (nesta tabela, no banco do servidor),
+    // NÃO por abertura da página: reabrir o link NÃO zera. A chave do
+    // aparelho é o visitante do site (cookie dl_vid, hash SHA-256 aqui);
+    // used_ms = tempo de foto revelada JÁ CONSUMIDO (soma de todas as
+    // visitas); open_since = início (ms do servidor) de uma revelação
+    // ainda aberta, liquidado no heartbeat/fim. Regra SILENCIOSA: nada
+    // desta regra aparece em texto nenhum da página.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS gift_time (
+        device TEXT PRIMARY KEY, used_ms INTEGER DEFAULT 0,
+        open_since INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0)");
     // Pedido nº 274 (dono, 26/12): EXCLUSIVO pago à parte, por item.
     $pcols = $pdo->query("PRAGMA table_info(posts)")->fetchAll(PDO::FETCH_ASSOC);
     $pnames = array_column($pcols, 'name');
@@ -626,6 +637,69 @@ function gift_site_sync(): array {
     } catch (Throwable $ex) {}
     return gift_site_pair();
 }
+// ---------- Nº 373: PRESENTINHO — 30s POR APARELHO, NO SISTEMA ----------
+// Limite TOTAL por aparelho: 30.000 ms de foto revelada, somando TODAS
+// as aberturas do link. O relógio de verdade é o do SERVIDOR: begin
+// abre a contagem, tick (heartbeat) liquida o trecho decorrido e stop
+// liquida e fecha. O JS da página só exibe o restante que o servidor
+// devolve — recarregar, fechar e reabrir NÃO devolve tempo nenhum.
+// Conta do dono e conta de teste do dono não consomem (mesma trava dos
+// contadores do nº 305: não são visitantes do funil).
+define('GIFT_LIMIT_MS', 30000);
+function gift_device_key(): string {
+    return hash('sha256', stats_visitor_key());
+}
+function gift_time_exempt(): bool {
+    try {
+        $u = current_user();
+        return $u && (is_owner($u) || is_owner_test($u));
+    } catch (Throwable $ex) { return false; }
+}
+function gift_time_row(): array {
+    db()->exec("CREATE TABLE IF NOT EXISTS gift_time (
+        device TEXT PRIMARY KEY, used_ms INTEGER DEFAULT 0,
+        open_since INTEGER DEFAULT 0, updated_at INTEGER DEFAULT 0)");
+    $dev = gift_device_key();
+    $st = db()->prepare("SELECT used_ms, open_since FROM gift_time WHERE device=?");
+    $st->execute([$dev]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) {
+        db()->prepare("INSERT OR IGNORE INTO gift_time (device, used_ms, open_since, updated_at) VALUES (?,0,0,?)")
+            ->execute([$dev, time()]);
+        $r = ['used_ms' => 0, 'open_since' => 0];
+    }
+    return ['device' => $dev, 'used_ms' => (int)$r['used_ms'], 'open_since' => (int)$r['open_since']];
+}
+// Liquida o trecho de uma revelação aberta usando o relógio do
+// servidor e devolve o estado atual. $keepOpen=true mantém a contagem
+// aberta a partir de agora (heartbeat); false fecha a contagem.
+function gift_time_settle(bool $keepOpen): array {
+    if (gift_time_exempt()) return ['used_ms' => 0, 'remaining_ms' => GIFT_LIMIT_MS, 'locked' => false];
+    $row = gift_time_row();
+    $nowMs = (int)floor(microtime(true) * 1000);
+    $used = $row['used_ms'];
+    if ($row['open_since'] > 0) {
+        $elapsed = $nowMs - $row['open_since'];
+        if ($elapsed < 0) $elapsed = 0;
+        $room = GIFT_LIMIT_MS - $used;
+        if ($elapsed > $room) $elapsed = max(0, $room);
+        $used += $elapsed;
+    }
+    $remaining = max(0, GIFT_LIMIT_MS - $used);
+    $open = ($keepOpen && $remaining > 0) ? $nowMs : 0;
+    db()->prepare("UPDATE gift_time SET used_ms=?, open_since=?, updated_at=? WHERE device=?")
+        ->execute([$used, $open, time(), $row['device']]);
+    return ['used_ms' => $used, 'remaining_ms' => $remaining, 'locked' => $remaining <= 0];
+}
+function gift_time_state(): array {
+    // Leitura pra renderizar a página: liquida uma revelação que tenha
+    // ficado aberta (aba fechada sem avisar) antes de dizer o restante.
+    return gift_time_settle(false);
+}
+function gift_time_begin(): array { return gift_time_settle(true); }
+function gift_time_tick(): array { return gift_time_settle(true); }
+function gift_time_stop(): array { return gift_time_settle(false); }
+
 // ---------- Nº 305: visitas e cliques no botão de comprar (REAIS) ----------
 // Visita = 1 por visitante (cookie persistente dl_vid) por DIA, contada
 // nas páginas públicas (conversa, perfil, assinar e item exclusivo), em

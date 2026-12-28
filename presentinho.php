@@ -27,6 +27,15 @@ require __DIR__ . '/lib.php';
 start_session();
 entry_mark_seen();
 track_visit();
+// Nº 373 (dono, 28/12): o limite de 30s é POR APARELHO e fica guardado
+// NO SISTEMA (gift_time, lib.php), somando todas as aberturas do link:
+// reabrir NÃO zera. O estado vem do servidor antes de renderizar —
+// aparelho que já usou tudo abre a página já trancado. Regra silenciosa:
+// nenhum texto da página explica esta regra.
+$giftState373 = gift_time_state();
+$giftRemainingMs373 = (int)$giftState373['remaining_ms'];
+$giftLocked373 = !empty($giftState373['locked']);
+$giftSecs373 = (int)ceil($giftRemainingMs373 / 1000);
 $giftPair366 = gift_site_sync(); // nº 366: par com as 2 últimas imagens publicadas no próprio site
 $foto1 = (string)($giftPair366[0]['file'] ?? '');
 $foto2 = (string)($giftPair366[1]['file'] ?? '');
@@ -43,11 +52,15 @@ $giftSvg = '<svg viewBox="0 0 24 24" width="64" height="64" aria-hidden="true"><
 $checkSvg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1e9be0"/><path d="M8 12.6l2.7 2.7L16.4 9.4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 $clockSvg = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#d6006d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6V12l3 2"/></svg>';
 
-$card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
+$card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked373) {
     if ($foto !== '') {
-        return '<button type="button" class="p357-photo" data-photo aria-label="Toque pra revelar a foto ' . $n . '">'
+        // Nº 373: aparelho sem saldo já nasce trancado no servidor.
+        $cls373 = $giftLocked373 ? ' locked' : '';
+        $dis373 = $giftLocked373 ? ' disabled' : '';
+        $pill373 = $giftLocked373 ? 'Tempo esgotado' : 'Toque pra revelar';
+        return '<button type="button" class="p357-photo' . $cls373 . '" data-photo' . $dis373 . ' aria-label="Toque pra revelar a foto ' . $n . '">'
             . '<img src="' . e(site_url('uploads/' . $foto) . ($v > 0 ? '?v=' . $v : '')) . '" alt="Foto da Débora" width="450" height="600" loading="eager" draggable="false">'
-            . '<span class="p357-pill">' . $eyeSvg . '<span data-pill-txt>Toque pra revelar</span></span></button>';
+            . '<span class="p357-pill">' . $eyeSvg . '<span data-pill-txt>' . $pill373 . '</span></span></button>';
     }
     return '<div class="p357-photo p357-empty" aria-hidden="true"><span class="p357-pill">' . $eyeSvg . '<span>Foto chegando</span></span></div>';
 };
@@ -93,7 +106,7 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
     <?php echo $card($foto1, '1', $fotoV1); ?>
     <?php echo $card($foto2, '2', $fotoV2); ?>
   </div>
-  <div class="p357-clock"><?php echo $clockSvg; ?><p id="p357-clock-txt">Depois de abrir, você tem <strong>30 segundos</strong> pra olhar</p></div>
+  <div class="p357-clock"><?php echo $clockSvg; ?><p id="p357-clock-txt"><?php if ($giftLocked373) { ?>O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:<?php } else { ?>Depois de abrir, você tem <strong><?php echo $giftSecs373; ?> segundo<?php echo $giftSecs373 === 1 ? '' : 's'; ?></strong> pra olhar<?php } ?></p></div>
   <p class="p357-more">E de onde essas vieram,<br>tem muito mais...</p>
   <a class="p357-cta" href="<?php echo e(site_url('perfil.php')); ?>">Vem ver tudo agora <span class="arr" aria-hidden="true">&rarr;</span></a>
 </main>
@@ -102,9 +115,29 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
   var cards=[].slice.call(document.querySelectorAll('[data-photo]'));
   if(!cards.length)return;
   var txt=document.getElementById('p357-clock-txt');
-  var started=false, locked=false, endAt=0, iv=null;
+  // Nº 373: o restante vem DO SERVIDOR (por aparelho, somando todas as
+  // visitas) e é o servidor quem conta: begin/tick/stop em
+  // presentinho-tempo.php. Este script só mostra a contagem que o
+  // servidor devolve; recarregar a página não devolve tempo.
+  var EP=<?php echo json_encode(site_url('presentinho-tempo.php')); ?>;
+  var locked=<?php echo $giftLocked373 ? 'true' : 'false'; ?>;
+  var revealed=false, counting=false, endAt=0, iv=null, hb=null;
+  function post(a,cb){
+    try{
+      var body='a='+encodeURIComponent(a);
+      fetch(EP,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body,keepalive:true,credentials:'same-origin'})
+        .then(function(r){return r.json();}).then(function(j){if(cb)cb(j);}).catch(function(){if(cb)cb(null);});
+    }catch(e){if(cb)cb(null);}
+  }
+  function beacon(a){
+    try{
+      var body='a='+encodeURIComponent(a);
+      if(navigator.sendBeacon){navigator.sendBeacon(EP,new Blob([body],{type:'application/x-www-form-urlencoded'}));}
+      else{post(a,null);}
+    }catch(e){}
+  }
   function lockAll(){
-    locked=true;
+    locked=true; counting=false;
     cards.forEach(function(c){
       c.classList.remove('open'); c.classList.add('locked'); c.disabled=true;
       // Nº 363: desfaz também o estilo inline do revelar (borra de novo de verdade)
@@ -114,25 +147,55 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
     });
     if(txt)txt.innerHTML='O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:';
     if(iv)clearInterval(iv);
+    if(hb)clearInterval(hb);
   }
-  function tick(){
+  function showLeft(){
     var left=Math.max(0,Math.ceil((endAt-Date.now())/1000));
     if(txt)txt.innerHTML='Você tem <strong>'+left+' segundo'+(left===1?'':'s')+'</strong> pra olhar';
-    if(left<=0)lockAll();
+    if(left<=0){post('stop',null);lockAll();}
   }
+  function applyServer(j){
+    if(!j)return;
+    if(j.locked||j.remaining_ms<=0){lockAll();return;}
+    endAt=Date.now()+j.remaining_ms;
+    showLeft();
+  }
+  function startCounting(){
+    if(locked||counting)return;
+    counting=true;
+    post('begin',function(j){
+      if(!counting)return;
+      applyServer(j);
+      if(locked)return;
+      if(iv)clearInterval(iv); iv=setInterval(showLeft,250);
+      if(hb)clearInterval(hb); hb=setInterval(function(){if(counting)post('tick',applyServer);},2000);
+    });
+  }
+  function stopCounting(){
+    if(!counting)return;
+    counting=false;
+    if(iv)clearInterval(iv);
+    if(hb)clearInterval(hb);
+    beacon('stop');
+  }
+  if(locked)lockAll();
+  window.addEventListener('pagehide',stopCounting);
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){stopCounting();}
+    else if(revealed&&!locked){startCounting();}
+  });
   cards.forEach(function(c){
     // Nº 363 (URGENTE): revelar TEM que funcionar no TOQUE (celular).
     // Além do click, ouve pointerup/touchend; e além da classe .open,
-    // tira o borrão também por estilo inline na imagem — assim o
-    // revelar não depende só da regra de CSS (cache antigo ou outra
-    // regra por cima não seguram mais a foto borrada). Cada cartão
-    // revela só a própria foto; o relógio de 30s começa no 1º toque.
+    // tira o borrão também por estilo inline na imagem. Cada cartão
+    // revela só a própria foto; a contagem (do servidor, nº 373)
+    // começa no 1º toque e soma com o que este aparelho já usou.
     function reveal(){
       if(locked||c.classList.contains('open'))return;
       c.classList.add('open');
       var im=c.querySelector('img'); if(im){im.style.filter='blur(0px)';im.style.transform='scale(1)';}
       var pl=c.querySelector('.p357-pill'); if(pl)pl.style.display='none';
-      if(!started){started=true;endAt=Date.now()+30000;tick();iv=setInterval(tick,250);}
+      if(!revealed){revealed=true;startCounting();}
     }
     c.addEventListener('click',reveal);
     c.addEventListener('pointerup',reveal);
