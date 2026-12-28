@@ -2092,7 +2092,10 @@ function livepix_diagnose_payment(string $paymentId, string $uniqForLog = ''): ?
         if ($tok) [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId), ['Authorization: Bearer ' . $tok], null);
     }
     pay_log('nº 364 diagnóstico API LivePix GET /v2/payments/' . $paymentId . ' (pedido ' . $uniqForLog . ') HTTP ' . $code . ' resposta exata: ' . substr((string)$res, 0, 600));
-    if (!($code >= 200 && $code < 300)) return null;
+    // Nº 365: resposta não-2xx também volta como diagnóstico (pago=false)
+    // pra Central enxergar o HTTP/corpo exatos pelo canal do servidor —
+    // quem chama só libera com paid=true, então nada muda na segurança.
+    if (!($code >= 200 && $code < 300)) return ['id' => $paymentId, 'amount_cents' => null, 'reference' => '', 'status' => '', 'proof' => '', 'paid' => false, 'http' => $code, 'raw' => substr((string)$res, 0, 600)];
     $j = json_decode((string)$res, true) ?: [];
     if (!$j) return null;
     $amtRaw = livepix_find_deep($j, ['amount', 'value', 'price', 'total']);
@@ -2253,6 +2256,17 @@ function server_release365(): array {
         $since = time() - 7 * 86400;
         $payments = livepix_list_recent_payments(50);
         foreach ($payments as $p362) $out['payments_seen'][] = ['id' => (string)$p362['id'], 'amount_cents' => $p362['amount_cents'], 'paid' => !empty($p362['paid']), 'status' => (string)($p362['status'] ?? ''), 'proof_present' => (($p362['proof'] ?? '') !== ''), 'reference' => (string)($p362['reference'] ?? ''), 'created_ts' => (int)($p362['created_ts'] ?? 0), 'created_br' => ((int)($p362['created_ts'] ?? 0) > 0 ? date('d/m H:i', (int)$p362['created_ts']) : ''), 'already_used' => livepix_payment_already_used((string)$p362['id'])];
+        // Nº 365: foto da base pra Central decidir com evidência — pedidos
+        // JÁ pagos recentes (quem consumiu qual pagamento) e a validade
+        // atual da conta de cada pedido pendente.
+        $out['paid_recent'] = [];
+        $stp = db()->prepare("SELECT o.uniq, o.provider_id, o.provider_ref, o.amount_cents, o.paid_at, u.phone, u.sub_until FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.created_at>? ORDER BY o.id DESC LIMIT 20");
+        $stp->execute([$since]);
+        foreach ($stp->fetchAll(PDO::FETCH_ASSOC) ?: [] as $pr) $out['paid_recent'][] = ['uniq' => (string)$pr['uniq'], 'provider_id' => (string)$pr['provider_id'], 'provider_ref' => (string)$pr['provider_ref'], 'amount_cents' => (int)$pr['amount_cents'], 'paid_at_br' => $pr['paid_at'] ? date('d/m H:i', (int)$pr['paid_at']) : '', 'phone' => (string)$pr['phone'], 'sub_until_br' => $pr['sub_until'] ? date('d/m/Y H:i', (int)$pr['sub_until']) : ''];
+        $out['pending_accounts'] = [];
+        $stq = db()->prepare("SELECT o.uniq, u.phone, u.sub_until FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='pending' AND o.created_at>? ORDER BY o.id ASC");
+        $stq->execute([$since]);
+        foreach ($stq->fetchAll(PDO::FETCH_ASSOC) ?: [] as $pa) $out['pending_accounts'][] = ['uniq' => (string)$pa['uniq'], 'phone' => (string)$pa['phone'], 'sub_until' => (int)$pa['sub_until'], 'sub_until_br' => $pa['sub_until'] ? date('d/m/Y H:i', (int)$pa['sub_until']) : '', 'sub_active' => (int)$pa['sub_until'] > time()];
         // ---- Assinaturas (orders) ----
         $st = db()->prepare("SELECT * FROM orders WHERE status='pending' AND created_at>? ORDER BY created_at ASC, id ASC");
         $st->execute([$since]); $pend = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];

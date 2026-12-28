@@ -39,4 +39,5 @@ foreach ($res['released'] as $r) {
 echo json_encode(['ok' => true, 'request' => 365, 'checked_pending' => (int)$res['checked'],
     'released' => $res['released'], 'verified_in_db' => $verified,
     'diagnostics' => $res['diagnostics'] ?? [], 'payments_seen' => $res['payments_seen'] ?? [],
+    'paid_recent' => $res['paid_recent'] ?? [], 'pending_accounts' => $res['pending_accounts'] ?? [],
     'when_br' => date('d/m/Y H:i')], JSON_UNESCAPED_UNICODE);
