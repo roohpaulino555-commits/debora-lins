@@ -2351,7 +2351,6 @@ function foot(): void {
     $name = e(cfg()['site_name']);
     echo '<footer class="foot"><nav>'
         . '<a href="' . e(site_url('sobre.php')) . '">Sobre</a>'
-        . '<a href="' . e(site_url('contato.php')) . '">Contato</a>'
         . '<a href="' . e(site_url('privacidade.php')) . '">Privacidade</a>'
         . '<a href="' . e(site_url('cookies.php')) . '">Cookies</a>'
         . '<a href="' . e(site_url('termos.php')) . '">Termos de Uso</a></nav>'
