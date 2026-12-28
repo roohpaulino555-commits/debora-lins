@@ -104,7 +104,8 @@ if (!$sub) {
     // botão verde 'Conversar comigo no WhatsApp' VOLTA ao perfil. Quem
     // NÃO é assinante (ou está deslogado) clica e vai pro CHECKOUT
     // (assinar.php) — nunca pro WhatsApp de verdade.
-    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
+    // Nº 380 (dono, 28/12): TESTE DE CONVERSÃO provisório — texto do botão principal vira 'Ver fotos por <preço do admin>'; preço continua vindo de plan_price_txt() (nº 326), nunca fixo. Mesmo botão/contador (data-track="assinar", data-buy=1); 'Pagar com Pix' do checkout não muda. Reverter = voltar este texto para 'Assinar'.
+    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Ver fotos' . ($priceTxt !== '' ? ' por ' . e($priceTxt) : '') . '</a>'
        . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
        . '<a class="btn-chat btn-whatsapp" data-track="whatsapp" href="' . e(site_url('assinar.php')) . '">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a></div>';
 } else {
