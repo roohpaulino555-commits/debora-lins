@@ -901,17 +901,16 @@ function site_self_heal(bool $force = false): array {
             $rel365 = server_release365();
             foreach ($rel365['released'] as $r365) $fixes[] = 'Liberação pelo servidor (nº 365): ' . ($r365['type'] === 'assinatura' ? 'assinatura do pedido ' . $r365['uniq'] . ' liberada pra conta ' . ($r365['phone'] ?? '') . ' até ' . ($r365['sub_until_br'] ?? '') : 'compra do Exclusivo ' . $r365['uniq'] . ' liberada') . ' — pagamento confirmado na API oficial.';
         } catch (Throwable $ex) {}
-        // 4c) Nº 358: Presentinho sincronizado com o Facebook — a
-        // autocorreção horária também atualiza o par de fotos (as 2
-        // últimas imagens da Página Débora Domingos), pra postagem nova
-        // entrar sozinha mesmo sem ninguém abrir a página na hora.
+        // 4c) Nº 366 (substitui o nº 358): Presentinho com as 2 últimas
+        // imagens publicadas NO PRÓPRIO SITE (Postagens) — a
+        // autocorreção horária também atualiza o par de fotos, pra
+        // postagem nova entrar sozinha mesmo sem ninguém abrir a
+        // página na hora. O Facebook não é mais a fonte.
         try {
-            if (fb_configured()) {
-                $before358 = trim(setting('presentinho_fb_id1', '')) . '/' . trim(setting('presentinho_fb_id2', ''));
-                gift_fb_sync(true);
-                $after358 = trim(setting('presentinho_fb_id1', '')) . '/' . trim(setting('presentinho_fb_id2', ''));
-                if ($before358 !== $after358 && $after358 !== '/') $fixes[] = 'Presentinho: atualizei as fotos pras duas últimas imagens postadas na Página do Facebook.';
-            }
+            $before366 = trim(setting('presentinho_site_id1', '')) . '/' . trim(setting('presentinho_site_id2', ''));
+            gift_site_sync();
+            $after366 = trim(setting('presentinho_site_id1', '')) . '/' . trim(setting('presentinho_site_id2', ''));
+            if ($before366 !== $after366 && $after366 !== '/') $fixes[] = 'Presentinho: atualizei as fotos pras duas últimas imagens publicadas no próprio site (Postagens).';
         } catch (Throwable $ex) {}
         // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
         $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
@@ -935,6 +934,10 @@ function format_enabled(string $kind): bool {
     return true;
 }
 // ---------- Nº 358: PRESENTINHO SINCRONIZADO COM O FACEBOOK ----------
+// Nº 366 (dono, 28/12): ESTA sincronização NÃO é mais a fonte do
+// Presentinho — a fonte agora é o próprio site (gift_site_sync, abaixo).
+// As funções fb_* ficam só como histórico/código dormente, sem uso
+// pela página nem pelo admin.
 // Regra do dono (28/12, ajusta o nº 357): as DUAS fotos da isca do
 // Presentinho NÃO são mais fotos fixas escolhidas no admin. Elas são
 // SEMPRE as DUAS ÚLTIMAS IMAGENS POSTADAS na Página dela no Facebook
@@ -1102,6 +1105,117 @@ function gift_fb_sync(bool $force = false): array {
         set_setting('presentinho_fb_last_sync', (string)time());
     } catch (Throwable $ex) {}
     return gift_fb_pair();
+}
+// ---------- Nº 366: PRESENTINHO COM AS 2 ÚLTIMAS IMAGENS DO PRÓPRIO SITE ----------
+// Correção do dono (28/12, SUBSTITUI a fonte do nº 358): as duas fotos
+// do Presentinho são as DUAS ÚLTIMAS IMAGENS PUBLICADAS NO PRÓPRIO SITE
+// — o conteúdo das Postagens do admin (tabela posts, kind='photo') —
+// e NÃO mais as da Página do Facebook. A sincronização com o Facebook
+// (gift_fb_sync, nº 358) DEIXA de ser a fonte do Presentinho.
+// Ordem: postagem mais recente primeiro (created_at DESC, id DESC);
+// dentro de um carrossel, vale a ordem de publicação (foto principal,
+// depois as extras de extra_files). Os arquivos originais das postagens
+// ficam protegidos em data/media/ (só media.php serve, com assinatura);
+// por isso a sincronização COPIA as 2 imagens do par pra uploads/
+// (presentinho-site-1/2.webp, otimizadas — arquivos locais públicos do
+// site, como capa/avatar), que é de onde a página do Presentinho lê.
+// Postou foto nova no site, o par atualiza sozinho: a sincronização
+// roda na abertura do Presentinho e do admin e na autocorreção
+// horária, e só recopia quando a imagem de origem muda. Se o site
+// ainda não tiver 2 fotos publicadas, vale a reserva local do nº 363
+// (foto antiga do nº 357, capa e avatar, sem repetir) pra página
+// nunca abrir vazia.
+function gift_site_candidates(): array {
+    $out = [];
+    try {
+        if (!format_enabled('photo')) return $out;
+        // Itens do EXCLUSIVO (pagos à parte, nº 274) NÃO entram: são
+        // vendidos separadamente e nunca viram isca gratuita — o par é
+        // das fotos do feed das Postagens (livres ou bloqueadas).
+        $rows = db()->query("SELECT * FROM posts WHERE kind='photo' AND COALESCE(exclusive,0)=0 ORDER BY created_at DESC, id DESC")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $files = [(string)($r['file'] ?? '')];
+            $extra = json_decode((string)($r['extra_files'] ?? ''), true);
+            if (is_array($extra)) foreach ($extra as $xf) $files[] = (string)$xf;
+            foreach ($files as $fi => $f) {
+                $b = basename(trim($f));
+                if ($b === '' || !is_file(__DIR__ . '/data/media/' . $b)) continue;
+                $out[] = ['src' => $b, 'date' => (int)($r['created_at'] ?? 0),
+                          'id' => (int)$r['id'] . ':' . $fi, 'post_id' => (int)$r['id']];
+                if (count($out) >= 2) return $out;
+            }
+        }
+    } catch (Throwable $ex) {}
+    return $out;
+}
+// Par EFETIVO (em uploads/) a partir das cópias já sincronizadas,
+// com a reserva local do nº 363 pros lugares ainda vazios.
+function gift_site_pair(): array {
+    $out = [];
+    foreach ([1, 2] as $i) {
+        $f = trim(setting('presentinho_site_foto' . $i, ''));
+        if ($f !== '' && !is_file(__DIR__ . '/uploads/' . basename($f))) $f = '';
+        $out[] = ['file' => $f !== '' ? basename($f) : '', 'date' => (int)setting('presentinho_site_date' . $i, '0'),
+                  'id' => trim(setting('presentinho_site_id' . $i, '')), 'site' => $f !== '',
+                  'v' => $f !== '' ? (int)@filemtime(__DIR__ . '/uploads/' . basename($f)) : 0];
+    }
+    $used = [];
+    foreach ($out as $o) if (($o['file'] ?? '') !== '') $used[] = $o['file'];
+    foreach ($out as $k => $o) {
+        if (($o['file'] ?? '') !== '') continue;
+        $cands = [];
+        $old = trim(setting('presentinho_foto' . ($k + 1), ''));
+        if ($old !== '') $cands[] = $old;
+        foreach (['cover_file', 'avatar_file'] as $key) $cands[] = trim(setting($key, ''));
+        foreach ($cands as $cand) {
+            if ($cand === '') continue;
+            $base = basename($cand);
+            if (in_array($base, $used, true) || !is_file(__DIR__ . '/uploads/' . $base)) continue;
+            $out[$k] = ['file' => $base, 'date' => (int)@filemtime(__DIR__ . '/uploads/' . $base), 'id' => '', 'site' => false,
+                        'v' => (int)@filemtime(__DIR__ . '/uploads/' . $base)];
+            $used[] = $base;
+            break;
+        }
+    }
+    return $out;
+}
+// Sincroniza o par com as 2 últimas imagens publicadas NO SITE:
+// copia pra uploads/ só o que mudou e registra o estado em settings
+// (presentinho_site_status / _error / _last_sync) pro admin acompanhar.
+function gift_site_sync(): array {
+    try {
+        $cands = gift_site_candidates();
+        if (!is_dir(__DIR__ . '/uploads')) @mkdir(__DIR__ . '/uploads', 0775, true);
+        foreach ([1, 2] as $i) {
+            $c = $cands[$i - 1] ?? null;
+            if (!$c) { // postagem apagada/sem foto suficiente: limpa o lugar
+                set_setting('presentinho_site_foto' . $i, '');
+                set_setting('presentinho_site_src' . $i, '');
+                set_setting('presentinho_site_id' . $i, '');
+                set_setting('presentinho_site_date' . $i, '0');
+                continue;
+            }
+            $curSrc = trim(setting('presentinho_site_src' . $i, ''));
+            $curFile = trim(setting('presentinho_site_foto' . $i, ''));
+            if ($curSrc === $c['src'] && $curFile !== '' && is_file(__DIR__ . '/uploads/' . basename($curFile))) {
+                set_setting('presentinho_site_date' . $i, (string)$c['date']);
+                set_setting('presentinho_site_id' . $i, $c['id']);
+                continue; // já é essa imagem: nada pra copiar de novo
+            }
+            $saved = optimize_image(__DIR__ . '/data/media/' . $c['src'], __DIR__ . '/uploads/presentinho-site-' . $i, 900, 1200);
+            if ($saved && is_file(__DIR__ . '/uploads/' . basename($saved))) {
+                set_setting('presentinho_site_foto' . $i, basename($saved));
+                set_setting('presentinho_site_src' . $i, $c['src']);
+                set_setting('presentinho_site_id' . $i, $c['id']);
+                set_setting('presentinho_site_date' . $i, (string)$c['date']);
+            }
+        }
+        if (count($cands) >= 2) { set_setting('presentinho_site_status', 'ok'); set_setting('presentinho_site_error', ''); }
+        elseif (count($cands) === 1) { set_setting('presentinho_site_status', 'poucas_fotos'); set_setting('presentinho_site_error', 'O site tem só 1 foto publicada nas Postagens — o Presentinho precisa de 2.'); }
+        else { set_setting('presentinho_site_status', 'sem_fotos'); set_setting('presentinho_site_error', 'Nenhuma foto publicada nas Postagens do site ainda.'); }
+        set_setting('presentinho_site_last_sync', (string)time());
+    } catch (Throwable $ex) {}
+    return gift_site_pair();
 }
 // ---------- Nº 305: visitas e cliques no botão de comprar (REAIS) ----------
 // Visita = 1 por visitante (cookie persistente dl_vid) por DIA, contada

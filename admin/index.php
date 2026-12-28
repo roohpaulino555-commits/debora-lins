@@ -320,34 +320,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             if ($has2) $savePrevSlot('chat_preview2_file', 'preview2_file', 'preview2_post_id', 'chatprev2', 'Prévia 2');
             if (!$has1 && !$has2) $errMsg = 'Escolha pelo menos uma foto: envie um arquivo novo ou selecione uma foto já publicada (Prévia 1 e/ou Prévia 2).';
         }
-    } elseif ($a === 'funnel_fb_token') {
-        // Nº 358 (dono, 28/12): token de acesso da Página do Facebook
-        // (Débora Domingos) salvo PELO DONO aqui no admin — fica SÓ no
-        // banco do servidor (nunca no GitHub/chat), mesmo padrão das
-        // chaves do LivePix (nº 325/327). Campo VAZIO = mantém o salvo.
-        // Salvar token novo já tenta sincronizar o par na hora.
-        $fbTok358 = trim((string)($_POST['fb_page_token'] ?? ''));
-        if ($fbTok358 !== '' && $fbTok358 !== trim(setting('fb_page_token', ''))) set_setting('fb_page_token', $fbTok358);
-        if (!fb_configured()) {
-            $errMsg = 'Token do Facebook ainda não salvo: cole o token de acesso da Página Débora Domingos no campo e salve de novo.';
-        } else {
-            gift_fb_sync(true);
-            $msg = setting('presentinho_fb_status', '') === 'ok'
-                ? 'Token do Facebook salvo e sincronização feita: o Presentinho já está com as duas últimas imagens postadas na Página.'
-                : 'Token do Facebook salvo. A sincronização foi tentada agora — confira o estado do par logo abaixo (se a Página ainda não tiver 2 imagens postadas, o par antigo continua valendo até ela ter).';
-        }
-    } elseif ($a === 'funnel_fb_sync') {
-        // Nº 358: SINCRONIZAR AGORA — força a consulta ao Facebook sem
-        // esperar a trava de 10 min nem a autocorreção horária.
-        if (!fb_configured()) {
-            $errMsg = 'Ainda falta o token do Facebook: cole o token de acesso da Página no campo abaixo e salve, pra sincronização funcionar.';
-        } else {
-            gift_fb_sync(true);
-            $st358 = setting('presentinho_fb_status', '');
-            if ($st358 === 'ok') $msg = 'Sincronizado agora: o Presentinho está com as duas últimas imagens postadas na Página do Facebook.';
-            elseif ($st358 === 'poucas_fotos') $errMsg = 'Sincronização feita, mas a Página ainda não tem 2 imagens postadas — o par anterior continua valendo até ela ter.';
-            else $errMsg = 'A consulta ao Facebook falhou agora (' . setting('presentinho_fb_error', 'sem detalhe') . '). O par anterior continua valendo; confira se o token da Página ainda está válido.';
-        }
+    } elseif ($a === 'funnel_site_sync') {
+        // Nº 366 (substitui o nº 358): ATUALIZAR AGORA — refaz o par do
+        // Presentinho na hora com as 2 últimas imagens publicadas NO
+        // PRÓPRIO SITE (Postagens), sem esperar a abertura da página
+        // nem a autocorreção horária. O Facebook não é mais a fonte.
+        gift_site_sync();
+        $st366 = setting('presentinho_site_status', '');
+        if ($st366 === 'ok') $msg = 'Atualizado agora: o Presentinho está com as duas últimas imagens publicadas no próprio site (Postagens).';
+        elseif ($st366 === 'poucas_fotos') $errMsg = 'Atualização feita, mas o site ainda não tem 2 fotos publicadas nas Postagens — publique mais uma foto pra completar o par.';
+        else $errMsg = 'Nenhuma foto publicada nas Postagens do site ainda — publique fotos no site pra o Presentinho montar o par.';
     } elseif ($a === 'teach') {
         // Nº 328: ENSINAR — o dono escreve, o sistema ANALISA
         // (chat_teach_analyze: categoria, tipo, gatilhos e regra) e
@@ -1171,27 +1153,26 @@ echo '</div>'
    . '<p class="hint">Os ensinamentos ativos e o painel da inteligência ficam na aba Conversas — tudo que você ensinar aqui aparece lá também, porque é a mesma inteligência.</p>'
    . '</div></section>';
 
-// ---------- ABA PÁGINAS (nº 357, ajustada pelo nº 358): páginas de funil ----------
+// ---------- ABA PÁGINAS (nº 357, ajustada pelo nº 366): páginas de funil ----------
 // Área própria pra gerenciar as páginas de funil. A primeira é a
 // Página Presentinho, com o link final pra ele mandar no Messenger.
-// Nº 358 (dono, 28/12): as fotos NÃO são mais escolhidas aqui — são
-// SEMPRE as duas últimas imagens postadas na Página dela no Facebook
-// (Débora Domingos), sincronizadas sozinhas pelo site. Aqui ele só
-// ACOMPANHA o par atual sincronizado (miniaturas + de quando são),
-// cola o token da Página (uma vez, fica só no servidor) e pode forçar
-// a sincronização na hora.
-$giftPair358 = gift_fb_sync(); // sincroniza se passou da trava de 10 min
-$giftCount = 0; foreach ($giftPair358 as $gp358) if (($gp358['file'] ?? '') !== '') $giftCount++;
-$giftFbStatus = setting('presentinho_fb_status', '');
-$giftFbLast = (int)setting('presentinho_fb_last_sync', '0');
+// Nº 366 (dono, 28/12, substitui a fonte do nº 358): as fotos NÃO são
+// escolhidas aqui — são SEMPRE as duas últimas imagens publicadas NO
+// PRÓPRIO SITE (Postagens deste admin), atualizadas sozinhas pelo
+// site. Aqui ele só ACOMPANHA o par atual (miniaturas + de quando
+// são) e pode forçar a atualização na hora.
+$giftPair366 = gift_site_sync();
+$giftCount = 0; foreach ($giftPair366 as $gp366) if (($gp366['file'] ?? '') !== '') $giftCount++;
+$giftSiteStatus = setting('presentinho_site_status', '');
+$giftSiteLast = (int)setting('presentinho_site_last_sync', '0');
 $giftSlot = function (string $title, array $slot) {
-    $file = (string)($slot['file'] ?? ''); $ts = (int)($slot['date'] ?? 0); $isFb = !empty($slot['fb']);
+    $file = (string)($slot['file'] ?? ''); $ts = (int)($slot['date'] ?? 0); $isSite = !empty($slot['site']);
     $html = '<div class="a318-slot"><h3 class="a318-slot-t">' . $title . '</h3>';
     if ($file !== '') {
         $html .= '<p class="a318-thumb"><img class="admin-preview-img a318-img" src="' . e(site_url('uploads/' . $file) . ($ts > 0 ? '?v=' . $ts : '')) . '" alt="' . e($title) . ' atual" width="220" height="220" loading="lazy"></p>'
-              . '<p class="hint a318-cur">' . ($isFb ? 'Veio da Página do Facebook' : 'Reserva antiga (some na primeira sincronização)') . ($ts > 0 ? ' — postada em <strong>' . date('d/m/Y \à\s H:i', $ts) . '</strong>' : '') . '. É ESSA foto que o Presentinho mostra (borrada até o toque).</p>';
+              . '<p class="hint a318-cur">' . ($isSite ? 'Veio das Postagens do próprio site' : 'Reserva local (some assim que o site tiver 2 fotos publicadas)') . ($ts > 0 ? ' — postada em <strong>' . date('d/m/Y \à\s H:i', $ts) . '</strong>' : '') . '. É ESSA foto que o Presentinho mostra (borrada até o toque).</p>';
     } else {
-        $html .= '<p class="a318-empty">Nenhuma foto sincronizada ainda neste lugar.</p><p class="hint">Assim que a Página do Facebook tiver imagens postadas e a sincronização rodar, ela aparece aqui sozinha.</p>';
+        $html .= '<p class="a318-empty">Nenhuma foto neste lugar ainda.</p><p class="hint">Assim que tiver fotos publicadas nas Postagens do site, ela aparece aqui sozinha.</p>';
     }
     return $html . '</div>';
 };
@@ -1206,30 +1187,23 @@ echo '<section data-panel="paginas"><div class="a296-card"><div class="a296-card
    . '<script>(function(){var b=document.getElementById("siteCopy360"),c=document.getElementById("siteLink360");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script></div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGift . '</span><h2>Página Presentinho</h2><span class="a296-pill">' . $giftCount . ' de 2 fotos</span></div>'
    . '<p class="hint">A página abre com “Seu presentinho foi entregue” e as duas fotos borradas. A pessoa toca numa foto pra revelar, tem <strong>30 segundos</strong> pra olhar e as fotos borram e trancam de novo. Embaixo, o botão <strong>“Vem ver tudo agora”</strong> leva pro perfil dela, onde ela assina e paga pelo fluxo normal.</p>'
-   . '<p class="hint"><strong>De onde vêm as fotos (regra nova, nº 358):</strong> as duas fotos são <strong>sempre as duas últimas imagens postadas na Página dela no Facebook (Débora Domingos)</strong>. Postou imagem nova na Página, o par atualiza junto, sozinho — você não escolhe nem envia foto aqui. Abaixo está o <strong>par atual sincronizado</strong>, só pra você acompanhar.</p>'
+   . '<p class="hint"><strong>De onde vêm as fotos (regra nova, nº 366):</strong> as duas fotos são <strong>sempre as duas últimas imagens publicadas NO PRÓPRIO SITE</strong> — o conteúdo das suas <strong>Postagens</strong> aqui do admin, da mais recente pra trás. Postou foto nova no site, o par atualiza junto, sozinho — você não escolhe nem envia foto aqui, e o Facebook não é mais a fonte. Abaixo está o <strong>par atual</strong>, só pra você acompanhar.</p>'
    . '<p class="hint"><strong>Link pra mandar no Messenger:</strong> endereço <strong>direto</strong> desta página no domínio do site, <strong>sem encurtador</strong> (nº 360):</p>'
    . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="giftLink357" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($giftUrl) . '</code>'
    . '<button type="button" class="a296-mini" id="giftCopy357">Copiar link</button>'
    . '<a class="a296-mini" style="text-decoration:none" href="' . e($giftUrl) . '" target="_blank" rel="noopener">Abrir página &rsaquo;</a></p>'
    . '<div class="a318-grid">'
-   . $giftSlot('Foto 1 — a mais recente da Página', $giftPair358[0] ?? ['file' => '', 'date' => 0, 'fb' => false])
-   . $giftSlot('Foto 2 — a segunda mais recente da Página', $giftPair358[1] ?? ['file' => '', 'date' => 0, 'fb' => false])
+   . $giftSlot('Foto 1 — a mais recente do site', $giftPair366[0] ?? ['file' => '', 'date' => 0, 'site' => false])
+   . $giftSlot('Foto 2 — a segunda mais recente do site', $giftPair366[1] ?? ['file' => '', 'date' => 0, 'site' => false])
    . '</div>';
-if (!fb_configured()) {
-    echo '<p class="err">Sincronização AINDA NÃO ligada: falta o token de acesso da Página do Facebook. Sem ele, o site não consegue ler as imagens da Página e o Presentinho continua com o par anterior. Cole o token no campo abaixo (uma vez só) — ele fica guardado <strong>só no servidor</strong>, nunca no GitHub nem em tela (depois de salvo, aparece só mascarado).</p>';
-} elseif ($giftFbStatus === 'ok') {
-    echo '<p class="hint">Sincronização <strong>funcionando</strong>' . ($giftFbLast > 0 ? ' — última atualização em ' . date('d/m/Y \à\s H:i', $giftFbLast) : '') . '. Postou imagem nova na Página, o par troca sozinho em poucos minutos (na abertura da página e na conferência horária do site).</p>';
-} elseif ($giftFbStatus === 'poucas_fotos') {
-    echo '<p class="err">A Página do Facebook ainda não tem 2 imagens postadas — o Presentinho precisa de duas. Poste pelo menos 2 imagens na Página Débora Domingos e sincronize de novo.</p>';
-} elseif ($giftFbStatus === 'erro') {
-    echo '<p class="err">A última consulta ao Facebook falhou (' . e(setting('presentinho_fb_error', 'sem detalhe')) . '). O par anterior continua valendo no Presentinho. Se o token da Página venceu, cole um novo no campo abaixo.</p>';
+if ($giftSiteStatus === 'ok') {
+    echo '<p class="hint">Atualização <strong>funcionando</strong>' . ($giftSiteLast > 0 ? ' — última atualização em ' . date('d/m/Y \à\s H:i', $giftSiteLast) : '') . '. Postou foto nova nas Postagens do site, o par troca sozinho (na abertura da página e na conferência horária do site).</p>';
+} elseif ($giftSiteStatus === 'poucas_fotos') {
+    echo '<p class="err">O site ainda não tem 2 fotos publicadas nas Postagens — o Presentinho precisa de duas. Publique pelo menos 2 fotos no site e atualize de novo.</p>';
+} elseif ($giftSiteStatus === 'sem_fotos') {
+    echo '<p class="err">Nenhuma foto publicada nas Postagens do site ainda. Publique fotos no site pra o Presentinho montar o par.</p>';
 }
-echo '<form method="post" style="margin-top:10px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_fb_sync"><button class="a296-bigbtn">Sincronizar agora com o Facebook</button></form>'
-   . '<form method="post" style="margin-top:14px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_fb_token">'
-   . '<h3>Token de acesso da Página (Débora Domingos)</h3>'
-   . '<p class="hint">' . (fb_configured() ? 'Status: token SALVO no servidor — ' . e(livepix_mask(fb_page_token())) . ' (mascarado de propósito: a chave inteira nunca aparece em tela). Pra trocar, cole o token novo e salve; deixar vazio mantém o que está salvo.' : 'Status: token AINDA NÃO salvo. É o token de acesso da Página (permissão de leitura do conteúdo da Página), gerado no Graph API Explorer / Meta for Developers pra Página Débora Domingos.') . '</p>'
-   . '<label>Token da Página<input type="password" name="fb_page_token" value="" autocomplete="off" placeholder="' . (fb_configured() ? 'Já salvo — deixe vazio pra manter' : 'Cole aqui o token de acesso da Página') . '"></label>'
-   . '<button class="a296-bigbtn">Salvar token e sincronizar</button></form>'
+echo '<form method="post" style="margin-top:10px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_site_sync"><button class="a296-bigbtn">Atualizar agora com as fotos do site</button></form>'
    . '</div>'
    . '<script>(function(){var b=document.getElementById("giftCopy357"),c=document.getElementById("giftLink357");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script>'
    . '</section>';

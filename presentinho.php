@@ -11,13 +11,14 @@
 // o gatilho 'E de onde essas vieram, tem muito mais...' e o botão
 // 'Vem ver tudo agora', que leva pro PERFIL dela (de lá a pessoa
 // assina e paga pelo fluxo normal — esta página NÃO vende nada).
-// Nº 358 (dono, 28/12, ajusta este nº 357): as duas fotos da isca NÃO
-// são mais definidas no admin. Elas são SEMPRE as DUAS ÚLTIMAS IMAGENS
-// POSTADAS NA PÁGINA DELA NO FACEBOOK (Página Débora Domingos): a
-// página sincroniza sozinha (gift_fb_sync, lib.php — trava de 10 min
-// entre consultas + autocorreção horária) e usa esse par sincronizado
-// (settings presentinho_fb_foto1/2, arquivos em uploads/ — fora do
-// deploy). No admin, área PÁGINAS, ele só ACOMPANHA o par atual.
+// Nº 366 (dono, 28/12, SUBSTITUI a fonte do nº 358): as duas fotos da
+// isca são SEMPRE as DUAS ÚLTIMAS IMAGENS PUBLICADAS NO PRÓPRIO SITE
+// (o conteúdo das Postagens do admin), NÃO as do Facebook: a página
+// sincroniza sozinha (gift_site_sync, lib.php) e usa esse par
+// (settings presentinho_site_foto1/2, cópias locais em uploads/ —
+// fora do deploy; os originais protegidos ficam em data/media/).
+// Postou foto nova no site, o par atualiza sozinho. No admin, área
+// PÁGINAS, ele só ACOMPANHA o par atual.
 // Página pública de funil:
 // NÃO passa pelo portão de idade (quem chega do Messenger cai direto
 // no presentinho; o portão 18+ continua na porta do perfil, destino do
@@ -26,11 +27,11 @@ require __DIR__ . '/lib.php';
 start_session();
 entry_mark_seen();
 track_visit();
-$giftPair358 = gift_fb_sync(); // nº 358: par sincronizado com o Facebook (ou o anterior, se a consulta falhar)
-$foto1 = (string)($giftPair358[0]['file'] ?? '');
-$foto2 = (string)($giftPair358[1]['file'] ?? '');
-$fotoV1 = (int)($giftPair358[0]['date'] ?? 0); // carimbo pra foto nova não ficar presa no cache do navegador
-$fotoV2 = (int)($giftPair358[1]['date'] ?? 0);
+$giftPair366 = gift_site_sync(); // nº 366: par com as 2 últimas imagens publicadas no próprio site
+$foto1 = (string)($giftPair366[0]['file'] ?? '');
+$foto2 = (string)($giftPair366[1]['file'] ?? '');
+$fotoV1 = (int)($giftPair366[0]['v'] ?? $giftPair366[0]['date'] ?? 0); // carimbo pra foto nova não ficar presa no cache do navegador
+$fotoV2 = (int)($giftPair366[1]['v'] ?? $giftPair366[1]['date'] ?? 0);
 $avatarF = trim(setting('avatar_file', ''));
 if ($avatarF !== '' && !is_file(__DIR__ . '/uploads/' . basename($avatarF))) $avatarF = '';
 
