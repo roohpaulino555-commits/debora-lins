@@ -885,11 +885,11 @@ function site_self_heal(bool $force = false): array {
         // pago mas o webhook não chegou/falhou, consulta a cobrança na API
         // e ativa a assinatura sozinha: nenhuma assinatura paga some.
         try {
-            $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+            $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($pend as $po) if (reconcile_pending_order($po)) $fixes[] = 'Assinatura do pedido ' . $po['uniq'] . ' estava paga mas não tinha ativado (webhook não chegou); confirmei na API e ativei — já consta nos assinantes do admin.';
             // Nº 345: idem compras do Exclusivo — venda paga sem webhook
             // também reconcilia, pra contar no 'Vendido hoje' na hora.
-            $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+            $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($pendX as $px) if (reconcile_pending_exclusive($px)) $fixes[] = 'Compra do Exclusivo ' . $px['uniq'] . ' estava paga mas não tinha liberado (webhook não chegou); confirmei na API e liberei — já conta no Vendido hoje do admin.';
         } catch (Throwable $ex) {}
         // 4c) Nº 358: Presentinho sincronizado com o Facebook — a
@@ -1859,6 +1859,119 @@ function livepix_find_deep($node, array $keys, int $depth = 0) {
     }
     return null;
 }
+// Nº 362: extrai o comprovante (proof) de QUALQUER formato que a API
+// devolva: string solta, objeto/array estruturado (ex.: proof com
+// endToEndId dentro — o find_deep descartava por não ser escalar) ou
+// endToEndId/e2eId solto no pagamento. Devolve '' se não houver sinal.
+function livepix_extract_proof($node, int $depth = 0): string {
+    if (!is_array($node) || $depth > 6) return '';
+    foreach (['proof', 'receipt', 'endToEndId', 'end_to_end_id', 'e2eId', 'e2e_id'] as $k) {
+        if (!isset($node[$k])) continue;
+        $v = $node[$k];
+        if (is_scalar($v) && trim((string)$v) !== '') return trim((string)$v);
+        if (is_array($v) && $v !== []) {
+            $inner = livepix_extract_proof($v, $depth + 1);
+            return $inner !== '' ? $inner : (string)json_encode($v);
+        }
+    }
+    foreach ($node as $v) {
+        if (is_array($v)) { $r = livepix_extract_proof($v, $depth + 1); if ($r !== '') return $r; }
+    }
+    return '';
+}
+// Nº 362: normaliza UM item de pagamento (da consulta individual ou da
+// listagem) pro mesmo formato de livepix_get_payment().
+function livepix_normalize_payment(array $j, string $fallbackId = ''): array {
+    $amtRaw = livepix_find_deep($j, ['amount', 'value', 'price', 'total']);
+    $status = strtolower(trim((string)(livepix_find_deep($j, ['status', 'payment_status', 'state']) ?? '')));
+    $proof = livepix_extract_proof($j);
+    $paidAt = livepix_find_deep($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at', 'settledAt']);
+    $paid = ($status !== '' && livepix_is_paid_status($status)) || $proof !== '' || ($paidAt !== null && $paidAt !== '');
+    $idRaw = livepix_find_deep($j, ['id']);
+    $refRaw = livepix_find_deep($j, ['reference', 'external_reference', 'externalReference']);
+    $createdRaw = livepix_find_deep($j, ['created_at', 'createdAt', 'created', 'date_created']);
+    $createdTs = 0;
+    if (is_numeric($createdRaw)) $createdTs = (int)$createdRaw > 9999999999 ? (int)($createdRaw / 1000) : (int)$createdRaw;
+    elseif (is_string($createdRaw) && $createdRaw !== '') { $t = strtotime($createdRaw); if ($t) $createdTs = $t; }
+    return ['id' => $idRaw !== null ? (string)$idRaw : $fallbackId,
+        'amount_cents' => $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null,
+        'reference' => $refRaw !== null ? (string)$refRaw : '',
+        'status' => $status, 'proof' => $proof, 'paid' => $paid, 'created_ts' => $createdTs];
+}
+// Nº 362: lista os pagamentos RECENTES da conta no LivePix
+// (GET /v2/payments). É a peça que faltava: TODOS os caminhos antigos
+// só consultavam a cobrança guardada no pedido (provider_id) — se o
+// Pix foi pago numa cobrança que o site não guardou (cobrança antiga
+// descartada na troca de preço do nº 320, página de pagamento aberta
+// de novo, cobrança paralela), o dinheiro caía no LivePix e NENHUM
+// caminho achava. Falha da listagem = lista vazia (nunca lança erro).
+function livepix_list_recent_payments(int $limit = 50): array {
+    static $cache362 = null; // nº 362: 1 listagem por pedido HTTP — a varredura de pendentes reusa a mesma foto da conta
+    if ($cache362 !== null) return $cache362;
+    $tok = livepix_access_token();
+    if (!$tok) return [];
+    $items = [];
+    foreach (['?limit=' . $limit, ''] as $qs) {
+        [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments' . $qs,
+            ['Authorization: Bearer ' . $tok], null);
+        if ($code === 401 || $code === 403) {
+            $tok2 = livepix_access_token(true);
+            if (!$tok2) break;
+            $tok = $tok2;
+            [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments' . $qs,
+                ['Authorization: Bearer ' . $tok], null);
+        }
+        if (!($code >= 200 && $code < 300)) { pay_log('nº 362: listagem de pagamentos do LivePix falhou (HTTP ' . $code . '): ' . substr($res, 0, 200)); continue; }
+        $j = json_decode($res, true);
+        if (!is_array($j)) continue;
+        // Coleta listas de itens em qualquer envelope (data/items/results/…).
+        $lists = [];
+        $collect = function ($node, int $depth) use (&$collect, &$lists) {
+            if (!is_array($node) || $depth > 4) return;
+            $isList = $node !== [] && array_keys($node) === range(0, count($node) - 1);
+            if ($isList && isset($node[0]) && is_array($node[0])) { $lists[] = $node; return; }
+            foreach ($node as $v) if (is_array($v)) $collect($v, $depth + 1);
+        };
+        $collect($j, 0);
+        foreach ($lists as $list) foreach ($list as $it) {
+            if (!is_array($it)) continue;
+            $n = livepix_normalize_payment($it);
+            if ($n['id'] !== '') $items[$n['id']] = $n;
+        }
+        if ($items) break;
+    }
+    $cache362 = array_values($items);
+    return $cache362;
+}
+// Nº 362: esse pagamento já foi consumido por OUTRO pedido/compra pago?
+// (provider_ref/provider_id de linha 'paid' — nunca reusar o mesmo Pix)
+function livepix_payment_already_used(string $payId): bool {
+    if ($payId === '') return true;
+    $st = db()->prepare("SELECT (SELECT COUNT(*) FROM orders WHERE status='paid' AND (provider_ref=? OR provider_id=?)) + (SELECT COUNT(*) FROM exclusive_purchases WHERE status='paid' AND (provider_ref=? OR provider_id=?))");
+    $st->execute([$payId, $payId, $payId, $payId]);
+    return (int)$st->fetchColumn() > 0;
+}
+// Nº 362: procura na conta do LivePix UM pagamento ÓRFÃO pago que case
+// com este valor/pedido: pago de verdade (proof/status/carimbo, via
+// API autenticada), valor EXATO, id ainda NÃO consumido, criado não
+// antes do pedido (folga de 30 min) quando a data vem na resposta — e
+// só devolve se houver EXATAMENTE UM candidato (dois candidatos do
+// mesmo valor = ambíguo: registra e NÃO libera pra pessoa errada).
+function livepix_find_orphan_payment(int $amountCents, int $sinceTs, string $excludeId = ''): ?array {
+    if ($amountCents <= 0) return null;
+    $found = [];
+    foreach (livepix_list_recent_payments() as $p) {
+        if (empty($p['paid'])) continue;
+        if ($p['amount_cents'] === null || (int)$p['amount_cents'] !== $amountCents) continue;
+        if ($p['id'] === '' || $p['id'] === $excludeId) continue;
+        if (livepix_payment_already_used($p['id'])) continue;
+        if ((int)($p['created_ts'] ?? 0) > 0 && $sinceTs > 0 && (int)$p['created_ts'] < $sinceTs - 1800) continue;
+        $found[$p['id']] = $p;
+    }
+    if (count($found) === 1) return array_values($found)[0];
+    if (count($found) > 1) pay_log('nº 362: casamento órfão ambíguo — ' . count($found) . ' pagamentos pagos de ' . $amountCents . ' centavos não consumidos; nenhum liberado automaticamente pra não liberar pra pessoa errada');
+    return null;
+}
 // Consulta um pagamento na API — é a conferência oficial usada pelo
 // webhook, pela página de confirmação e pela reconciliação.
 //
@@ -1903,13 +2016,22 @@ function livepix_get_payment(string $paymentId): ?array {
     $amtRaw = livepix_find_deep($j, ['amount', 'value', 'price', 'total']);
     $amtCents = $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null;
     $status = strtolower(trim((string)(livepix_find_deep($j, ['status', 'payment_status', 'state']) ?? '')));
-    $proofRaw = livepix_find_deep($j, ['proof']);
-    $proof = is_scalar($proofRaw) ? trim((string)$proofRaw) : '';
+    $proof = livepix_extract_proof($j);
     $paidAt = livepix_find_deep($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at', 'settledAt']);
+    // Nº 362 (dono, 28/12): o Pix CAIU no LivePix e mesmo assim não
+    // liberou. Dois defeitos residuais do nº 361 nesta derivação:
+    // (1) status presente mas FORA da lista (ex.: formato novo do
+    // provedor) VETAVA o proof — a cadeia if/elseif fazia o proof ser
+    // ignorado sempre que vinha qualquer status. Pago agora é OU:
+    // status de pago OU proof OU carimbo de pagamento, sem veto.
+    // (2) 'proof' como OBJETO/array (comprovante estruturado com
+    // endToEndId dentro) era descartado pelo find_deep, que só aceita
+    // escalar — livepix_extract_proof() aceita os dois formatos e
+    // também lê endToEndId/e2eId soltos como comprovante.
     $paid = false;
-    if ($status !== '') $paid = livepix_is_paid_status($status);
-    elseif ($proof !== '') $paid = true; // nº 361: sem status na API v2, o comprovante (proof) É o sinal de pago
-    elseif ($paidAt !== null && $paidAt !== '') $paid = true;
+    if ($status !== '' && livepix_is_paid_status($status)) $paid = true;
+    if ($proof !== '') $paid = true; // nº 361/362: o comprovante (proof) É sinal de pago
+    if ($paidAt !== null && $paidAt !== '') $paid = true;
     $idRaw = livepix_find_deep($j, ['id']);
     $refRaw = livepix_find_deep($j, ['reference', 'external_reference', 'externalReference']);
     return ['id' => $idRaw !== null ? (string)$idRaw : $paymentId, 'amount_cents' => $amtCents,
@@ -1950,9 +2072,9 @@ function activate_paid_order(array $order, string $providerRef, string $source):
 function reconcile_pending_order(array $order): bool {
     if ((string)($order['status'] ?? '') !== 'pending') return (string)($order['status'] ?? '') === 'paid';
     $pid = (string)($order['provider_id'] ?? '');
-    if ($pid === '') return false;
+    if ($pid === '') return reconcile_order_via_orphan($order); // nº 362: sem cobrança guardada, só o casamento órfão pode achar o Pix pago
     $pay = livepix_get_payment($pid);
-    if ($pay === null) return false;
+    if ($pay === null) return reconcile_order_via_orphan($order); // nº 362: consulta direta falhou — tenta a listagem da conta antes de desistir
     // Nº 361: valor só recusa se a API TROUXER um valor e ele divergir —
     // campo ausente não pode mais condenar uma cobrança paga.
     if ($pay['amount_cents'] !== null && (int)$pay['amount_cents'] !== (int)$order['amount_cents']) {
@@ -1973,8 +2095,37 @@ function reconcile_pending_order(array $order): bool {
     }
     // Nº 361: pago pelo formato REAL da API (status pago OU proof —
     // ver livepix_get_payment). Sem um dos dois, nada ativa.
-    if (empty($pay['paid'])) return false;
-    return activate_paid_order($order, $pid, 'reconciliação nº 344/356/361');
+    if (!empty($pay['paid'])) return activate_paid_order($order, $pid, 'reconciliação nº 344/356/361');
+    // Nº 362: a cobrança DESTE pedido consta não paga, mas o dono
+    // confirmou que o dinheiro CAIU no LivePix — o Pix pode ter sido
+    // pago numa cobrança irmã/órfã que o site não guardou. Última
+    // rede: procurar o pagamento órfão pago de valor exato na conta.
+    return reconcile_order_via_orphan($order);
+}
+// Nº 362: casamento órfão da ASSINATURA — pagamento pago no LivePix,
+// valor exato do pedido, ainda não consumido por nenhum outro pedido,
+// candidato ÚNICO na listagem da conta. Achou: amarra o id órfão a
+// ESTE pedido (provider_id/provider_ref) e ativa pelos 30 dias do
+// plano, pelo caminho único de ativação (idempotente).
+function reconcile_order_via_orphan(array $order): bool {
+    try {
+        $orphan = livepix_find_orphan_payment((int)$order['amount_cents'], (int)($order['created_at'] ?? 0), (string)($order['provider_id'] ?? ''));
+        if (!$orphan) return false;
+        db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")
+            ->execute([$orphan['id'], (int)$order['id']]);
+        pay_log('nº 362: pagamento órfão ' . $orphan['id'] . ' casado com o pedido ' . $order['uniq'] . ' (valor exato, pago no LivePix, não consumido) — liberando');
+        return activate_paid_order($order, $orphan['id'], 'casamento órfão nº 362');
+    } catch (Throwable $ex) { return false; }
+}
+function reconcile_exclusive_via_orphan(array $buy): bool {
+    try {
+        $orphan = livepix_find_orphan_payment((int)$buy['amount_cents'], (int)($buy['created_at'] ?? 0), (string)($buy['provider_id'] ?? ''));
+        if (!$orphan) return false;
+        db()->prepare("UPDATE exclusive_purchases SET provider_id=? WHERE id=? AND status='pending'")
+            ->execute([$orphan['id'], (int)$buy['id']]);
+        pay_log('nº 362: pagamento órfão ' . $orphan['id'] . ' casado com a compra do Exclusivo ' . $buy['uniq'] . ' (valor exato, pago no LivePix, não consumido) — liberando');
+        return activate_paid_exclusive($buy, $orphan['id'], 'casamento órfão nº 362');
+    } catch (Throwable $ex) { return false; }
 }
 // ---------- Nº 345 (dono, 27/12): VENDIDO HOJE = LÍQUIDO, COM TESTE ----------
 // (1) LÍQUIDO: o 'Vendido hoje' do admin mostra quanto ficou pro dono,
@@ -2003,9 +2154,9 @@ function activate_paid_exclusive(array $buy, string $providerRef, string $source
 function reconcile_pending_exclusive(array $buy): bool {
     if ((string)($buy['status'] ?? '') !== 'pending') return (string)($buy['status'] ?? '') === 'paid';
     $pid = (string)($buy['provider_id'] ?? '');
-    if ($pid === '') return false;
+    if ($pid === '') return reconcile_exclusive_via_orphan($buy); // nº 362
     $pay = livepix_get_payment($pid);
-    if ($pay === null) return false;
+    if ($pay === null) return reconcile_exclusive_via_orphan($buy); // nº 362
     // Nº 361: idem assinatura — valor só recusa se vier e divergir;
     // reference do LivePix (= provider_id) não é a uniq da compra.
     if ($pay['amount_cents'] !== null && (int)$pay['amount_cents'] !== (int)$buy['amount_cents']) {
@@ -2018,15 +2169,18 @@ function reconcile_pending_exclusive(array $buy): bool {
         pay_log('nº 361: reconciliação do Exclusivo recusada — reference da cobrança ' . $pid . ' (' . $ref . ') é de outra compra, não da ' . ($buy['uniq'] ?? '?'));
         return false;
     }
-    if (empty($pay['paid'])) return false; // nº 361: pago = status pago OU proof (formato real da API)
-    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345/356/361');
+    if (!empty($pay['paid'])) return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345/356/361');
+    return reconcile_exclusive_via_orphan($buy); // nº 362: idem assinatura — Pix pago pode estar numa cobrança órfã
 }
 function reconcile_recent_pending_sales(): void {
     try {
         $since = time() - 7 * 86400;
-        $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND provider_id<>'' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        // Nº 362: SEM o filtro provider_id<>'' — pedido sem cobrança
+        // guardada também entra, porque é justamente ele que o
+        // casamento órfão precisa alcançar.
+        $pend = db()->query("SELECT * FROM orders WHERE status='pending' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
         foreach ($pend as $po) reconcile_pending_order($po);
-        $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND provider_id<>'' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+        $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND created_at>$since ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
         foreach ($pendX as $px) reconcile_pending_exclusive($px);
     } catch (Throwable $ex) {}
 }

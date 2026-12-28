@@ -218,5 +218,41 @@ if ($order) {
     }
     http_response_code(200); exit('ok');
 }
+// Nº 362 (dono, 28/12): NENHUM casamento acima, mas o Pix PODE estar
+// pago de verdade no LivePix (o dono confirmou: o dinheiro caiu lá).
+// Antes este ponto era o fim da linha: 202 e nada liberava — era aqui
+// que o pagamento confirmado morria quando o id/reference do evento
+// não era o provider_id/uniq de nenhum pedido (cobrança irmã, cobrança
+// descartada na troca de preço, página de pagamento paralela).
+// Agora: confirma ESTE pagamento na API oficial (fonte da verdade —
+// nada ativa pelo payload cru); pago + valor exato + ainda não
+// consumido + EXATAMENTE UM pedido/compra pendente daquele valor nos
+// últimos 7 dias = casa com esse pendente e libera pelo caminho
+// único de ativação. Mais de um candidato = ambíguo: registra e não
+// libera pra pessoa errada.
+if ($providerRef !== '' && !livepix_payment_already_used($providerRef)) {
+    $pay362 = livepix_get_payment($providerRef);
+    if ($pay362 !== null && !empty($pay362['paid']) && $pay362['amount_cents'] !== null) {
+        $amt362 = (int)$pay362['amount_cents'];
+        $since362 = time() - 7 * 86400;
+        $st = db()->prepare("SELECT * FROM orders WHERE status='pending' AND amount_cents=? AND created_at>? ORDER BY id DESC LIMIT 5");
+        $st->execute([$amt362, $since362]); $candsO = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE status='pending' AND amount_cents=? AND created_at>? ORDER BY id DESC LIMIT 5");
+        $st->execute([$amt362, $since362]); $candsX = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (count($candsO) + count($candsX) === 1) {
+            if ($candsO) {
+                db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")->execute([$providerRef, (int)$candsO[0]['id']]);
+                pay_log('nº 362: webhook órfão — pagamento ' . $providerRef . ' pago no LivePix casado com o pedido pendente único ' . $candsO[0]['uniq'] . ' (valor exato ' . $amt362 . ') — liberando');
+                activate_paid_order($candsO[0], $providerRef, 'webhook órfão nº 362');
+                http_response_code(200); exit('ok');
+            }
+            db()->prepare("UPDATE exclusive_purchases SET provider_id=? WHERE id=? AND status='pending'")->execute([$providerRef, (int)$candsX[0]['id']]);
+            pay_log('nº 362: webhook órfão — pagamento ' . $providerRef . ' pago no LivePix casado com a compra pendente única ' . $candsX[0]['uniq'] . ' (valor exato ' . $amt362 . ') — liberando');
+            activate_paid_exclusive($candsX[0], $providerRef, 'webhook órfão nº 362');
+            http_response_code(200); exit('ok');
+        }
+        if (count($candsO) + count($candsX) > 1) pay_log('nº 362: webhook órfão ambíguo — pagamento ' . $providerRef . ' (' . $amt362 . ' centavos) tem ' . (count($candsO) + count($candsX)) . ' pendentes do mesmo valor; nenhum liberado pra não liberar pra pessoa errada');
+    }
+}
 pay_log('webhook sem cobrança/pedido correspondente (nº 319: nada liberado): ' . substr($flat, 0, 200));
 http_response_code(202); exit('received');
