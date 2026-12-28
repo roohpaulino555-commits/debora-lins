@@ -2069,6 +2069,88 @@ function livepix_get_payment(string $paymentId): ?array {
         'reference' => $refRaw !== null ? (string)$refRaw : '',
         'status' => $status, 'proof' => $proof, 'paid' => $paid];
 }
+// ---------- Nº 364 (dono, 28/12): DIAGNÓSTICO + LIBERAÇÃO MANUAL ----------
+// Diagnóstico cru de UMA cobrança na API: registra no pay_log a
+// resposta EXATA da API (HTTP + corpo, truncado) e a leitura dela
+// (valor/status/proof/pago/reference) — é a prova que faltava nos
+// nº 361/362, que só registravam a conclusão, nunca a resposta.
+function livepix_diagnose_payment(string $paymentId, string $uniqForLog = ''): ?array {
+    $tok = livepix_access_token();
+    if (!$tok || $paymentId === '') { pay_log('nº 364 diagnóstico: sem token do LivePix pra consultar a cobrança ' . $paymentId . ' do pedido ' . $uniqForLog . ' — credenciais ausentes/recusadas; ver tentativas de token acima no registro'); return null; }
+    [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId), ['Authorization: Bearer ' . $tok], null);
+    if ($code === 401 || $code === 403) {
+        $tok = livepix_access_token(true);
+        if ($tok) [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId), ['Authorization: Bearer ' . $tok], null);
+    }
+    pay_log('nº 364 diagnóstico API LivePix GET /v2/payments/' . $paymentId . ' (pedido ' . $uniqForLog . ') HTTP ' . $code . ' resposta exata: ' . substr((string)$res, 0, 600));
+    if (!($code >= 200 && $code < 300)) return null;
+    $j = json_decode((string)$res, true) ?: [];
+    if (!$j) return null;
+    $amtRaw = livepix_find_deep($j, ['amount', 'value', 'price', 'total']);
+    $status = strtolower(trim((string)(livepix_find_deep($j, ['status', 'payment_status', 'state']) ?? '')));
+    $proof = livepix_extract_proof($j);
+    $paidAt = livepix_find_deep($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at', 'settledAt']);
+    $paid = ($status !== '' && livepix_is_paid_status($status)) || $proof !== '' || ($paidAt !== null && $paidAt !== '');
+    $refRaw = livepix_find_deep($j, ['reference', 'external_reference', 'externalReference']);
+    $out = ['id' => $paymentId, 'amount_cents' => $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null,
+        'reference' => $refRaw !== null ? (string)$refRaw : '', 'status' => $status, 'proof' => $proof, 'paid' => $paid];
+    pay_log('nº 364 diagnóstico lido: cobrança ' . $paymentId . ' amount_cents=' . var_export($out['amount_cents'], true) . ' status="' . $status . '" proof_presente=' . ($proof !== '' ? 'sim' : 'nao') . ' paid=' . ($paid ? 'sim' : 'nao') . ' reference="' . $out['reference'] . '"');
+    return $out;
+}
+// Nº 364: quantos pedidos/compras PENDENTES do MESMO valor existem
+// (janela de 7 dias) — é esta contagem que torna o casamento órfão
+// AMBÍGUO entre contas diferentes.
+function pending_same_amount_364(int $amountCents): array {
+    $since = time() - 7 * 86400;
+    $st = db()->prepare("SELECT uniq FROM orders WHERE status='pending' AND amount_cents=? AND created_at>? ORDER BY id DESC LIMIT 10");
+    $st->execute([$amountCents, $since]); $o = $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $st = db()->prepare("SELECT uniq FROM exclusive_purchases WHERE status='pending' AND amount_cents=? AND created_at>? ORDER BY id DESC LIMIT 10");
+    $st->execute([$amountCents, $since]); $x = $st->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    return ['orders' => $o, 'exclusive' => $x, 'total' => count($o) + count($x)];
+}
+// Nº 364: RECONCILIAÇÃO MANUAL desta compra, disparada SÓ pelo dono
+// no admin, no pedido EXATO que ele escolheu — a escolha dele no
+// admin é o que resolve a ambiguidade de pendentes (o automático
+// nunca escolhe entre contas). Passos, todos no pay_log:
+// (1) diagnostica a cobrança guardada neste pedido (resposta exata);
+// pago + valor exato nela = libera por ela.
+// (2) senão, lista os pagamentos recentes da conta: pagos, valor
+// exato, ainda NÃO consumidos; havendo candidatos, amarra o MAIS
+// ANTIGO não consumido a ESTE pedido e libera os dias do plano
+// nesta conta (cada pagamento só é consumido uma vez).
+function manual_reconcile_order364(array $order): array {
+    if ((string)($order['status'] ?? '') === 'paid') return [true, 'Este pedido já está pago e liberado.'];
+    $amt = (int)$order['amount_cents'];
+    $pend = pending_same_amount_364($amt);
+    pay_log('nº 364 manual: pedido ' . $order['uniq'] . ' (' . $amt . ' centavos) — pendentes do mesmo valor nos últimos 7 dias: ' . $pend['total'] . ' (pedidos: ' . implode(',', $pend['orders']) . '; exclusivo: ' . implode(',', $pend['exclusive']) . '). ' . ($pend['total'] > 1 ? 'AMBIGUIDADE CONFIRMADA: com mais de um pendente do mesmo valor, o casamento órfão automático (webhook nº 362) recusa liberar pra não liberar pra pessoa errada — por isso a compra paga não reconciliou sozinha. A liberação manual do dono neste pedido resolve a ambiguidade.' : 'Sem ambiguidade de pendentes.'));
+    $pid = (string)($order['provider_id'] ?? '');
+    if ($pid !== '') {
+        $diag = livepix_diagnose_payment($pid, (string)$order['uniq']);
+        if ($diag !== null && !empty($diag['paid'])) {
+            if ($diag['amount_cents'] !== null && (int)$diag['amount_cents'] !== $amt) {
+                pay_log('nº 364 manual recusado: valor da cobrança ' . $pid . ' (' . $diag['amount_cents'] . ') difere do pedido ' . $order['uniq'] . ' (' . $amt . ')');
+                return [false, 'A cobrança deste pedido tem outro valor na API — nada liberado. Detalhe exato no Registro de pagamentos.'];
+            }
+            return activate_paid_order($order, $pid, 'reconciliação MANUAL nº 364 (cobrança do pedido)') ? [true, 'Liberado: a API confirmou a cobrança deste pedido como paga.'] : [false, 'Falha ao ativar — ver Registro de pagamentos.'];
+        }
+        pay_log('nº 364 manual: cobrança guardada ' . $pid . ' não consta paga na API — procurando pagamento órfão pago de valor exato na conta');
+    }
+    $cands = [];
+    foreach (livepix_list_recent_payments(50) as $p) {
+        if (empty($p['paid'])) continue;
+        if ($p['amount_cents'] === null || (int)$p['amount_cents'] !== $amt) continue;
+        if ($p['id'] === '' || livepix_payment_already_used($p['id'])) continue;
+        $cands[] = $p;
+    }
+    pay_log('nº 364 manual: pagamentos pagos NÃO consumidos de ' . $amt . ' centavos na conta do LivePix: ' . count($cands) . ($cands ? ' (' . implode(',', array_column($cands, 'id')) . ')' : ''));
+    if (!$cands) { pay_log('nº 364 manual: nenhum pagamento pago de valor exato disponível pra casar com o pedido ' . $order['uniq'] . ' — nada liberado'); return [false, 'Nenhum pagamento pago de valor exato foi encontrado na conta do LivePix pra este pedido. A resposta exata da API está no Registro de pagamentos.']; }
+    usort($cands, fn($a, $b) => ((int)($a['created_ts'] ?? 0)) <=> ((int)($b['created_ts'] ?? 0)));
+    $chosen = $cands[0];
+    if (count($cands) > 1) pay_log('nº 364 manual: ' . count($cands) . ' pagamentos órfãos pagos do mesmo valor — o dono escolheu ESTE pedido no admin, então o mais antigo não consumido (' . $chosen['id'] . ') foi amarrado a ele; os demais seguem disponíveis pros outros pendentes, um por pedido');
+    db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")->execute([$chosen['id'], (int)$order['id']]);
+    pay_log('nº 364 manual: pagamento ' . $chosen['id'] . ' casado com o pedido ' . $order['uniq'] . ' por decisão do dono no admin — liberando os dias do plano nesta conta');
+    return activate_paid_order($order, $chosen['id'], 'reconciliação MANUAL nº 364 pelo dono no admin') ? [true, 'Liberado manualmente: pagamento ' . $chosen['id'] . ' casado com este pedido e acesso ativado nesta conta.'] : [false, 'Falha ao ativar — ver Registro de pagamentos.'];
+}
 // ---------- Nº 344 (dono, 27/12): TODA assinatura concluída APARECE no admin ----------
 // Regra firme: pagamento confirmado => pedido 'paid' + users.sub_until
 // atualizado => a pessoa aparece na área de assinantes do admin com
@@ -2140,6 +2222,14 @@ function reconcile_pending_order(array $order): bool {
 // plano, pelo caminho único de ativação (idempotente).
 function reconcile_order_via_orphan(array $order): bool {
     try {
+        // Nº 364: pagamento ÓRFÃO não traz conta nenhuma — se houver
+        // OUTRO pendente do mesmo valor, o automático NÃO escolhe
+        // entre contas (era a ambiguidade que travava a compra paga
+        // do dono entre os vários testes de R$ 19,90): registra os
+        // candidatos e só a liberação MANUAL do dono no admin, no
+        // pedido exato, resolve (manual_reconcile_order364).
+        $pend364 = pending_same_amount_364((int)$order['amount_cents']);
+        if ($pend364['total'] > 1) { pay_log('nº 364: casamento órfão automático NÃO liberou o pedido ' . ($order['uniq'] ?? '?') . ' — ambiguidade de pendentes: ' . $pend364['total'] . ' pendentes de ' . (int)$order['amount_cents'] . ' centavos nos últimos 7 dias (pedidos: ' . implode(',', $pend364['orders']) . '; exclusivo: ' . implode(',', $pend364['exclusive']) . '); liberação só manual no admin, no pedido certo'); return false; }
         $orphan = livepix_find_orphan_payment((int)$order['amount_cents'], (int)($order['created_at'] ?? 0), (string)($order['provider_id'] ?? ''));
         if (!$orphan) return false;
         db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")

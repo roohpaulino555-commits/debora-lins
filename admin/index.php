@@ -463,6 +463,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         set_setting('chat_enabled', !empty($_POST['chat_enabled']) ? '1' : '0');
         set_setting('chat_tone', in_array($_POST['chat_tone'] ?? '', ['provocante', 'carinhosa', 'direta'], true) ? $_POST['chat_tone'] : 'provocante');
         $msg = 'Configurações salvas.';
+    } elseif ($a === 'manual_reconcile364') {
+        // Nº 364: liberação MANUAL desta compra pelo dono — diagnostica
+        // a cobrança na API (resposta exata no Registro), confirma a
+        // ambiguidade de pendentes e, havendo pagamento pago de valor
+        // exato, casa com ESTE pedido e libera os dias nesta conta.
+        $oid364 = (int)($_POST['order_id'] ?? 0);
+        $st364 = db()->prepare("SELECT * FROM orders WHERE id=?"); $st364->execute([$oid364]);
+        $ord364 = $st364->fetch(PDO::FETCH_ASSOC);
+        if (!$ord364) $errMsg = 'Pedido não encontrado pra liberação manual (nº 364).';
+        elseif ((string)$ord364['status'] === 'paid') $msg = 'Esse pedido já está pago e liberado (nº 364).';
+        else { [$ok364, $m364] = manual_reconcile_order364($ord364); if ($ok364) $msg = $m364; else $errMsg = $m364; }
     } elseif ($a === 'livepix_test') {
         // Nº 327 (dono, 27/12): TESTE REAL de geração de cobrança logo
         // depois de salvar as chaves — cria uma cobrança de R$ 1,00 pela
@@ -504,7 +515,8 @@ $testAccounts = db()->query("SELECT * FROM users WHERE COALESCE(is_test,0)=1 OR 
 $revenue = (int)db()->query("SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND COALESCE(u.is_test,0)=0 AND u.phone<>'85991886568'")->fetchColumn();
 $plans = db()->query("SELECT * FROM plans ORDER BY days")->fetchAll(PDO::FETCH_ASSOC);
 $posts = db()->query("SELECT * FROM posts ORDER BY created_at DESC")->fetchAll(PDO::FETCH_ASSOC);
-$logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+$logs = db()->query("SELECT * FROM pay_log ORDER BY id DESC LIMIT 40")->fetchAll(PDO::FETCH_ASSOC);
+$pending364 = db()->query("SELECT o.*, u.phone FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='pending' AND o.created_at > " . (time() - 7 * 86400) . " ORDER BY o.id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
 // Nº 328: CONVERSAS SEPARADAS POR APARELHO/PESSOA — cada conta
 // (user_id) é UMA conversa e cada visitante sem conta é UMA conversa
 // por APARELHO (guest_key, a chave daquele navegador/aparelho). Nada
@@ -1260,6 +1272,11 @@ echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">
    . '<label>Tom do bate-papo<select name="chat_tone"><option value="provocante">Provocante</option><option value="carinhosa">Carinhosa</option><option value="direta">Direta</option></select></label>'
    . '<button class="a296-bigbtn">Salvar configurações</button></form>'
    . '<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="livepix_test"><button class="a296-bigbtn" type="submit">Testar cobrança do LivePix (R$ 1,00)</button><p class="hint">Depois de salvar as chaves, clique aqui: o site gera uma cobrança de teste de R$ 1,00 com as chaves salvas, só pra provar que a geração funciona com o valor certo. Essa cobrança de teste não é de nenhum cliente, não entra em nenhum pedido e não libera acesso pra ninguém.</p></form></div>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Pedidos pendentes — diagnóstico e liberação manual (nº 364)</h2></div>'
+   . '<p class="hint">Se um Pix foi pago e não liberou: com vários pendentes do mesmo valor, o automático não escolhe entre contas (ambiguidade). Toque em liberar no pedido CERTO: o site consulta a API do LivePix na hora, grava a resposta exata no Registro abaixo e, confirmado o pagamento de valor exato, libera os dias do plano na conta daquele pedido.</p>';
+foreach ($pending364 as $po364) echo '<form method="post" style="margin:8px 0"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="manual_reconcile364"><input type="hidden" name="order_id" value="' . (int)$po364['id'] . '"><p><strong>' . e($po364['uniq']) . '</strong> · ' . e($po364['phone']) . ' · ' . e(money((int)$po364['amount_cents'])) . ' · ' . date('d/m H:i', (int)$po364['created_at']) . ($po364['provider_id'] ? ' · cobrança ' . e($po364['provider_id']) : ' · sem cobrança guardada') . ' <button type="submit">Diagnosticar e liberar manualmente</button></p></form>';
+if (!$pending364) echo '<p>Nenhum pedido pendente nos últimos 7 dias.</p>';
+echo '</div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Registro de pagamentos</h2></div>';
 foreach ($logs as $l) echo '<p>' . e($l['msg']) . ' <small>' . date('d/m H:i', (int)$l['created_at']) . '</small></p>';
 if (!$logs) echo '<p>Nenhum registro ainda.</p>';
