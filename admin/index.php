@@ -320,6 +320,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
             if ($has2) $savePrevSlot('chat_preview2_file', 'preview2_file', 'preview2_post_id', 'chatprev2', 'Prévia 2');
             if (!$has1 && !$has2) $errMsg = 'Escolha pelo menos uma foto: envie um arquivo novo ou selecione uma foto já publicada (Prévia 1 e/ou Prévia 2).';
         }
+    } elseif ($a === 'funnel_page_photos') {
+        // Nº 357 (dono, 28/12): PÁGINAS DE FUNIL — fotos da Página
+        // Presentinho (presentinho.php, link que ele manda no
+        // Messenger). Duas fotos da isca, campos independentes
+        // (settings presentinho_foto1 / presentinho_foto2, arquivos em
+        // uploads/ como capa/avatar — fora do deploy). Mesmo cuidado do
+        // nº 316: nome único por salvamento, só troca o setting depois
+        // de conferir que o arquivo novo EXISTE, e só apaga o antigo se
+        // for outro arquivo deste mesmo prefixo.
+        $saveGiftSlot = function (string $settingKey, string $fileField, string $prefix, string $label) use (&$msg, &$errMsg): void {
+            $oldGift = trim(setting($settingKey, ''));
+            if (!isset($_FILES[$fileField]) || (int)($_FILES[$fileField]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return;
+            if (!is_dir(__DIR__ . '/../uploads')) mkdir(__DIR__ . '/../uploads', 0775, true);
+            [$saved, $serr] = save_uploaded_image($_FILES[$fileField], __DIR__ . '/../uploads/' . $prefix . '-' . time() . '-' . bin2hex(random_bytes(3)), 900, 1200);
+            if ($saved && is_file(__DIR__ . '/../uploads/' . basename($saved))) {
+                set_setting($settingKey, $saved);
+                if ($oldGift !== '' && basename($oldGift) !== basename($saved) && str_starts_with(basename($oldGift), $prefix . '-')) @unlink(__DIR__ . '/../uploads/' . basename($oldGift));
+                $msg = trim($msg . ' ' . $label . ' do Presentinho salva. Já é essa foto que a página mostra.');
+            } else $errMsg = trim($errMsg . ' ' . ($saved ? $label . ': a foto foi enviada, mas não ficou salva no servidor. Tente de novo.' : $label . ': ' . $serr));
+        };
+        if (!empty($_POST['remove_foto1']) || !empty($_POST['remove_foto2'])) {
+            $rk357 = !empty($_POST['remove_foto1']) ? 'presentinho_foto1' : 'presentinho_foto2';
+            $rp357 = !empty($_POST['remove_foto1']) ? 'presentinho1' : 'presentinho2';
+            $rl357 = !empty($_POST['remove_foto1']) ? 'Foto 1' : 'Foto 2';
+            $oldGift = trim(setting($rk357, ''));
+            if ($oldGift !== '' && str_starts_with(basename($oldGift), $rp357 . '-')) @unlink(__DIR__ . '/../uploads/' . basename($oldGift));
+            set_setting($rk357, '');
+            $msg = $rl357 . ' do Presentinho removida. A página mostra o espaço vazio naquela foto até você definir outra.';
+        } else {
+            $hasG1 = isset($_FILES['gift_foto1']) && (int)($_FILES['gift_foto1']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            $hasG2 = isset($_FILES['gift_foto2']) && (int)($_FILES['gift_foto2']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            if ($hasG1) $saveGiftSlot('presentinho_foto1', 'gift_foto1', 'presentinho1', 'Foto 1');
+            if ($hasG2) $saveGiftSlot('presentinho_foto2', 'gift_foto2', 'presentinho2', 'Foto 2');
+            if (!$hasG1 && !$hasG2) $errMsg = 'Escolha pelo menos uma foto do Presentinho: envie a Foto 1 e/ou a Foto 2.';
+        }
     } elseif ($a === 'teach') {
         // Nº 328: ENSINAR — o dono escreve, o sistema ANALISA
         // (chat_teach_analyze: categoria, tipo, gatilhos e regra) e
@@ -600,6 +635,8 @@ $iHome = $ic('<path d="M3.5 10.8L12 3.8l8.5 7V20a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6h-
 $iImg = $ic('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5.2-5.2a1.8 1.8 0 0 1 2.6 0L17 18"/>', 21);
 $iPeople = $ic('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="9.5" r="2.6"/><path d="M15.5 15.2c2.3.2 4.3 1.6 5 4.3"/>', 21);
 $iPerson = $ic('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4"/>', 21);
+$iPage = $ic('<path d="M6 3.5h8L19 8.5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6 3.5z"/><path d="M13.5 3.5v5.5H19" stroke-width="1.6"/><path d="M8.5 13h7M8.5 16.5h7" stroke-width="1.6"/>', 21);
+$iGift = $ic('<rect x="4" y="10" width="16" height="10" rx="1.6"/><rect x="3" y="6.8" width="18" height="3.6" rx="1.4"/><path d="M12 6.8v13.2M12 6.8c-2 0-4.4-.9-4.4-2.5 0-1.4 1.4-2.1 2.4-1.6 1.2.6 2 2.3 2 4.1zm0 0c2 0 4.4-.9 4.4-2.5 0-1.4-1.4-2.1-2.4-1.6-1.2.6-2 2.3-2 4.1z" stroke-width="1.5"/>', 21);
 $iGear = $ic('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8l1.2 2.7 2.9-.7 1 2.8 2.9.8-.7 2.9 2.2 2-2.2 2 .7 2.9-2.9.8-1 2.8-2.9-.7L12 21.2l-1.2-2.7-2.9.7-1-2.8-2.9-.8.7-2.9-2.2-2 2.2-2L4 5.8l2.9-.8 1-2.8 2.9.7z" stroke-width="1.4"/>', 21);
 $iBell = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#e3006a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.5v-5a6 6 0 0 1 12 0v5l1.2 2.7a.6.6 0 0 1-.5.8H5.3a.6.6 0 0 1-.5-.8z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>';
 $iMoney = $ic('<rect x="2.8" y="6" width="13" height="12" rx="2"/><circle cx="9.3" cy="12" r="2.6"/><path d="M18.5 9.5h1.2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-1.2"/><path d="M5.8 9.2h.01M12.8 14.8h.01" stroke-width="2.6"/>');
@@ -663,6 +700,7 @@ echo '<nav class="a296-tabs" role="tablist" aria-label="Áreas do admin">'
    . '<button type="button" class="a296-tab" data-atab="conversas">' . $iChatIc . '<span>Conversas</span></button>'
    . '<button type="button" class="a296-tab" data-atab="simulador">' . $iChatIc . '<span>Simulador</span></button>'
    . '<button type="button" class="a296-tab" data-atab="perfil">' . $iPerson . '<span>Perfil</span></button>'
+   . '<button type="button" class="a296-tab" data-atab="paginas">' . $iPage . '<span>Páginas</span></button>'
    . '<button type="button" class="a296-tab" data-atab="config">' . $iGear . '<span>Configurações</span></button></nav>';
 
 // Nº 348 (dono, 27/12): FUNIL DE COMPRAS aprovado — EXATAMENTE como o
@@ -1127,6 +1165,47 @@ echo '</div>'
    . '<button class="a296-bigbtn">Ensinar</button></form>'
    . '<p class="hint">Os ensinamentos ativos e o painel da inteligência ficam na aba Conversas — tudo que você ensinar aqui aparece lá também, porque é a mesma inteligência.</p>'
    . '</div></section>';
+
+// ---------- ABA PÁGINAS (nº 357): páginas de funil do site ----------
+// Área própria pra gerenciar as páginas de funil. A primeira é a
+// Página Presentinho: nasce listada aqui, com o link final pra ele
+// mandar no Messenger e os campos das DUAS fotos da isca.
+$gift1 = trim(setting('presentinho_foto1', ''));
+$gift2 = trim(setting('presentinho_foto2', ''));
+$gift1ok = $gift1 !== '' && is_file(__DIR__ . '/../uploads/' . basename($gift1));
+$gift2ok = $gift2 !== '' && is_file(__DIR__ . '/../uploads/' . basename($gift2));
+$giftCount = ($gift1ok ? 1 : 0) + ($gift2ok ? 1 : 0);
+$giftSlot = function (string $title, string $file, bool $ok, string $field) use ($iUpload) {
+    $html = '<div class="a318-slot"><h3 class="a318-slot-t">' . $title . '</h3>';
+    if ($ok) $html .= '<p class="a318-thumb"><img class="admin-preview-img a318-img" src="' . e(site_url('uploads/' . $file)) . '" alt="' . e($title) . ' atual" width="220" height="220" loading="lazy"></p><p class="hint a318-cur">Valendo agora: ' . e($file) . ' — é ESSA foto que a página mostra (borrada até o toque).</p>';
+    elseif ($file !== '') $html .= '<p class="err">A foto salva (' . e($file) . ') não foi encontrada no servidor — a página NÃO consegue mostrar essa foto. Envie de novo no campo abaixo.</p>';
+    else $html .= '<p class="a318-empty">Nenhuma foto definida ainda.</p><p class="hint">Sem essa foto, a página mostra um espaço vazio no lugar dela.</p>';
+    $html .= '<label class="a296-drop"><span class="a296-drop-ico">' . $iUpload . '</span><strong>Enviar / trocar a ' . $title . '</strong><span>Toque para escolher uma imagem</span><input type="file" name="' . $field . '" accept="image/*"></label><p class="a296-rec">Recomendado: foto vertical (retrato)</p></div>';
+    return $html;
+};
+$giftUrl = site_url('presentinho');
+echo '<section data-panel="paginas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPage . '</span><h2>Páginas de funil</h2><span class="a296-pill a296-pill-r">1 página</span></div>'
+   . '<p class="hint">Páginas soltas do site, feitas pra receber quem chega de fora (Messenger, comentários) e levar pro perfil. Gerencie aqui as fotos e pegue o link de cada uma.</p></div>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGift . '</span><h2>Página Presentinho</h2><span class="a296-pill">' . $giftCount . ' de 2 fotos</span></div>'
+   . '<p class="hint">A página abre com “Seu presentinho foi entregue” e as duas fotos borradas. A pessoa toca numa foto pra revelar, tem <strong>30 segundos</strong> pra olhar e as fotos borram e trancam de novo. Embaixo, o botão <strong>“Vem ver tudo agora”</strong> leva pro perfil dela, onde ela assina e paga pelo fluxo normal.</p>'
+   . '<p class="hint"><strong>Link pra mandar no Messenger:</strong></p>'
+   . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="giftLink357" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($giftUrl) . '</code>'
+   . '<button type="button" class="a296-mini" id="giftCopy357">Copiar link</button>'
+   . '<a class="a296-mini" style="text-decoration:none" href="' . e($giftUrl) . '" target="_blank" rel="noopener">Abrir página &rsaquo;</a></p>'
+   . '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_page_photos">'
+   . '<div class="a318-grid">'
+   . $giftSlot('Foto 1 do Presentinho', $gift1, $gift1ok, 'gift_foto1')
+   . $giftSlot('Foto 2 do Presentinho', $gift2, $gift2ok, 'gift_foto2')
+   . '</div><button class="a296-bigbtn">Salvar fotos do Presentinho</button></form>';
+if ($gift1ok || $gift2ok) {
+    echo '<div class="a318-grid a318-removes">';
+    if ($gift1ok) echo '<div class="a318-slot"><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_page_photos"><input type="hidden" name="remove_foto1" value="1"><button class="a318-remove">Remover Foto 1</button></form></div>'; else echo '<div class="a318-slot"></div>';
+    if ($gift2ok) echo '<div class="a318-slot"><form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_page_photos"><input type="hidden" name="remove_foto2" value="1"><button class="a318-remove">Remover Foto 2</button></form></div>';
+    echo '</div>';
+}
+echo '</div>'
+   . '<script>(function(){var b=document.getElementById("giftCopy357"),c=document.getElementById("giftLink357");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script>'
+   . '</section>';
 
 // ---------- ABA PERFIL (mesma identidade) ----------
 $coverF = trim(setting('cover_file', ''));
