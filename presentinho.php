@@ -19,6 +19,12 @@
 // fora do deploy; os originais protegidos ficam em data/media/).
 // Postou foto nova no site, o par atualiza sozinho. No admin, área
 // PÁGINAS, ele só ACOMPANHA o par atual.
+// Nº 383 (dono, 28/12): quando o tempo ACABA e as fotos travam, aparece
+// LOGO ABAIXO DAS FOTOS um botão rosa bem visível 'Ver todas as fotos'
+// (leva pro perfil) e, embaixo dele, a frase 'Seu tempo acabou, clique
+// no botão rosa pra você ver mais fotos da Débora.' Vale tanto no
+// travamento ao vivo (lockAll, JS) quanto ao abrir já trancado
+// (servidor, $giftLocked373). O restante da página segue como estava.
 // Página pública de funil:
 // NÃO passa pelo portão de idade (quem chega do Messenger cai direto
 // no presentinho; o portão 18+ continua na porta do perfil, destino do
@@ -93,6 +99,10 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked
 .p357-more{font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:21px;color:#d6006d;text-align:center;margin:15px 6px 0;line-height:1.3}
 .p357-cta{margin-top:13px;display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(90deg,#d6006d,#f0439a);color:#fff;font-size:21px;font-weight:800;text-decoration:none;border-radius:999px;padding:16px 18px;box-shadow:0 10px 24px rgba(214,0,109,.4)}
 .p357-cta .arr{background:rgba(255,255,255,.28);border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1}
+.p357-expired{display:none;margin-top:14px;text-align:center}
+.p357-expired.show{display:block}
+.p357-expired-btn{display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,#d6006d,#f0439a);color:#fff;font-size:21px;font-weight:800;text-decoration:none;border-radius:999px;padding:16px 18px;box-shadow:0 10px 24px rgba(214,0,109,.45)}
+.p357-expired-txt{font-size:16.5px;color:#4a2436;line-height:1.35;margin:10px 4px 0}
 </style>
 <main class="p357-wrap">
   <div class="p357-head">
@@ -107,6 +117,10 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked
   <div class="p357-photos">
     <?php echo $card($foto1, '1', $fotoV1); ?>
     <?php echo $card($foto2, '2', $fotoV2); ?>
+  </div>
+  <div class="p357-expired<?php echo $giftLocked373 ? ' show' : ''; ?>" id="p357-expired">
+    <a class="p357-expired-btn" data-track="presentinho" href="<?php echo e(site_url('perfil.php')); ?>">Ver todas as fotos</a>
+    <p class="p357-expired-txt">Seu tempo acabou, clique no botão rosa pra você ver mais fotos da Débora.</p>
   </div>
   <div class="p357-clock"><?php echo $clockSvg; ?><p id="p357-clock-txt"><?php if ($giftLocked373) { ?>O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:<?php } else { ?>Depois de abrir, você tem <strong><?php echo $giftSecs373; ?> segundo<?php echo $giftSecs373 === 1 ? '' : 's'; ?></strong> pra olhar<?php } ?></p></div>
   <p class="p357-more">E de onde essas vieram,<br>tem muito mais...</p>
@@ -148,6 +162,7 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked
       var p=c.querySelector('[data-pill-txt]'); if(p)p.textContent='Tempo esgotado';
     });
     if(txt)txt.innerHTML='O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:';
+    var exp=document.getElementById('p357-expired'); if(exp)exp.classList.add('show');
     if(iv)clearInterval(iv);
     if(hb)clearInterval(hb);
   }
