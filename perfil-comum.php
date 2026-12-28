@@ -66,7 +66,7 @@ head($titulo324, $desc324, $path324);
 echo '<main class="profile' . ($sub ? ' profile-sub' : ' profile-visitor') . '">';
 // CAPA do template: degradê rosa com ondas, avatar sobreposto, ações sobre a capa
 echo '<div class="cover' . ($sub ? ' cover-sub' : '') . '"' . ($cover ? ' style="background-image:url(' . e(site_url('uploads/' . $cover)) . ')"' : '') . ' role="img" aria-label="Capa do perfil">';
-if ($sub) echo '<a class="cover-btn cover-back" href="' . e(site_url('')) . '" aria-label="Voltar">' . $icoBack . '</a>';
+if ($sub) echo '<a class="cover-btn cover-back" data-track="nav_postagens" href="' . e(site_url('')) . '\" aria-label="Voltar">' . $icoBack . '</a>';
 echo '<div class="cover-actions">';
 if (!$sub) echo '<button type="button" class="cover-btn" id="shareBtn" aria-label="Compartilhar perfil">' . $icoShare . '</button>';
 echo '<button type="button" class="cover-btn" id="menuBtn" aria-label="Menu do perfil" aria-expanded="false">' . ($sub ? $icoDotsH : $icoDotsV) . '</button>';
@@ -104,9 +104,9 @@ if (!$sub) {
     // botão verde 'Conversar comigo no WhatsApp' VOLTA ao perfil. Quem
     // NÃO é assinante (ou está deslogado) clica e vai pro CHECKOUT
     // (assinar.php) — nunca pro WhatsApp de verdade.
-    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
+    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
        . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
-       . '<a class="btn-chat btn-whatsapp" href="' . e(site_url('assinar.php')) . '">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a></div>';
+       . '<a class="btn-chat btn-whatsapp" data-track="whatsapp" href="' . e(site_url('assinar.php')) . '">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a></div>';
 } else {
     // ASSINANTE — nº 367: assinante ATIVO clica no botão do WhatsApp e
     // abre o WhatsApp dela de verdade (wa.me). O destino vem do admin
@@ -117,7 +117,7 @@ if (!$sub) {
     if ($waLink367 !== '' && !preg_match('#^https?://#i', $waLink367) && stripos($waLink367, 'wa.me/') === 0) $waLink367 = 'https://' . $waLink367;
     if (!preg_match('#^https?://(wa\.me|api\.whatsapp\.com)/#i', $waLink367)) $waLink367 = '';
     echo '<div class="cta-stack">';
-    if ($waLink367 !== '') echo '<a class="btn-chat btn-whatsapp" href="' . e($waLink367) . '" target="_blank" rel="noopener">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a>';
+    if ($waLink367 !== '') echo '<a class="btn-chat btn-whatsapp" data-track="whatsapp" href="' . e($waLink367) . '" target="_blank" rel="noopener">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a>';
     else echo '<button type="button" class="btn-chat btn-whatsapp" aria-disabled="true">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</button>';
     echo '</div>';
     // Nº 313: as abas Fotos/Vídeos do assinante passam a viver DENTRO da
@@ -131,9 +131,9 @@ if (!$sub) {
 // (perfil-rodape.php) continua como está.
 $abaTop375 = $paginaAtual ?? 'postagens';
 echo '<nav class="bottomtabs toptabs" aria-label="Navegação do perfil">'
-   . '<a' . ($abaTop375 === 'postagens' ? ' class="on"' : '') . ' href="' . e(site_url('')) . '"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span>' . ($abaTop375 === 'postagens' ? '<span class="bt-dot"></span>' : '') . '</a>'
-   . '<a' . ($abaTop375 === 'midias' ? ' class="on"' : '') . ' href="' . e(site_url('midias.php')) . '"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaTop375 === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
-   . '<a' . ($abaTop375 === 'exclusivo' ? ' class="on"' : '') . ' href="' . e(site_url('exclusivo-lista.php')) . '"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaTop375 === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaTop375 === 'postagens' ? ' class="on"' : '') . ' data-track="nav_postagens" href="' . e(site_url('')) . '\"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span>' . ($abaTop375 === 'postagens' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaTop375 === 'midias' ? ' class="on"' : '') . ' data-track="nav_midias" href="' . e(site_url('midias.php')) . '\"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaTop375 === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaTop375 === 'exclusivo' ? ' class="on"' : '') . ' data-track="nav_exclusivo" href="' . e(site_url('exclusivo-lista.php')) . '\"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaTop375 === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
    . '</nav>';
 $renderPost313 = function ($p) use ($sub, $icoLock, $icoPlay) {
     // Visitante: mídia TODA borrada, cadeado circular no canto (mockup).

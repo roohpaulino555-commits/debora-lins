@@ -155,6 +155,13 @@ function db(): PDO {
     // mesma chave das visitas (dl_vid), pra etapa 2 contar PESSOAS.
     $pdo->exec("CREATE TABLE IF NOT EXISTS site_checkout_days (
         day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY (day, visitor))");
+    // Nº 377 (dono, 28/12): ENGAJAMENTO COMPLETO — contadores por dia e
+    // por chave (k): 'view:<pagina>' (toda visualização de página, sem
+    // dedup), 'entry' (entrada de verdade: primeira página de uma visita,
+    // visita nova = 30 min sem atividade), 'imp:<onde>' (impressões de
+    // publicação exibida) e 'click:<botao>' (cada clique, sem dedup).
+    $pdo->exec("CREATE TABLE IF NOT EXISTS site_engagement (
+        day TEXT NOT NULL, k TEXT NOT NULL, n INTEGER DEFAULT 0, PRIMARY KEY (day, k))");
     // Nº 373 (dono, 28/12): PRESENTINHO — 30 segundos POR APARELHO no
     // total, guardados NO SISTEMA (nesta tabela, no banco do servidor),
     // NÃO por abertura da página: reabrir o link NÃO zera. A chave do
@@ -750,6 +757,100 @@ function track_buy_click(): void {
         db()->prepare("INSERT INTO site_stats (day, visits, buy_clicks) VALUES (?,0,1) ON CONFLICT(day) DO UPDATE SET buy_clicks=buy_clicks+1")->execute([date('Y-m-d')]);
     } catch (Throwable $ex) {}
 }
+// ---------- Nº 377: ENGAJAMENTO COMPLETO + correção da subcontagem ----------
+// O que estava sendo PERDIDO antes do nº 377 (investigado a pedido do dono):
+// (1) O PORTÃO DE IDADE (idade.php) não contava NADA: toda primeira
+//     entrada do site passava por ele invisível, e quem desistia no
+//     portão nunca aparecia no admin.
+// (2) A "visita" era 1 por pessoa por DIA pro site inteiro: quem voltava
+//     5x no dia, ou abria 6 páginas, contava 1 só. O painel da hospedagem
+//     mostrava bem mais porque conta cada pedido (páginas, arquivos e
+//     até robôs/prévias de link) — os dois números nunca iam bater.
+// (3) Páginas SEM nenhum rastreio: entrar, confirmar pagamento, conta,
+//     mídia e as institucionais não contavam visita nenhuma.
+// (4) Clique só existia pro botão de comprar (data-buy): WhatsApp,
+//     Assinar como intenção separada, "Vem ver tudo" do Presentinho,
+//     navegação Postagens/Mídias/Exclusivo e o "Sim, tenho 18 anos"
+//     não contavam.
+// Correção: TODA página pública chama track_page('<pagina>'), que conta
+// (a) a VISUALIZAÇÃO (toda abertura, sem dedup), (b) a ENTRADA quando é
+// a primeira página de uma visita (cookie dl_last: 30 min sem atividade
+// = visita nova) e (c) mantém a visita única/dia legada (nº 305) pros
+// cartões antigos. Impressões de publicação: track_impressions().
+// Cliques: qualquer elemento com data-track="nome" (ou data-buy) vai
+// por beacon/fetch keepalive pra track.php?kind=<nome> (lista fechada).
+function eng_bump(string $k, int $n = 1): void {
+    if ($n <= 0) return;
+    try {
+        db()->prepare("INSERT INTO site_engagement (day, k, n) VALUES (?,?,?) ON CONFLICT(day,k) DO UPDATE SET n=n+excluded.n")
+            ->execute([date('Y-m-d'), $k, $n]);
+    } catch (Throwable $ex) {}
+}
+function eng_stats_blocked(): bool {
+    if (stats_is_bot()) return true;
+    try { $u = current_user(); if ($u && (is_owner($u) || is_owner_test($u))) return true; } catch (Throwable $ex) {}
+    return false;
+}
+function track_page(string $page): void {
+    try {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || eng_stats_blocked()) return;
+        eng_bump('view:' . $page);
+        eng_bump('view:all');
+        // Entrada = primeira página de uma visita nova (30 min parado).
+        $last = (int)($_COOKIE['dl_last'] ?? 0);
+        $now = time();
+        if ($last <= 0 || ($now - $last) > 1800) {
+            eng_bump('entry:' . $page);
+            eng_bump('entry:all');
+        }
+        if (!headers_sent() && PHP_SAPI !== 'cli') {
+            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+            setcookie('dl_last', (string)$now, ['expires' => $now + 60*60*24*365, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        }
+        $_COOKIE['dl_last'] = (string)$now;
+    } catch (Throwable $ex) {}
+}
+function track_impressions(string $where, int $n): void {
+    if ($n <= 0 || eng_stats_blocked()) return;
+    eng_bump('imp:' . $where, $n);
+    eng_bump('imp:all', $n);
+}
+// Cliques nomeados (nº 377): lista FECHADA de botões que o admin mostra.
+// 'buy' mantém o contador legado do nº 305 (site_stats.buy_clicks).
+function track_click_kind(string $kind): void {
+    $allowed = ['buy', 'assinar', 'whatsapp', 'presentinho', 'revelar', 'nav_postagens', 'nav_midias', 'nav_exclusivo', 'entrar', 'idade_sim', 'ver_perfil'];
+    if (!in_array($kind, $allowed, true)) return;
+    try {
+        if (eng_stats_blocked()) return;
+        eng_bump('click:' . $kind);
+        eng_bump('click:all');
+        if ($kind === 'buy') track_buy_click();
+    } catch (Throwable $ex) {}
+}
+function engagement_numbers(): array {
+    $today = date('Y-m-d');
+    $out = [];
+    $keys = ['entry:all', 'view:all', 'imp:all', 'click:all', 'click:assinar', 'click:whatsapp', 'click:buy',
+             'click:presentinho', 'click:revelar', 'click:entrar', 'click:idade_sim', 'click:nav_postagens', 'click:nav_midias', 'click:nav_exclusivo'];
+    $q = db()->prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN n ELSE 0 END),0) AS t, COALESCE(SUM(n),0) AS tot FROM site_engagement WHERE k=?");
+    foreach ($keys as $k) {
+        $q->execute([$today, $k]);
+        $r = $q->fetch(PDO::FETCH_ASSOC) ?: ['t' => 0, 'tot' => 0];
+        $name = str_replace([':', '-'], '_', $k);
+        $out['eng_' . $name . '_today'] = (int)$r['t'];
+        $out['eng_' . $name . '_total'] = (int)$r['tot'];
+    }
+    // Visualizações por página (hoje e total), pras páginas nomeadas.
+    $pages = ['perfil', 'idade', 'presentinho', 'assinar', 'postagens', 'midias', 'exclusivo', 'entrar', 'confirmar', 'conta', 'institucional'];
+    $qp = db()->prepare("SELECT COALESCE(SUM(CASE WHEN day=? THEN n ELSE 0 END),0) AS t, COALESCE(SUM(n),0) AS tot FROM site_engagement WHERE k=?");
+    $out['eng_pages'] = [];
+    foreach ($pages as $p) {
+        $qp->execute([$today, 'view:' . $p]);
+        $r = $qp->fetch(PDO::FETCH_ASSOC) ?: ['t' => 0, 'tot' => 0];
+        if ((int)$r['tot'] > 0 || (int)$r['t'] > 0) $out['eng_pages'][$p] = ['today' => (int)$r['t'], 'total' => (int)$r['tot']];
+    }
+    return $out;
+}
 function site_stats_numbers(): array {
     $today = date('Y-m-d');
     $st = db()->prepare("SELECT visits, buy_clicks FROM site_stats WHERE day=?"); $st->execute([$today]);
@@ -858,7 +959,7 @@ function admin_live_snapshot(): array {
         'contacts_total' => $contactsTotal, 'contacts_subs' => $contactsSubs, 'contacts_nonsubs' => $contactsTotal - $contactsSubs,
         'notif_unread' => owner_notifications_unread(),
         'last_sales' => $lastOut,
-    ];
+    ] + engagement_numbers(); // nº 377: engajamento completo ao vivo (eng_*)
 }
 function pay_log(string $msg): void {
     db()->prepare("INSERT INTO pay_log (msg, created_at) VALUES (?,?)")->execute([$msg, time()]);
@@ -2260,9 +2361,13 @@ function foot(): void {
         . 'cookieChoice("custom:analise="+(a?"1":"0")+",anuncios="+(d?"1":"0"))});'
         . 'if(saved()){hide()}else{show()}'
         . '})();</script>';
-    // Nº 305: clique REAL no botão de comprar (qualquer elemento com
-    // data-buy) vai por beacon pra track.php e conta no admin.
-    echo '<script>(function(){document.addEventListener("click",function(ev){var el=ev.target&&ev.target.closest?ev.target.closest("[data-buy]"):null;if(!el)return;var u="' . e(site_url('track.php?kind=buy')) . '";try{if(navigator.sendBeacon){navigator.sendBeacon(u)}else{fetch(u,{method:"POST",keepalive:true}).catch(function(){})}}catch(e){}});})();</script>';
+    // Nº 305 + Nº 377: clique REAL em qualquer botão marcado conta no
+    // admin — data-buy (comprar) e data-track="nome" (assinar, whatsapp,
+    // presentinho, navegação etc.). Envio por sendBeacon; se o navegador
+    // RECUSAR o beacon (retorna false — acontece em navegadores internos
+    // de apps, tipo o do Messenger, e era parte da subcontagem), cai pro
+    // fetch keepalive. Um dos dois, nunca os dois (sem contar dobrado).
+    echo '<script>(function(){var base="' . e(site_url('track.php?kind=')) . '";function send(kind){var u=base+encodeURIComponent(kind);var ok=false;try{if(navigator.sendBeacon){ok=navigator.sendBeacon(u)}}catch(e){}if(!ok){try{fetch(u,{method:"POST",keepalive:true}).catch(function(){})}catch(e){}}}document.addEventListener("click",function(ev){var el=ev.target&&ev.target.closest?ev.target.closest("[data-track],[data-buy]"):null;if(!el)return;var t=el.getAttribute("data-track");if(t)send(t);if(el.hasAttribute("data-buy")&&t!=="buy")send("buy");});})();</script>';
     // Nº 368 (dono, 28/12): máscara automática de WhatsApp/celular em TODO
     // campo de telefone do site (entrar/cadastro e qualquer outro campo
     // tel/phone): formata enquanto digita no padrão brasileiro

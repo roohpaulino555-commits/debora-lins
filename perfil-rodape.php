@@ -5,9 +5,9 @@
 // exclusivo-lista.php. A aba da página atual fica marcada (.on).
 $abaOn = $paginaAtual ?? 'postagens';
 echo '<nav class="bottomtabs" aria-label="Navegação do perfil">'
-   . '<a' . ($abaOn === 'postagens' ? ' class="on"' : '') . ' href="' . e(site_url('')) . '"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span>' . ($abaOn === 'postagens' ? '<span class="bt-dot"></span>' : '') . '</a>'
-   . '<a' . ($abaOn === 'midias' ? ' class="on"' : '') . ' href="' . e(site_url('midias.php')) . '"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaOn === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
-   . '<a' . ($abaOn === 'exclusivo' ? ' class="on"' : '') . ' href="' . e(site_url('exclusivo-lista.php')) . '"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaOn === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaOn === 'postagens' ? ' class="on"' : '') . ' data-track="nav_postagens" href="' . e(site_url('')) . '\"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span>' . ($abaOn === 'postagens' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaOn === 'midias' ? ' class="on"' : '') . ' data-track="nav_midias" href="' . e(site_url('midias.php')) . '\"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaOn === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaOn === 'exclusivo' ? ' class="on"' : '') . ' data-track="nav_exclusivo" href="' . e(site_url('exclusivo-lista.php')) . '\"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaOn === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
    . '</nav>';
 echo '<script>(function(){'
    . 'var mb=document.getElementById("menuBtn"),cm=document.getElementById("coverMenu");'

@@ -16,6 +16,7 @@ function page(string $slug): void {
     ];
     if (!isset($pages[$slug])) { http_response_code(404); require __DIR__ . '/404.php'; exit; }
     [$t, $d, $html] = $pages[$slug];
+    track_page('institucional'); // nº 377: páginas institucionais também contam visualização
     head($t, $d, $slug . '.php');
     echo '<main class="page">' . $html;
     if ($slug === 'sobre') {

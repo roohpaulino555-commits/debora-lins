@@ -17,6 +17,7 @@ entry_mark_seen(); // abrir o perfil direto já conta como visita conhecida
 if (!age_confirmed()) { header('Location: ' . age_gate_url('perfil.php')); exit; }
 $user = current_user();
 track_visit(); // visita real do site (1 por visitante/dia)
+track_page('perfil'); // nº 377: entrada + visualização de página (toda abertura)
 $paginaAtual = 'postagens';
 require __DIR__ . '/perfil-comum.php';
 // Mesma seção de Postagens do index (nº 313): feed em COLUNA.
@@ -27,4 +28,5 @@ echo '<div class="feed feed-vertical' . ($sub ? ' feed-unlocked' : ' feed-locked
 if (!$allPosts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($allPosts as $p) { echo $renderPost313($p); }
 echo '</div></section>';
+track_impressions('postagens', is_array($allPosts) ? count($allPosts) : 0); // nº 377: cada publicação exibida = 1 impressão
 require __DIR__ . '/perfil-rodape.php';

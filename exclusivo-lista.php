@@ -7,6 +7,7 @@ start_session();
 if (!age_confirmed()) { header('Location: ' . age_gate_url('exclusivo-lista.php')); exit; }
 $user = current_user();
 track_visit();
+track_page('exclusivo'); // nº 377: entrada + visualização de página
 $paginaAtual = 'exclusivo';
 require __DIR__ . '/perfil-comum.php';
 // EXCLUSIVO: pago à parte, por item, mesmo para assinante.

@@ -27,6 +27,7 @@ require __DIR__ . '/lib.php';
 start_session();
 entry_mark_seen();
 track_visit();
+track_page('presentinho'); // nº 377: entrada + visualização (link direto do Messenger conta igual)
 // Nº 373 (dono, 28/12): o limite de 30s é POR APARELHO e fica guardado
 // NO SISTEMA (gift_time, lib.php), somando todas as aberturas do link:
 // reabrir NÃO zera. O estado vem do servidor antes de renderizar —
@@ -41,6 +42,7 @@ $foto1 = (string)($giftPair366[0]['file'] ?? '');
 $foto2 = (string)($giftPair366[1]['file'] ?? '');
 $fotoV1 = (int)($giftPair366[0]['v'] ?? $giftPair366[0]['date'] ?? 0); // carimbo pra foto nova não ficar presa no cache do navegador
 $fotoV2 = (int)($giftPair366[1]['v'] ?? $giftPair366[1]['date'] ?? 0);
+track_impressions('presentinho', ($foto1 !== '' ? 1 : 0) + ($foto2 !== '' ? 1 : 0)); // nº 377: cada foto exibida = 1 impressão
 $avatarF = trim(setting('avatar_file', ''));
 if ($avatarF !== '' && !is_file(__DIR__ . '/uploads/' . basename($avatarF))) $avatarF = '';
 
@@ -58,7 +60,7 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked
         $cls373 = $giftLocked373 ? ' locked' : '';
         $dis373 = $giftLocked373 ? ' disabled' : '';
         $pill373 = $giftLocked373 ? 'Tempo esgotado' : 'Toque pra revelar';
-        return '<button type="button" class="p357-photo' . $cls373 . '" data-photo' . $dis373 . ' aria-label="Toque pra revelar a foto ' . $n . '">'
+        return '<button type="button" class="p357-photo' . $cls373 . '" data-photo data-track="revelar"' . $dis373 . ' aria-label="Toque pra revelar a foto ' . $n . '">'
             . '<img src="' . e(site_url('uploads/' . $foto) . ($v > 0 ? '?v=' . $v : '')) . '" alt="Foto da Débora" width="450" height="600" loading="eager" draggable="false">'
             . '<span class="p357-pill">' . $eyeSvg . '<span data-pill-txt>' . $pill373 . '</span></span></button>';
     }
@@ -108,7 +110,7 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg, $giftLocked
   </div>
   <div class="p357-clock"><?php echo $clockSvg; ?><p id="p357-clock-txt"><?php if ($giftLocked373) { ?>O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:<?php } else { ?>Depois de abrir, você tem <strong><?php echo $giftSecs373; ?> segundo<?php echo $giftSecs373 === 1 ? '' : 's'; ?></strong> pra olhar<?php } ?></p></div>
   <p class="p357-more">E de onde essas vieram,<br>tem muito mais...</p>
-  <a class="p357-cta" href="<?php echo e(site_url('perfil.php')); ?>">Vem ver tudo agora <span class="arr" aria-hidden="true">&rarr;</span></a>
+  <a class="p357-cta" data-track="presentinho" href="<?php echo e(site_url('perfil.php')); ?>">Vem ver tudo agora <span class="arr" aria-hidden="true">&rarr;</span></a>
 </main>
 <script>
 (function(){

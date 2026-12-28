@@ -17,6 +17,7 @@ entry_mark_seen(); // visita conhecida (marcador mantido; não decide mais a ent
 if (!age_confirmed()) { header('Location: ' . age_gate_url('')); exit; }
 $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
+track_page('perfil'); // nº 377: entrada + visualização de página (toda abertura)
 $paginaAtual = 'postagens';
 require __DIR__ . '/perfil-comum.php';
 // Nº 313 (dono, 27/12): POSTAGENS = feed em COLUNA (uma publicação debaixo
@@ -28,4 +29,5 @@ echo '<div class="feed feed-vertical' . ($sub ? ' feed-unlocked' : ' feed-locked
 if (!$allPosts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($allPosts as $p) { echo $renderPost313($p); }
 echo '</div></section>';
+track_impressions('postagens', is_array($allPosts) ? count($allPosts) : 0); // nº 377: cada publicação exibida = 1 impressão
 require __DIR__ . '/perfil-rodape.php';

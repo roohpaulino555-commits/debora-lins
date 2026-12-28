@@ -456,6 +456,45 @@ $read1_348 = '<p class="a348-read">' . $lostTotal348 . ($lostTotal348 === 1 ? ' 
 $read2_348 = ($pctTotal348 !== null || $pctToday348 !== null)
     ? '<p class="a348-read">De quem clicou, ' . ($pctTotal348 !== null ? $pctTotal348 . '% chegaram no checkout no total' : '') . ($pctTotal348 !== null && $pctToday348 !== null ? ' e ' : '') . ($pctToday348 !== null ? $pctToday348 . '% hoje' : '') . '.</p>'
     : '<p class="a348-read">De quem clicou, ninguém chegou no checkout ainda.</p>';
+// Nº 377 (dono, 28/12): ENGAJAMENTO COMPLETO na Visão geral — entradas,
+// visualizações de página, impressões e cliques em CADA botão, hoje e
+// total, ao vivo (data-live eng_* vem de engagement_numbers() no
+// snapshot do nº 353). Antes o admin só via a visita única/dia e o
+// clique em comprar: o portão de idade não contava, quem voltava no
+// mesmo dia não contava de novo e WhatsApp/Presentinho/navegação não
+// contavam — era a subcontagem que o dono desconfiava.
+$eng377 = engagement_numbers();
+$engRows377 = [
+    ['Entradas (visitas novas)', 'eng_entry_all'],
+    ['Visualizações de página', 'eng_view_all'],
+    ['Impressões de publicações', 'eng_imp_all'],
+    ['Cliques em Assinar', 'eng_click_assinar'],
+    ['Cliques no WhatsApp', 'eng_click_whatsapp'],
+    ['Cliques em comprar', 'eng_click_buy'],
+    ['Cliques no Presentinho (Vem ver tudo)', 'eng_click_presentinho'],
+    ['Cliques em revelar foto (Presentinho)', 'eng_click_revelar'],
+    ['Cliques em "Sim, tenho 18 anos"', 'eng_click_idade_sim'],
+    ['Cliques em Entrar/conta', 'eng_click_entrar'],
+    ['Navegação: Postagens', 'eng_click_nav_postagens'],
+    ['Navegação: Mídias', 'eng_click_nav_midias'],
+    ['Navegação: Exclusivo', 'eng_click_nav_exclusivo'],
+    ['Todos os cliques somados', 'eng_click_all'],
+];
+$engHtml377 = '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iEye . '</span><h2>Engajamento completo</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
+    . '<p class="a348-intro">Tudo que acontece no site, contado na hora: cada entrada, cada página aberta, cada publicação exibida e cada clique. Conta quem entra pelo Messenger, pelo link direto e pela página Presentinho.</p>'
+    . '<div class="a348-nums" style="display:block">';
+foreach ($engRows377 as $er377) {
+    $engHtml377 .= '<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #f6dbe7"><span>' . $er377[0] . '</span><span>Hoje <strong data-live="' . $er377[1] . '_today">' . (int)($eng377[$er377[1] . '_today'] ?? 0) . '</strong> · Total <strong data-live="' . $er377[1] . '_total">' . (int)($eng377[$er377[1] . '_total'] ?? 0) . '</strong></span></div>';
+}
+$engHtml377 .= '</div>';
+if (!empty($eng377['eng_pages'])) {
+    $pageNames377 = ['perfil' => 'Perfil/Postagens', 'idade' => 'Portão de idade', 'presentinho' => 'Presentinho', 'assinar' => 'Assinar (checkout)', 'midias' => 'Mídias', 'exclusivo' => 'Exclusivo', 'entrar' => 'Entrar', 'confirmar' => 'Confirmar pagamento', 'conta' => 'Conta', 'institucional' => 'Páginas do rodapé'];
+    $engHtml377 .= '<h3 class="a296-sub">Visualizações por página</h3>';
+    foreach ($eng377['eng_pages'] as $pg377 => $pv377) {
+        $engHtml377 .= '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #f6dbe7"><span>' . ($pageNames377[$pg377] ?? $pg377) . '</span><span>Hoje <strong>' . (int)$pv377['today'] . '</strong> · Total <strong>' . (int)$pv377['total'] . '</strong></span></div>';
+    }
+}
+$engHtml377 .= '<p class="hint">A contagem completa começou no pedido nº 377 (28/12): os números de engajamento valem daqui pra frente, sem inventar o passado. A "visita" antiga (1 por pessoa por dia) continua nos cartões acima.</p></div>';
 $funnelHtml338 = '<div class="a296-card a348-card"><div class="a296-cardhead"><span class="a296-hico">' . $iChart . '</span><h2>Funil de compras</h2><span class="a296-pill a296-pill-r">Análises</span></div>'
     . '<p class="a348-intro">O caminho de quem compra, pra você ver onde as pessoas desistem.</p>'
     . '<div class="a348-row">' . implode('<span class="a348-arrow" aria-hidden="true">&rarr;</span>', $funnelBoxes348) . '</div>'
@@ -472,6 +511,7 @@ echo '<section data-panel="geral"><div class="a296-stats">'
    . '</div>'
    . '<div class="a296-card a296-today"><span class="a296-ico a296-ico-big">' . $iChart . '</span><div><span class="a296-lab">Vendido hoje (líquido)</span><strong class="a296-num a296-num-big" data-live="rev_today_net">' . money($revToday) . '</strong><span class="a296-pill a296-pill-l">Já sem os 5% do LivePix &middot; Ontem: <span data-live="rev_yest">' . money($revYest) . '</span></span></div></div>'
    . $funnelHtml338
+   . $engHtml377
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iReceipt . '</span><h2>Últimas vendas</h2><button type="button" class="a296-link" data-goto="assinantes">Ver todas &rsaquo;</button></div>';
 echo '<div id="lastSales353">';
 if (!$lastSales) {

@@ -62,6 +62,7 @@ if (isset($_GET['check'])) {
 }
 
 $paid = $o && $o['status'] === 'paid';
+track_page('confirmar'); // nº 377: página sem rastreio nenhum — conta a partir de agora
 head('Confirmando pagamento — Débora Lins', 'Confirmação automática da sua assinatura.');
 // Nº 370: CSS crítico inline da tela de confirmação — garante espera/
 // sucesso visíveis mesmo se o assets/style.css estiver em cache

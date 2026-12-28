@@ -13,6 +13,7 @@ if (isset($_POST['newpass']) && csrf_ok()) {
 }
 $orders = db()->prepare("SELECT o.*, p.label FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.user_id=? ORDER BY o.created_at DESC");
 $orders->execute([$user['id']]); $orders = $orders->fetchAll(PDO::FETCH_ASSOC);
+track_page('conta'); // nº 377: entrada + visualização de página
 head('Minha conta — Débora Lins', 'Sua conta: assinatura, validade e compras.');
 echo '<main class="auth"><h1>Minha conta</h1>';
 echo '<p>Celular: ' . e($user['phone']) . '</p>';

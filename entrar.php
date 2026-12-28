@@ -74,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         }
     }
 }
+track_page('entrar'); // nº 377: página sem rastreio nenhum — entrada + visualização contam a partir de agora
 head('Entrar — Débora Lins', 'Entre ou crie sua conta com seu celular para assinar o perfil da Débora Lins.', 'entrar.php');
 // Nº 333 (dono, 27/12): página ENTRAR nova, idêntica ao desenho aprovado
 // (files/design-mockups/debora-design-entrar.webp): capa degradê com a

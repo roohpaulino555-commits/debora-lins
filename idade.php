@@ -17,6 +17,8 @@ if (isset($_POST['confirm_age'])) {
     setcookie('age18', '1', ['expires' => time() + 60*60*24*30, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
     header('Location: ' . $dest); exit;
 }
+track_visit(); // nº 377: o portão é a PRIMEIRA página de muita gente — conta a visita única/dia aqui também
+track_page('idade'); // nº 377: entrada/visualização do portão (antes NÃO contava nada — parte da subcontagem)
 head('Débora — WhatsApp da Débora', 'Converse com a Débora no WhatsApp.', 'idade.php');
 $ageAvatar = setting('avatar_file');
 echo '<main class="agegate">'
@@ -30,7 +32,7 @@ echo '<main class="agegate">'
     . '<p>Este perfil é destinado a maiores de 18 anos. Você confirma que tem 18 anos ou mais?</p>'
     . '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
     . ($next !== '' ? '<input type="hidden" name="next" value="' . e($next) . '">' : '')
-    . '<button class="btn-main age-yes" name="confirm_age" value="1"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Sim, tenho 18 anos ou mais</button></form>'
+    . '<button class="btn-main age-yes" data-track="idade_sim" name="confirm_age" value="1"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>Sim, tenho 18 anos ou mais</button></form>'
     . '<a class="age-no" href="https://www.google.com">Não, sair</a>'
     . '</div>'
     . '<p class="age-terms">Ao entrar, você concorda com os <a href="' . e(site_url('termos.php')) . '">termos do site</a>.</p>'

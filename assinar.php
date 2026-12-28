@@ -8,6 +8,7 @@ $autoBuy = (string)($_GET['buy'] ?? '') === '1';
 if (!age_confirmed()) { header('Location: ' . age_gate_url('assinar.php' . ($autoBuy ? '?buy=1' : ''))); exit; }
 $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
+track_page('assinar'); // nº 377: entrada + visualização de página (toda abertura)
 track_checkout_view(); // Nº 338: etapa 2 do funil — chegou na página de pagar (1 por pessoa/dia, só GET)
 // MODELO NOVO nº 270: pagamento AVULSO único — 30 dias, sem assinatura recorrente.
 $plan = avulso_plan();

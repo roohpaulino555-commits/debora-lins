@@ -8,6 +8,7 @@ $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 if (!age_confirmed()) { header('Location: ' . age_gate_url('exclusivo.php?id=' . $id)); exit; }
 $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
+track_page('exclusivo'); // nº 377: entrada + visualização de página
 // Nº 277 mandava quem não tinha conta pra CONVERSA na hora de pagar.
 // Nº 300 (dono, 27/12) ATUALIZA: gerar o Pix sem estar logado cai na
 // PÁGINA DE LOGIN (WhatsApp + senha; quem não tem conta cria ali, na mesma

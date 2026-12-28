@@ -7,6 +7,7 @@ start_session();
 if (!age_confirmed()) { header('Location: ' . age_gate_url('midias.php')); exit; }
 $user = current_user();
 track_visit();
+track_page('midias'); // nº 377: entrada + visualização de página
 $paginaAtual = 'midias';
 require __DIR__ . '/perfil-comum.php';
 // Nº 313: MÍDIAS = grade Pinterest (masonry, 2 lado a lado) do nº 311.
