@@ -2333,10 +2333,15 @@ function head(string $title, string $desc, string $path = '', string $ogImage = 
     // dono mandou, hospedada no próprio site em assets/.
     if ($ogImage !== '') {
         $ogImgUrl = site_url($ogImage);
+        // Nº 384: largura/altura REAIS do arquivo no disco (a foto do
+        // perfil é 1290x573; a do Presentinho, 1290x1290, segue igual).
+        $ogW = 1290; $ogH = 1290;
+        $ogSize = @getimagesize(__DIR__ . '/' . $ogImage);
+        if (is_array($ogSize) && !empty($ogSize[0]) && !empty($ogSize[1])) { $ogW = (int)$ogSize[0]; $ogH = (int)$ogSize[1]; }
         echo '<meta property="og:image" content="' . e($ogImgUrl) . '">';
         echo '<meta property="og:image:type" content="image/jpeg">';
-        echo '<meta property="og:image:width" content="1290">';
-        echo '<meta property="og:image:height" content="1290">';
+        echo '<meta property="og:image:width" content="' . $ogW . '">';
+        echo '<meta property="og:image:height" content="' . $ogH . '">';
         echo '<meta name="twitter:card" content="summary_large_image">';
         echo '<meta name="twitter:title" content="' . e($title) . '">';
         echo '<meta name="twitter:description" content="' . e($desc) . '">';

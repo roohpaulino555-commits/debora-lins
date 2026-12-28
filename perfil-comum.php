@@ -62,7 +62,14 @@ $titulos324 = [
   'exclusivo' => ['Exclusivo — Débora Lins', 'Conteúdos exclusivos da Débora Lins, vendidos separadamente por item.', 'exclusivo-lista.php'],
 ];
 [$titulo324, $desc324, $path324] = $titulos324[$paginaAtual] ?? $titulos324['postagens'];
-head($titulo324, $desc324, $path324);
+// Nº 384 (dono, 28/12): prévia do link do PERFIL — só a página do perfil
+// (Postagens: index e /perfil, que são a mesma vitrine) passa a foto que
+// o dono mandou como og:image/twitter:image, hospedada no próprio site
+// em assets/, igual ao Presentinho (nº 374). Título e descrição seguem
+// os neutros de sempre (nº 314); Mídias e Exclusivo não ganham a prévia
+// e a prévia do Presentinho não muda.
+$ogImage384 = ($paginaAtual === 'postagens') ? 'assets/debora-previa-link-perfil.jpg' : '';
+head($titulo324, $desc324, $path324, $ogImage384);
 echo '<main class="profile' . ($sub ? ' profile-sub' : ' profile-visitor') . '">';
 // CAPA do template: degradê rosa com ondas, avatar sobreposto, ações sobre a capa
 echo '<div class="cover' . ($sub ? ' cover-sub' : '') . '"' . ($cover ? ' style="background-image:url(' . e(site_url('uploads/' . $cover)) . ')"' : '') . ' role="img" aria-label="Capa do perfil">';
