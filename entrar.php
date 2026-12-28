@@ -106,8 +106,9 @@ echo '<main class="loginpage">'
    . '<div class="login-step"><span class="login-num">2</span><p>Crie uma senha</p><span class="login-ico">' . $icoLock . '</span></div>'
    . '<div class="login-step"><span class="login-num">3</span><p>Pronto! Você já entra e vê tudo</p><span class="login-ico">' . $icoCheck . '</span></div>'
    . '</div>';
-// Nº 300: veio do botão de gerar o Pix — explica em uma linha o porquê da conta.
-if ($next !== '') echo '<p class="login-hint-next">Falta só entrar ou criar sua conta (WhatsApp e senha) pra gerar o Pix. Depois você volta direto pra pagar — é na sua conta que o acesso é liberado.</p>';
+// Nº 300 + Nº 376: veio do botão de pagar — explica em uma linha o porquê
+// da conta e que, feito o cadastro, o Pix vem direto, sem voltar pra página.
+if ($next !== '') echo '<p class="login-hint-next">Falta só entrar ou criar sua conta (WhatsApp e senha) pra gerar o Pix. Depois você vai direto pro Pix, sem precisar clicar de novo — é na sua conta que o acesso é liberado.</p>';
 if ($err) echo '<p class="err">' . e($err) . '</p>';
 echo '<form method="post"><input type="hidden" name="csrf" value="' . e(csrf()) . '">'
    . '<input type="hidden" name="mode" value="' . e($mode) . '">'

@@ -1,7 +1,11 @@
 <?php
 require __DIR__ . '/lib.php';
+// Nº 376 (dono, 28/12): quem clicou em pagar, fez o cadastro/login e volta
+// com buy=1 NÃO cai de novo nesta página pra clicar outra vez — o Pix é
+// gerado na hora e a pessoa vai direto pro pagamento (ver bloco abaixo).
+$autoBuy = (string)($_GET['buy'] ?? '') === '1';
 // Nº 301: página de vendas é porta do conteúdo — +18 (idade.php) antes dela.
-if (!age_confirmed()) { header('Location: ' . age_gate_url('assinar.php')); exit; }
+if (!age_confirmed()) { header('Location: ' . age_gate_url('assinar.php' . ($autoBuy ? '?buy=1' : ''))); exit; }
 $user = current_user();
 track_visit(); // Nº 305: visita real do site (1 por visitante/dia)
 track_checkout_view(); // Nº 338: etapa 2 do funil — chegou na página de pagar (1 por pessoa/dia, só GET)
@@ -22,9 +26,12 @@ if (is_owner_test($user) && empty($_POST['test_real'])) {
        . '<a class="btn-main" href="' . e(site_url('')) . '">Voltar ao perfil</a></main>';
     foot(); exit;
 }
-// Nº 300: POST sem login nunca gera Pix — manda pra página de login com retorno.
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$user) { header('Location: ' . login_url_for('assinar.php')); exit; }
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok() && $user && $plan) {
+// Nº 300 + Nº 376: POST sem login nunca gera Pix — manda pra página de login
+// com retorno de COMPRA (buy=1): logou/criou a conta, volta já gerando o Pix.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$user) { header('Location: ' . login_url_for('assinar.php?buy=1')); exit; }
+// Nº 376: o mesmo bloco roda no POST normal (logado, clicou em Pagar) E no
+// retorno do cadastro/login com buy=1 (GET, já logado) — sem segundo clique.
+if ($user && $plan && (($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) || $autoBuy)) {
     // Compra duplicada não cobra duas vezes: pedido pendente é REUSADO (reserva)
     // e reaberto no polling de confirmação, em vez de gerar outro pagamento.
     $st = db()->prepare("SELECT * FROM orders WHERE user_id=? AND plan_id=? AND status='pending' ORDER BY created_at DESC");
@@ -114,13 +121,14 @@ echo '<div class="ck-pricebox"><p class="ck-price">' . e($priceTxt) . ' <span cl
 echo '<p class="ck-discreet">' . $icoShield . '<span>Pagamento discreto via Pix, ninguém fica sabendo</span></p>';
 // Botão verde do template — pagamento único do LivePix (modelo nº 270):
 // logado, o POST cria/reusa o pedido pendente e leva ao LivePix com ref.
-// Nº 300 (dono, 27/12): SEM conta/logado, o botão leva à PÁGINA DE LOGIN
-// (WhatsApp + senha; quem não tem conta cria ali, na mesma tela) com
-// retorno pra esta página — logou, volta e gera o Pix. Quem fez o cadastro
-// na conversa (nº 298) já chega logado e vai direto pro Pix, sem ver login.
+// Nº 300 (dono, 27/12) + Nº 376 (dono, 28/12): SEM conta/logado, o botão leva
+// à PÁGINA DE LOGIN (WhatsApp + senha; quem não tem conta cria ali, na mesma
+// tela) com retorno de COMPRA (assinar.php?buy=1) — logou/criou a conta, o
+// fluxo segue DIRETO pro Pix, sem voltar pra esta página e sem segundo
+// clique. Quem já chega logado vai direto pro Pix pelo POST, sem ver login.
 if ($plan) {
     if ($user) echo '<form method="post" class="ck-form"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><button type="submit" class="ck-pay" data-buy="1">' . $icoPix . '<span>Pagar com Pix</span></button></form>';
-    else echo '<a class="ck-pay" data-buy="1" href="' . e(login_url_for('assinar.php')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
+    else echo '<a class="ck-pay" data-buy="1" href="' . e(login_url_for('assinar.php?buy=1')) . '">' . $icoPix . '<span>Pagar com Pix</span></a>';
 }
 echo '<div class="ck-notes">'
    . '<p>' . $icoBolt . '<span>Acesso liberado na hora que o Pix confirma</span></p>'
@@ -131,6 +139,6 @@ echo '<div class="ck-trust">'
    . '<div>' . $icoCard . '<span>Via Pix</span></div>'
    . '<div>' . $icoEyeOff . '<span>100% discreto</span></div>'
    . '</div>';
-if (!$user) echo '<p class="ck-login">Já tem conta? <a href="' . e(login_url_for('assinar.php')) . '">Entre aqui</a></p>';
+if (!$user) echo '<p class="ck-login">Já tem conta? <a href="' . e(login_url_for('assinar.php?buy=1')) . '">Entre aqui</a></p>';
 echo '</main>';
 foot();

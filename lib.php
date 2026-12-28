@@ -996,10 +996,12 @@ function login_user(int $uid, bool $remember = true): void {
     }
 }
 // ---------- Nº 300 (dono, 27/12): gerar o Pix EXIGE conta ----------
-// Quem clica pra gerar o Pix sem estar logado cai na PÁGINA DE LOGIN
-// (WhatsApp + senha; quem não tem conta cria na mesma tela) e, ao entrar,
-// VOLTA pra página de pagamento pra gerar o Pix. Quem fez o cadastro na
-// conversa (nº 298) já chega logado e vai direto pro Pix, sem ver o login.
+// Quem clica pra pagar sem estar logado cai na PÁGINA DE LOGIN
+// (WhatsApp + senha; quem não tem conta cria na mesma tela) com retorno
+// de COMPRA (assinar.php?buy=1, nº 376): ao entrar/criar a conta, o fluxo
+// segue DIRETO pro Pix — a cobrança é gerada na hora, sem voltar pra
+// página 'Desbloqueie tudo agora' e sem segundo clique. Login comum fora
+// do fluxo de compra (sem next de compra) continua como sempre.
 // Ninguém paga sem conta: é a conta que recebe os 30 dias.
 // O retorno (next) é validado numa lista fechada de páginas internas de
 // pagamento — nunca um endereço livre (sem redirecionamento aberto).
