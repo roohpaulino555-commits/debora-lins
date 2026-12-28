@@ -1245,7 +1245,7 @@ echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">
    . '<p class="hint">É o destino do botão verde “Conversar comigo no WhatsApp” do perfil, SÓ pra quem é assinante ativo: assinante clica e abre esse WhatsApp. Quem não é assinante (ou está deslogado) clica no mesmo botão e vai pro checkout (assinar), nunca pra cá. Cole aqui o link wa.me quando o número novo estiver pronto; enquanto estiver vazio, o botão do assinante não abre nada externo.</p>'
    . '<h3>Lembrete de vencimento no WhatsApp (3 dias antes e no dia)</h3>'
    . '<label class="chk"><input type="checkbox" name="wa_reminders" value="1" ' . (setting('wa_reminders', '1') === '1' ? 'checked' : '') . '> Lembretes ligados</label>'
-   . '<label>Número do chip WhatsApp (o que o dono vai providenciar)<input type="tel" name="wa_chip" value="' . e(setting('wa_chip', '')) . '" placeholder="85 99999-9999"></label>'
+   . '<label>Número do chip WhatsApp (o que o dono vai providenciar)<input type="tel" name="wa_chip" value="' . e(setting('wa_chip', '')) . '" maxlength="15" placeholder="(85) 99999-9999"></label>'
    . '<label>Endereço (URL) da API desse chip<input type="url" name="wa_api_url" value="' . e(setting('wa_api_url', '')) . '" placeholder="https://.../send"></label>'
    . '<label>Token da API do chip<input type="password" name="wa_api_token" value="' . e(setting('wa_api_token', '')) . '" autocomplete="off"></label>'
    . '<p class="hint">Sem a URL da API preenchida, os lembretes ficam registrados como “na fila” — nada é fingido como enviado. Endereço do cron dos lembretes: <code>' . e(site_url('lembretes.php?key=' . setting('reminder_key', ''))) . '</code> (rodar 1x ao dia).</p>'

@@ -2977,5 +2977,19 @@ function foot(): void {
     // Nº 305: clique REAL no botão de comprar (qualquer elemento com
     // data-buy) vai por beacon pra track.php e conta no admin.
     echo '<script>(function(){document.addEventListener("click",function(ev){var el=ev.target&&ev.target.closest?ev.target.closest("[data-buy]"):null;if(!el)return;var u="' . e(site_url('track.php?kind=buy')) . '";try{if(navigator.sendBeacon){navigator.sendBeacon(u)}else{fetch(u,{method:"POST",keepalive:true}).catch(function(){})}}catch(e){}});})();</script>';
+    // Nº 368 (dono, 28/12): máscara automática de WhatsApp/celular em TODO
+    // campo de telefone do site (entrar/cadastro e qualquer outro campo
+    // tel/phone): formata enquanto digita no padrão brasileiro
+    // (85) 99188-6568 — parênteses no DDD, espaço, 5 dígitos, hífen,
+    // 4 dígitos (fixo de 8 dígitos: 4+4). Só o VISUAL do campo muda:
+    // o servidor continua recebendo e gravando só os dígitos com DDD
+    // (entrar.php e o admin já fazem preg_replace('/\D/','') no POST).
+    echo '<script>(function(){'
+        . 'function fmt368(v){var d=(v||"").replace(/\D/g,"");if(d.length>11&&d.slice(0,2)==="55")d=d.slice(2);d=d.slice(0,11);if(!d)return "";if(d.length<=2)return "("+d;var dd=d.slice(0,2),r=d.slice(2);if(d.length<=10){if(r.length>4)r=r.slice(0,4)+"-"+r.slice(4)}else{if(r.length>5)r=r.slice(0,5)+"-"+r.slice(5)}return "("+dd+") "+r}'
+        . 'function apply368(el){var f=fmt368(el.value);if(el.value!==f)el.value=f}'
+        . 'function bind368(el){if(el.__mask368)return;el.__mask368=1;el.setAttribute("maxlength","15");apply368(el);el.addEventListener("input",function(){apply368(el)})}'
+        . 'function scan368(){var list=document.querySelectorAll(\'input[type="tel"],input[name="phone"],input[name="wa_chip"]\');for(var i=0;i<list.length;i++)bind368(list[i])}'
+        . 'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scan368);else scan368();'
+        . '})();</script>';
     echo '</body></html>';
 }
