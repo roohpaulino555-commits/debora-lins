@@ -40,4 +40,5 @@ echo json_encode(['ok' => true, 'request' => 365, 'checked_pending' => (int)$res
     'released' => $res['released'], 'verified_in_db' => $verified,
     'diagnostics' => $res['diagnostics'] ?? [], 'payments_seen' => $res['payments_seen'] ?? [],
     'paid_recent' => $res['paid_recent'] ?? [], 'pending_accounts' => $res['pending_accounts'] ?? [],
+    'list_probe' => $res['list_probe'] ?? null, 'get_probes' => $res['get_probes'] ?? [],
     'when_br' => date('d/m/Y H:i')], JSON_UNESCAPED_UNICODE);

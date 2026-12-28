@@ -2263,6 +2263,28 @@ function server_release365(): array {
         $stp = db()->prepare("SELECT o.uniq, o.provider_id, o.provider_ref, o.amount_cents, o.paid_at, u.phone, u.sub_until FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='paid' AND o.created_at>? ORDER BY o.id DESC LIMIT 20");
         $stp->execute([$since]);
         foreach ($stp->fetchAll(PDO::FETCH_ASSOC) ?: [] as $pr) $out['paid_recent'][] = ['uniq' => (string)$pr['uniq'], 'provider_id' => (string)$pr['provider_id'], 'provider_ref' => (string)$pr['provider_ref'], 'amount_cents' => (int)$pr['amount_cents'], 'paid_at_br' => $pr['paid_at'] ? date('d/m H:i', (int)$pr['paid_at']) : '', 'phone' => (string)$pr['phone'], 'sub_until_br' => $pr['sub_until'] ? date('d/m/Y H:i', (int)$pr['sub_until']) : ''];
+        // Nº 365: sonda de formato da API — a consulta individual no
+        // formato /v2/payments/{id} devolve HTTP 400 "paymentId:
+        // Required" pra TODA cobrança; aqui ficam registrados, na base
+        // e na resposta do canal, o corpo cru da LISTAGEM e os formatos
+        // alternativos de consulta individual, pra evidência ser exata.
+        try {
+            $tokP = livepix_access_token();
+            if ($tokP) {
+                [$hcP, $hrP] = livepix_http('GET', livepix_api_base() . '/v2/payments?limit=50', ['Authorization: Bearer ' . $tokP], null);
+                $out['list_probe'] = ['http' => $hcP, 'raw' => substr((string)$hrP, 0, 1000)];
+                $probeId = '';
+                $stpp = db()->prepare("SELECT provider_id FROM orders WHERE status='pending' AND provider_id<>'' ORDER BY id DESC LIMIT 1");
+                $stpp->execute([]); $probeId = (string)($stpp->fetchColumn() ?: '');
+                if ($probeId !== '') {
+                    $out['get_probes'] = [];
+                    foreach (['/v2/payments/' . urlencode($probeId), '/v2/payments?paymentId=' . urlencode($probeId), '/v2/payments?id=' . urlencode($probeId)] as $pathP) {
+                        [$hc2, $hr2] = livepix_http('GET', livepix_api_base() . $pathP, ['Authorization: Bearer ' . $tokP], null);
+                        $out['get_probes'][] = ['path' => $pathP, 'http' => $hc2, 'raw' => substr((string)$hr2, 0, 400)];
+                    }
+                }
+            }
+        } catch (Throwable $exP) {}
         $out['pending_accounts'] = [];
         $stq = db()->prepare("SELECT o.uniq, u.phone, u.sub_until FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='pending' AND o.created_at>? ORDER BY o.id ASC");
         $stq->execute([$since]);
