@@ -21,7 +21,9 @@ $paginaAtual = 'postagens';
 require __DIR__ . '/perfil-comum.php';
 // Nº 313 (dono, 27/12): POSTAGENS = feed em COLUNA (uma publicação debaixo
 // da outra, uma foto por vez, estilo feed do Instagram) — NÃO é grade.
-echo '<section class="postagens-sec" id="postagens"><h2 class="section-title">Postagens</h2>';
+// Nº 375 (dono, 28/12): título grande 'Postagens' REMOVIDO — quem ocupa
+// esse lugar é a fileira de ícones nova no topo (perfil-comum.php).
+echo '<section class="postagens-sec" id="postagens">';
 echo '<div class="feed feed-vertical' . ($sub ? ' feed-unlocked' : ' feed-locked') . '">';
 if (!$allPosts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($allPosts as $p) { echo $renderPost313($p); }
