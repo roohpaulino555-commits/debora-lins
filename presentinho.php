@@ -63,7 +63,7 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
 .p357-sub{font-size:17.5px;color:#4a2436;margin:10px 0 0;display:flex;align-items:center;gap:6px}
 .p357-sub strong{color:#e0218a}
 .p357-photos{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:16px;flex:1 1 auto;min-height:0}
-.p357-photo{position:relative;border:none;padding:0;border-radius:22px;overflow:hidden;background:linear-gradient(150deg,#f8a9c9,#e0218a 60%,#f78fb8);cursor:pointer;box-shadow:0 8px 22px rgba(214,0,109,.22);min-height:190px;width:100%}
+.p357-photo{position:relative;border:none;padding:0;border-radius:22px;overflow:hidden;background:linear-gradient(150deg,#f8a9c9,#e0218a 60%,#f78fb8);cursor:pointer;box-shadow:0 8px 22px rgba(214,0,109,.22);min-height:190px;width:100%;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .p357-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(20px) saturate(1.15);transform:scale(1.18);transition:filter .45s ease,transform .45s ease;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .p357-photo.open img{filter:blur(0);transform:scale(1)}
 .p357-photo.locked{cursor:default}
@@ -106,6 +106,9 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
     locked=true;
     cards.forEach(function(c){
       c.classList.remove('open'); c.classList.add('locked'); c.disabled=true;
+      // Nº 363: desfaz também o estilo inline do revelar (borra de novo de verdade)
+      var im=c.querySelector('img'); if(im){im.style.filter='blur(20px) saturate(1.15)';im.style.transform='scale(1.18)';}
+      var pl=c.querySelector('.p357-pill'); if(pl)pl.style.display='';
       var p=c.querySelector('[data-pill-txt]'); if(p)p.textContent='Tempo esgotado';
     });
     if(txt)txt.innerHTML='O tempo acabou, amor. <strong>Quer ver tudo, sem pressa?</strong> É só vir comigo:';
@@ -117,11 +120,22 @@ $card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
     if(left<=0)lockAll();
   }
   cards.forEach(function(c){
-    c.addEventListener('click',function(){
+    // Nº 363 (URGENTE): revelar TEM que funcionar no TOQUE (celular).
+    // Além do click, ouve pointerup/touchend; e além da classe .open,
+    // tira o borrão também por estilo inline na imagem — assim o
+    // revelar não depende só da regra de CSS (cache antigo ou outra
+    // regra por cima não seguram mais a foto borrada). Cada cartão
+    // revela só a própria foto; o relógio de 30s começa no 1º toque.
+    function reveal(){
       if(locked||c.classList.contains('open'))return;
       c.classList.add('open');
+      var im=c.querySelector('img'); if(im){im.style.filter='blur(0px)';im.style.transform='scale(1)';}
+      var pl=c.querySelector('.p357-pill'); if(pl)pl.style.display='none';
       if(!started){started=true;endAt=Date.now()+30000;tick();iv=setInterval(tick,250);}
-    });
+    }
+    c.addEventListener('click',reveal);
+    c.addEventListener('pointerup',reveal);
+    c.addEventListener('touchend',function(ev){ev.preventDefault();reveal();},{passive:false});
     c.addEventListener('contextmenu',function(ev){ev.preventDefault();});
   });
 })();

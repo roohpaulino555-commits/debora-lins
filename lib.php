@@ -991,6 +991,31 @@ function gift_fb_pair(): array {
         $out[] = ['file' => $f !== '' ? basename($f) : '', 'date' => (int)setting('presentinho_fb_date' . $i, '0'),
                   'id' => trim(setting('presentinho_fb_id' . $i, '')), 'fb' => $f !== ''];
     }
+    // Nº 363 (dono, 28/12, URGENTE): BUG — o Presentinho abria SEM foto
+    // nenhuma (cartões vazios "Foto chegando", sem imagem e sem botão),
+    // então tocar não revelava nada. Causa: a sincronização com o
+    // Facebook não gravou par nenhum no servidor (sem token válido /
+    // download externo falhando) e NÃO havia reserva local — a página
+    // ficava vazia. Correção: slot vazio é preenchido com foto PÚBLICA
+    // e LOCAL do próprio site (capa, depois avatar — arquivos reais em
+    // uploads/, nunca link externo do Facebook que expira/bloqueia),
+    // sem repetir a foto do outro slot. Quando a sincronização do
+    // Facebook voltar a gravar o par, ele tem prioridade (slots acima).
+    $used363 = [];
+    foreach ($out as $o363) if (($o363['file'] ?? '') !== '') $used363[] = $o363['file'];
+    foreach ($out as $k363 => $o363) {
+        if (($o363['file'] ?? '') !== '') continue;
+        foreach (['cover_file', 'avatar_file'] as $key363) {
+            $cand363 = trim(setting($key363, ''));
+            if ($cand363 === '') continue;
+            $base363 = basename($cand363);
+            if (in_array($base363, $used363, true)) continue;
+            if (!is_file(__DIR__ . '/uploads/' . $base363)) continue;
+            $out[$k363] = ['file' => $base363, 'date' => (int)@filemtime(__DIR__ . '/uploads/' . $base363), 'id' => '', 'fb' => false];
+            $used363[] = $base363;
+            break;
+        }
+    }
     return $out;
 }
 // Sincroniza o par com as 2 últimas imagens da Página. $force ignora a
@@ -1045,7 +1070,13 @@ function gift_fb_sync(bool $force = false): array {
             }
             if ($src === '') continue;
             [$dcode, $bin] = fb_http_get($src);
+            // Nº 363: o link externo do Facebook pode vir bloqueado/expirado
+            // ou devolver página de erro em vez da foto — só aceita se o
+            // conteúdo baixado for IMAGEM de verdade; senão ignora este
+            // slot (vale a reserva local de gift_fb_pair) em vez de gravar
+            // arquivo quebrado que a página não consegue revelar.
             if ($dcode !== 200 || $bin === '' || strlen($bin) > 20 * 1024 * 1024) continue;
+            if (@getimagesizefromstring($bin) === false) continue;
             $tmp = tempnam(__DIR__ . '/data', 'fbgift');
             if ($tmp === false) continue;
             file_put_contents($tmp, $bin);
