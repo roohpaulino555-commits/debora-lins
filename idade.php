@@ -5,6 +5,10 @@
 // assinar, exclusivo, entrar), antes de ver a grade. Confirmou: grava
 // sessão + cookie de 30 dias (mesmo padrão de antes) e segue pro
 // destino validado (age_next_path()).
+// Nº 381 (dono, 28/12): TESTE PROVISÓRIO — portão DESLIGADO pela chave
+// 'age_gate_enabled' (lib.php/config): com ele desligado, age_confirmed()
+// libera direto e esta página redireciona pro destino sem exibir o
+// formulário. A página fica guardada intacta pra quando religarem.
 require __DIR__ . '/lib.php';
 start_session();
 $next = age_next_path((string)($_POST['next'] ?? $_GET['next'] ?? ''));

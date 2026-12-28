@@ -6,6 +6,10 @@ return [
     // divulgacao e sempre este endereco, sem encurtador (nada de l1nq).
     'site_url'         => 'https://voyaging-blueviolet-mink-01.hostingersite.com', // subdominio gratuito da Hostinger; trocar SO com ordem do dono
     'site_name'        => 'Débora Lins',
+    // Nº 381 (dono, 28/12): TESTE PROVISÓRIO — portão 'Sou maior de 18'
+    // DESLIGADO (false): o link cai direto no perfil. Pra RELIGAR o
+    // portão, trocar para true aqui E no config.php do servidor.
+    'age_gate_enabled' => false,
     'owner_email'      => 'roohpaulino555@gmail.com', // conta do dono / admin (mesmo e-mail, sem grafia diferente)
     'from_email'       => 'no-reply@voyaging-blueviolet-mink-01.hostingersite.com',
     'gsc_verification' => '', // tag de verificacao do Google Search Console (espaco reservado)

@@ -1123,6 +1123,24 @@ function login_url_for(string $next): string {
 // entrar na página de vendas/perfil (index/assinar/exclusivo/entrar),
 // ANTES de ver a grade. O destino pós-confirmação é validado numa
 // lista fechada de páginas internas — nunca um endereço livre.
+// ---------- Nº 381 (dono, 28/12): TESTE PROVISÓRIO — PORTÃO DESLIGADO ----------
+// Por ordem do dono, o portão 'Sou maior de 18' está DESLIGADO neste
+// teste: clicou no link, cai DIRETO no perfil (e Presentinho/assinar
+// também abrem direto). O mecanismo INTEIRO fica guardado no código
+// (idade.php, age_next_path, age_gate_url e os redirecionamentos das
+// páginas) — só está desligado pela CHAVE 'age_gate_enabled' das
+// configurações (config.php do servidor / config.example.php).
+// RELIGAR: basta pôr 'age_gate_enabled' => true no config.php do
+// servidor (ou pedir à Central) — sem a chave no config do servidor,
+// vale o estado deste teste: DESLIGADO. Desligar o portão NÃO muda o
+// conteúdo: a vitrine segue borrada pra quem não assina e a mídia
+// paga continua exigindo conta logada com assinatura ativa
+// (media.php confere a assinatura DEPOIS desta checagem).
+function age_gate_enabled(): bool {
+    $v = cfg()['age_gate_enabled'] ?? null;
+    if ($v === null) return false; // nº 381: sem a chave, vale o teste (desligado)
+    return filter_var($v, FILTER_VALIDATE_BOOLEAN);
+}
 function age_next_path(string $next): string {
     $next = trim($next);
     if ($next === '') return '';
@@ -2092,6 +2110,9 @@ function csrf_ok(): bool {
     return !empty($_POST['csrf']) && hash_equals($_SESSION['csrf'] ?? '', (string)$_POST['csrf']);
 }
 function age_confirmed(): bool {
+    // Nº 381: portão desligado pela chave = entrada liberada direto,
+    // sem apagar a confirmação (sessão/cookie seguem valendo ao religar).
+    if (!age_gate_enabled()) return true;
     start_session();
     return !empty($_SESSION['age18']) || !empty($_COOKIE['age18']);
 }
