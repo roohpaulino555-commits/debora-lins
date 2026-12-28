@@ -27,6 +27,9 @@ $allPosts = array_values(array_filter($allPosts, fn($p) => format_enabled((strin
 $exclusivePosts = array_values(array_filter($exclusivePosts, fn($p) => format_enabled((string)$p['kind'])));
 if (!format_enabled('photo')) $nPhotos = 0;
 if (!format_enabled('video')) $nVideos = 0;
+// Nº 372 (dono, 28/12): formato DESMARCADO no admin some do contador
+// do perfil — o bloco do formato NÃO é impresso (nada de mostrar 0).
+// Marcado de novo, o bloco volta. Ver a montagem dos contadores abaixo.
 $aba = $sub ? (($_GET['aba'] ?? '') === 'videos' ? 'videos' : 'fotos') : '';
 if ($sub && $aba === 'videos' && !format_enabled('video')) $aba = 'fotos';
 if ($sub && $aba === 'fotos' && !format_enabled('photo')) $aba = format_enabled('video') ? 'videos' : 'fotos';
@@ -89,8 +92,11 @@ if ($bio355 !== '') echo '<p class="bio profile-bio">' . nl2br(e($bio355)) . '</
 if ($user && $sub) echo sub_bar_html($user);
 if (!$sub) {
     // VISITANTE (mockup): contadores fotos / vídeos / assinantes com divisórias
-    echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
-       . '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>'
+    // Nº 372: só entra no HTML o contador de formato MARCADO no admin
+    // (nº 285); vídeo (ou foto) desmarcado some daqui, sem mostrar zero.
+    echo '<div class="counters">'
+       . (format_enabled('photo') ? '<div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>' : '')
+       . (format_enabled('video') ? '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>' : '')
        . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
     // Nº 347 (dono, 27/12): ASSINAR vai DIRETO pra compra (assinar.php),
     // sem passar pela conversa.
