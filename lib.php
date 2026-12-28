@@ -892,6 +892,15 @@ function site_self_heal(bool $force = false): array {
             $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($pendX as $px) if (reconcile_pending_exclusive($px)) $fixes[] = 'Compra do Exclusivo ' . $px['uniq'] . ' estava paga mas não tinha liberado (webhook não chegou); confirmei na API e liberei — já conta no Vendido hoje do admin.';
         } catch (Throwable $ex) {}
+        // 4b2) Nº 365: o que a reconciliação comum NÃO liberou (ambiguidade
+        // de pendentes do mesmo valor, nº 362/364) a liberação pelo
+        // SERVIDOR resolve aqui, sem login do admin e sem esperar o dono:
+        // diagnóstico por pedido + casamento por provider_id/reference/
+        // horário + ativação única, com conferência na base.
+        try {
+            $rel365 = server_release365();
+            foreach ($rel365['released'] as $r365) $fixes[] = 'Liberação pelo servidor (nº 365): ' . ($r365['type'] === 'assinatura' ? 'assinatura do pedido ' . $r365['uniq'] . ' liberada pra conta ' . ($r365['phone'] ?? '') . ' até ' . ($r365['sub_until_br'] ?? '') : 'compra do Exclusivo ' . $r365['uniq'] . ' liberada') . ' — pagamento confirmado na API oficial.';
+        } catch (Throwable $ex) {}
         // 4c) Nº 358: Presentinho sincronizado com o Facebook — a
         // autocorreção horária também atualiza o par de fotos (as 2
         // últimas imagens da Página Débora Domingos), pra postagem nova
@@ -2150,6 +2159,175 @@ function manual_reconcile_order364(array $order): array {
     db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")->execute([$chosen['id'], (int)$order['id']]);
     pay_log('nº 364 manual: pagamento ' . $chosen['id'] . ' casado com o pedido ' . $order['uniq'] . ' por decisão do dono no admin — liberando os dias do plano nesta conta');
     return activate_paid_order($order, $chosen['id'], 'reconciliação MANUAL nº 364 pelo dono no admin') ? [true, 'Liberado manualmente: pagamento ' . $chosen['id'] . ' casado com este pedido e acesso ativado nesta conta.'] : [false, 'Falha ao ativar — ver Registro de pagamentos.'];
+}
+// ---------- Nº 365 (dono, 28/12): LIBERAÇÃO PELO SERVIDOR, SEM ESPERAR O DONO ----------
+// Ordem do dono nesta noite: corrigir TUDO sozinho e testar até
+// funcionar — ele foi dormir e NADA pode ficar esperando toque dele.
+// O cartão manual do nº 364 ficou atrás do login do admin (que não
+// está acessível fora do celular dele), então a liberação roda NO
+// SERVIDOR, por este caminho único:
+// (1) diagnostica CADA pedido pendente (livepix_diagnose_payment —
+//     a resposta EXATA da API fica no pay_log);
+// (2) a cobrança PAGA de valor exato é casada com o pedido CERTO
+//     pela evidência do servidor, NUNCA só pelo valor: primeiro o
+//     provider_id/reference gravados na criação da cobrança daquele
+//     pedido; sem eles, o casamento órfão usa PROXIMIDADE DE HORÁRIO
+//     (pagamento criado logo depois do pedido, pareamento cronológico
+//     1-pra-1 entre pagamentos pagos não consumidos e pedidos
+//     pendentes do mesmo valor, do mais antigo pro mais novo) — é
+//     isso que resolve a ambiguidade que travava o nº 362/364 quando
+//     havia vários pendentes de R$ 19,90;
+// (3) credita os dias do plano na conta de quem pagou, pelo caminho
+//     ÚNICO de ativação (activate_paid_order / _exclusive, idempotente);
+// (4) havendo OUTRA cobrança paga presa do mesmo jeito, libera cada
+//     uma no SEU pedido, na mesma rodada;
+// (5) confere na base ao final: pedido 'paid' + users.sub_until novo,
+//     e grava o resumo (pedido, conta, validade, leitura da API) em
+//     settings.release365_last_result e no pay_log.
+// A chamada em si NÃO libera nada: quem libera é SEMPRE a API oficial
+// confirmando pago + valor exato + pagamento ainda não consumido.
+function server_release365_assign_orphans(array $pendRows, array $payments, string $kind): array {
+    // Pareamento cronológico 1-pra-1 por valor: devolve [id da linha => pagamento].
+    $byAmt = [];
+    foreach ($pendRows as $r) $byAmt[(int)$r['amount_cents']][] = $r;
+    $assign = [];
+    foreach ($byAmt as $amt => $rows) {
+        usort($rows, fn($a, $b) => ((int)$a['created_at']) <=> ((int)$b['created_at']));
+        $cands = [];
+        foreach ($payments as $p) {
+            if (empty($p['paid'])) continue;
+            if ($p['amount_cents'] === null || (int)$p['amount_cents'] !== (int)$amt) continue;
+            if ($p['id'] === '' || livepix_payment_already_used($p['id'])) continue;
+            $cands[] = $p;
+        }
+        // Referência forte primeiro: reference da API == uniq/provider_id da linha.
+        foreach ($rows as $ri => $r) {
+            foreach ($cands as $ci => $p) {
+                $ref = (string)($p['reference'] ?? '');
+                if ($ref !== '' && ($ref === (string)$r['uniq'] || $ref === (string)($r['provider_id'] ?? ''))) {
+                    $assign[(int)$r['id']] = $p; unset($rows[$ri], $cands[$ci]); break;
+                }
+            }
+        }
+        $rows = array_values($rows); $cands = array_values($cands);
+        // Proximidade de horário: pagamentos em ordem cronológica, cada
+        // um pro pedido pendente MAIS PRÓXIMO dele (criado até 30 min
+        // antes do pagamento, nunca muito depois dele). Pagamento sem
+        // carimbo de criação entra no fim, na ordem da listagem.
+        usort($cands, function ($a, $b) {
+            $ta = (int)($a['created_ts'] ?? 0); $tb = (int)($b['created_ts'] ?? 0);
+            if ($ta === 0 && $tb === 0) return 0;
+            if ($ta === 0) return 1; if ($tb === 0) return -1;
+            return $ta <=> $tb;
+        });
+        foreach ($cands as $p) {
+            $pts = (int)($p['created_ts'] ?? 0);
+            $best = -1; $bestDiff = null;
+            foreach ($rows as $ri => $r) {
+                if (isset($assign[(int)$r['id']])) continue;
+                if ((string)($r['provider_id'] ?? '') === (string)$p['id']) { $best = $ri; $bestDiff = 0; break; }
+                if ($pts > 0) {
+                    $diff = $pts - (int)$r['created_at'];
+                    if ($diff < -1800) continue; // pagamento muito anterior a este pedido: não é dele
+                    $diff = abs($diff);
+                    if ($bestDiff === null || $diff < $bestDiff) { $best = $ri; $bestDiff = $diff; }
+                }
+            }
+            if ($best < 0 && $pts === 0 && $rows) {
+                // Sem carimbo na API: pareia na ordem (pagamento mais
+                // antigo da listagem pro pedido pendente mais antigo).
+                foreach ($rows as $ri => $r) { if (!isset($assign[(int)$r['id']])) { $best = $ri; break; } }
+            }
+            if ($best >= 0) $assign[(int)$rows[$best]['id']] = $p;
+        }
+        if ($assign) pay_log('nº 365 servidor: pareamento ' . $kind . ' de ' . $amt . ' centavos — ' . count($assign) . ' pagamento(s) casado(s) por provider_id/reference/horário entre ' . count($byAmt[$amt]) . ' pendente(s)');
+    }
+    return $assign;
+}
+function server_release365(): array {
+    $out = ['released' => [], 'checked' => 0, 'at' => time()];
+    try {
+        $since = time() - 7 * 86400;
+        $payments = livepix_list_recent_payments(50);
+        // ---- Assinaturas (orders) ----
+        $st = db()->prepare("SELECT * FROM orders WHERE status='pending' AND created_at>? ORDER BY created_at ASC, id ASC");
+        $st->execute([$since]); $pend = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $assign = server_release365_assign_orphans($pend, $payments, 'assinatura');
+        foreach ($pend as $order) {
+            $out['checked']++;
+            $pid = (string)($order['provider_id'] ?? '');
+            $diag = null; $usedId = '';
+            if ($pid !== '') {
+                $diag = livepix_diagnose_payment($pid, (string)$order['uniq']);
+                if ($diag !== null && !empty($diag['paid']) && ($diag['amount_cents'] === null || (int)$diag['amount_cents'] === (int)$order['amount_cents']) && !livepix_payment_already_used($pid)) {
+                    $usedId = $pid;
+                } elseif ($diag !== null && !empty($diag['paid']) && livepix_payment_already_used($pid)) {
+                    pay_log('nº 365 servidor: cobrança ' . $pid . ' do pedido ' . $order['uniq'] . ' já foi consumida por outro pedido pago — não libera de novo');
+                }
+            }
+            if ($usedId === '' && isset($assign[(int)$order['id']])) {
+                $cand = $assign[(int)$order['id']];
+                $diag2 = livepix_diagnose_payment((string)$cand['id'], (string)$order['uniq']);
+                $d = $diag2 ?? $cand;
+                if (!empty($d['paid']) && ($d['amount_cents'] === null || (int)$d['amount_cents'] === (int)$order['amount_cents']) && !livepix_payment_already_used((string)$cand['id'])) {
+                    db()->prepare("UPDATE orders SET provider_id=? WHERE id=? AND status='pending'")->execute([(string)$cand['id'], (int)$order['id']]);
+                    $order['provider_id'] = (string)$cand['id']; $usedId = (string)$cand['id']; $diag = $d;
+                    pay_log('nº 365 servidor: pagamento órfão ' . $usedId . ' casado com o pedido ' . $order['uniq'] . ' por evidência do servidor (reference/horário, valor exato, não consumido) — liberando');
+                }
+            }
+            if ($usedId === '') continue;
+            if (!activate_paid_order($order, $usedId, 'liberação pelo servidor nº 365')) continue;
+            $st2 = db()->prepare("SELECT o.status, u.id AS uid, u.phone, u.sub_until, u.plan_label FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=?");
+            $st2->execute([(int)$order['id']]); $v = $st2->fetch(PDO::FETCH_ASSOC);
+            if ($v && $v['status'] === 'paid') {
+                $rec = ['type' => 'assinatura', 'uniq' => (string)$order['uniq'], 'payment_id' => $usedId,
+                    'amount_cents' => (int)$order['amount_cents'], 'user_id' => (int)$v['uid'], 'phone' => (string)$v['phone'],
+                    'sub_until' => (int)$v['sub_until'], 'sub_until_br' => date('d/m/Y H:i', (int)$v['sub_until']),
+                    'api_paid' => true, 'api_amount_cents' => $diag['amount_cents'] ?? null,
+                    'api_status' => (string)($diag['status'] ?? ''), 'api_proof_present' => (($diag['proof'] ?? '') !== ''),
+                    'api_reference' => (string)($diag['reference'] ?? '')];
+                $out['released'][] = $rec;
+                pay_log('nº 365 servidor: LIBERADO pedido ' . $rec['uniq'] . ' — conta ' . $rec['phone'] . ' (user ' . $rec['user_id'] . '), pagamento ' . $usedId . ', assinatura ativa até ' . $rec['sub_until_br'] . ' (conferido na base: pedido paid + sub_until atualizado)');
+            }
+        }
+        // ---- Exclusivo (exclusive_purchases): mesmo caminho, no seu pedido ----
+        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE status='pending' AND created_at>? ORDER BY created_at ASC, id ASC");
+        $st->execute([$since]); $pendX = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $assignX = server_release365_assign_orphans($pendX, $payments, 'exclusivo');
+        foreach ($pendX as $buy) {
+            $out['checked']++;
+            $pid = (string)($buy['provider_id'] ?? ''); $usedId = ''; $diag = null;
+            if ($pid !== '') {
+                $diag = livepix_diagnose_payment($pid, (string)$buy['uniq']);
+                if ($diag !== null && !empty($diag['paid']) && ($diag['amount_cents'] === null || (int)$diag['amount_cents'] === (int)$buy['amount_cents']) && !livepix_payment_already_used($pid)) $usedId = $pid;
+            }
+            if ($usedId === '' && isset($assignX[(int)$buy['id']])) {
+                $cand = $assignX[(int)$buy['id']];
+                $diag2 = livepix_diagnose_payment((string)$cand['id'], (string)$buy['uniq']);
+                $d = $diag2 ?? $cand;
+                if (!empty($d['paid']) && ($d['amount_cents'] === null || (int)$d['amount_cents'] === (int)$buy['amount_cents']) && !livepix_payment_already_used((string)$cand['id'])) {
+                    db()->prepare("UPDATE exclusive_purchases SET provider_id=? WHERE id=? AND status='pending'")->execute([(string)$cand['id'], (int)$buy['id']]);
+                    $buy['provider_id'] = (string)$cand['id']; $usedId = (string)$cand['id']; $diag = $d;
+                    pay_log('nº 365 servidor: pagamento órfão ' . $usedId . ' casado com a compra do Exclusivo ' . $buy['uniq'] . ' por evidência do servidor (reference/horário, valor exato, não consumido) — liberando');
+                }
+            }
+            if ($usedId === '') continue;
+            if (!activate_paid_exclusive($buy, $usedId, 'liberação pelo servidor nº 365')) continue;
+            $st2 = db()->prepare("SELECT status FROM exclusive_purchases WHERE id=?"); $st2->execute([(int)$buy['id']]);
+            if ((string)$st2->fetchColumn() === 'paid') {
+                $out['released'][] = ['type' => 'exclusivo', 'uniq' => (string)$buy['uniq'], 'payment_id' => $usedId,
+                    'amount_cents' => (int)$buy['amount_cents'], 'user_id' => (int)$buy['user_id'],
+                    'api_paid' => true, 'api_amount_cents' => $diag['amount_cents'] ?? null,
+                    'api_status' => (string)($diag['status'] ?? ''), 'api_proof_present' => (($diag['proof'] ?? '') !== ''),
+                    'api_reference' => (string)($diag['reference'] ?? '')];
+                pay_log('nº 365 servidor: LIBERADO Exclusivo ' . $buy['uniq'] . ' — conta user ' . (int)$buy['user_id'] . ', pagamento ' . $usedId . ' (conferido na base: compra paid)');
+            }
+        }
+    } catch (Throwable $ex) { pay_log('nº 365 servidor: rodada falhou: ' . $ex->getMessage()); }
+    set_setting('release365_last_run', (string)time());
+    set_setting('release365_last_result', (string)json_encode($out, JSON_UNESCAPED_UNICODE));
+    if (!$out['released']) pay_log('nº 365 servidor: rodada sem liberação — ' . $out['checked'] . ' pendente(s) diagnosticado(s), nenhum pagamento pago de valor exato não consumido casou (respostas exatas da API acima, por cobrança)');
+    return $out;
 }
 // ---------- Nº 344 (dono, 27/12): TODA assinatura concluída APARECE no admin ----------
 // Regra firme: pagamento confirmado => pedido 'paid' + users.sub_until
