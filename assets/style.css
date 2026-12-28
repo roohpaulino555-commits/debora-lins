@@ -828,3 +828,8 @@ body:has(.loginpage) .foot{display:none}
 .a348-reads{margin-top:14px;display:flex;flex-direction:column;gap:6px}
 .a348-read{margin:0;color:#6f5a64;font-size:13.5px;line-height:1.5;background:#fff7fa;border-radius:12px;padding:9px 12px}
 @media (max-width:480px){.a348-row{gap:5px}.a348-box{padding:13px 4px 10px;border-radius:14px}.a348-ico{width:38px;height:38px}.a348-ico svg{width:20px;height:20px}.a348-label{font-size:12px}.a348-nums{gap:9px}.a348-nums strong{font-size:19px}.a348-arrow{font-size:14px}.a348-n{width:17px;height:17px;font-size:10.5px;top:6px;left:6px}}
+
+/* nº 375 (dono, 28/12): fileira de navegação NO TOPO, logo abaixo do botão
+   do WhatsApp — mesma cara da barra do rodapé (.bottomtabs), mas no fluxo
+   normal da página (não flutua, não fixa embaixo). */
+.profile .bottomtabs.toptabs{position:static;left:auto;right:auto;bottom:auto;z-index:auto;margin:18px 0 2px;padding:8px 4px;background:#fff;border:1px solid #f0dde6;border-radius:14px;box-shadow:none}
