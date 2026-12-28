@@ -94,15 +94,26 @@ if (!$sub) {
        . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
     // Nº 347 (dono, 27/12): ASSINAR vai DIRETO pra compra (assinar.php),
     // sem passar pela conversa.
-    // Nº 359 (dono, 28/12): botão 'Conversar comigo no WhatsApp' REMOVIDO
-    // do perfil por completo. A página da conversa (chat.php) continua
-    // existindo; só o botão saiu do perfil. O botão Assinar segue igual.
+    // Nº 367 (dono, 28/12, reverte o nº 359 com comportamento novo): o
+    // botão verde 'Conversar comigo no WhatsApp' VOLTA ao perfil. Quem
+    // NÃO é assinante (ou está deslogado) clica e vai pro CHECKOUT
+    // (assinar.php) — nunca pro WhatsApp de verdade.
     echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
-       . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p></div>';
+       . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
+       . '<a class="btn-chat btn-whatsapp" href="' . e(site_url('assinar.php')) . '">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a></div>';
 } else {
-    // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão
-    // 'Conversar comigo no WhatsApp' (nº 347) nesta página (a regra falada do dono vale mais que
-    // a imagem 2 aprovada, que tinha o botão). Só as abas Fotos / Vídeos.
+    // ASSINANTE — nº 367: assinante ATIVO clica no botão do WhatsApp e
+    // abre o WhatsApp dela de verdade (wa.me). O destino vem do admin
+    // (Configurações: 'Link do WhatsApp da Débora', setting
+    // debora_whatsapp_link). Sem link configurado (ou link inválido),
+    // o botão aparece mas NÃO abre nada externo.
+    $waLink367 = trim((string)setting('debora_whatsapp_link', ''));
+    if ($waLink367 !== '' && !preg_match('#^https?://#i', $waLink367) && stripos($waLink367, 'wa.me/') === 0) $waLink367 = 'https://' . $waLink367;
+    if (!preg_match('#^https?://(wa\.me|api\.whatsapp\.com)/#i', $waLink367)) $waLink367 = '';
+    echo '<div class="cta-stack">';
+    if ($waLink367 !== '') echo '<a class="btn-chat btn-whatsapp" href="' . e($waLink367) . '" target="_blank" rel="noopener">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a>';
+    else echo '<button type="button" class="btn-chat btn-whatsapp" aria-disabled="true">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</button>';
+    echo '</div>';
     // Nº 313: as abas Fotos/Vídeos do assinante passam a viver DENTRO da
     // seção Mídias (abaixo), não mais soltas acima das Postagens.
 }

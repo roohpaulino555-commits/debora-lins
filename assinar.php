@@ -99,11 +99,14 @@ for ($i = 0; $i < 3; $i++) {
     echo '<span class="ck-thumb-lock">' . $icoLock . '</span></div>';
 }
 echo '</div>';
-// Benefícios: SÓ os 3 do template (sem chat — o plano não inclui conversa)
+// Benefícios do template + nº 367 (dono, 28/12): MAIS UMA linha, no
+// mesmo design das atuais — conversar com ela no WhatsApp todo dia
+// (o botão do perfil leva o assinante ativo pro wa.me dela).
 echo '<ul class="ck-benefits">'
    . '<li><span class="ck-check">' . $icoCheck . '</span>Todas as fotos liberadas</li>'
    . '<li><span class="ck-check">' . $icoCheck . '</span>Vídeos curtos exclusivos</li>'
    . '<li><span class="ck-check">' . $icoCheck . '</span>Conteúdo novo todo dia</li>'
+   . '<li><span class="ck-check">' . $icoCheck . '</span>Conversar comigo diariamente no WhatsApp</li>'
    . '</ul>';
 // Preço do template
 echo '<div class="ck-pricebox"><p class="ck-price">' . e($priceTxt) . ' <span class="ck-per">por<br>' . $days . ' dias</span></p>'

@@ -442,6 +442,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         set_setting('wa_api_token', trim((string)($_POST['wa_api_token'] ?? '')));
         set_setting('wa_chip', preg_replace('/\D/', '', (string)($_POST['wa_chip'] ?? '')));
         if (trim(setting('reminder_key', '')) === '') set_setting('reminder_key', bin2hex(random_bytes(16)));
+        // Nº 367: link do WhatsApp dela (wa.me) — destino do botão do
+        // perfil SÓ pra assinante ativo. Salvo como digitado (o perfil
+        // valida o destino antes de abrir qualquer coisa externa).
+        set_setting('debora_whatsapp_link', mb_substr(trim((string)($_POST['debora_whatsapp_link'] ?? '')), 0, 500));
         set_setting('chat_enabled', !empty($_POST['chat_enabled']) ? '1' : '0');
         set_setting('chat_tone', in_array($_POST['chat_tone'] ?? '', ['provocante', 'carinhosa', 'direta'], true) ? $_POST['chat_tone'] : 'provocante');
         $msg = 'Configurações salvas.';
@@ -1236,6 +1240,9 @@ echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">
    . '<p class="hint">O app precisa ter permissão de pagamentos (ler e criar cobranças). Se a cobrança falhar, o motivo exato da API fica no “Registro de pagamentos” aqui embaixo. Trocar as chaves vale na hora: o token antigo é apagado e a próxima compra já usa as novas.</p>'
    . '<p class="hint">A página genérica do LivePix (valor livre) não é mais usada pra vender. Só o pagamento confirmado DAQUELA cobrança e DAQUELE valor libera o período do plano atual; outro valor não libera nada. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
+   . '<h3>WhatsApp da Débora (botão do perfil, nº 367)</h3>'
+   . '<label>Link do WhatsApp da Débora<input type="url" name="debora_whatsapp_link" value="' . e(setting('debora_whatsapp_link', '')) . '" placeholder="https://wa.me/55..."></label>'
+   . '<p class="hint">É o destino do botão verde “Conversar comigo no WhatsApp” do perfil, SÓ pra quem é assinante ativo: assinante clica e abre esse WhatsApp. Quem não é assinante (ou está deslogado) clica no mesmo botão e vai pro checkout (assinar), nunca pra cá. Cole aqui o link wa.me quando o número novo estiver pronto; enquanto estiver vazio, o botão do assinante não abre nada externo.</p>'
    . '<h3>Lembrete de vencimento no WhatsApp (3 dias antes e no dia)</h3>'
    . '<label class="chk"><input type="checkbox" name="wa_reminders" value="1" ' . (setting('wa_reminders', '1') === '1' ? 'checked' : '') . '> Lembretes ligados</label>'
    . '<label>Número do chip WhatsApp (o que o dono vai providenciar)<input type="tel" name="wa_chip" value="' . e(setting('wa_chip', '')) . '" placeholder="85 99999-9999"></label>'
