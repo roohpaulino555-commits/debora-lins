@@ -20,7 +20,9 @@ track_visit(); // visita real do site (1 por visitante/dia)
 $paginaAtual = 'postagens';
 require __DIR__ . '/perfil-comum.php';
 // Mesma seção de Postagens do index (nº 313): feed em COLUNA.
-echo '<section class="postagens-sec" id="postagens"><h2 class="section-title">Postagens</h2>';
+// Nº 375 (dono, 28/12): título grande 'Postagens' REMOVIDO — quem ocupa
+// esse lugar é a fileira de ícones nova no topo (perfil-comum.php).
+echo '<section class="postagens-sec" id="postagens">';
 echo '<div class="feed feed-vertical' . ($sub ? ' feed-unlocked' : ' feed-locked') . '">';
 if (!$allPosts) echo '<p class="empty">Novas publicações chegando por aqui.</p>';
 foreach ($allPosts as $p) { echo $renderPost313($p); }
