@@ -2102,7 +2102,10 @@ function livepix_diagnose_payment(string $paymentId, string $uniqForLog = ''): ?
     $paid = ($status !== '' && livepix_is_paid_status($status)) || $proof !== '' || ($paidAt !== null && $paidAt !== '');
     $refRaw = livepix_find_deep($j, ['reference', 'external_reference', 'externalReference']);
     $out = ['id' => $paymentId, 'amount_cents' => $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null,
-        'reference' => $refRaw !== null ? (string)$refRaw : '', 'status' => $status, 'proof' => $proof, 'paid' => $paid];
+        'reference' => $refRaw !== null ? (string)$refRaw : '', 'status' => $status, 'proof' => $proof, 'paid' => $paid,
+        // Nº 365: HTTP + resposta exata também no retorno (a Central lê
+        // pelo canal do servidor, sem abrir o admin no celular do dono).
+        'http' => $code, 'raw' => substr((string)$res, 0, 600)];
     pay_log('nº 364 diagnóstico lido: cobrança ' . $paymentId . ' amount_cents=' . var_export($out['amount_cents'], true) . ' status="' . $status . '" proof_presente=' . ($proof !== '' ? 'sim' : 'nao') . ' paid=' . ($paid ? 'sim' : 'nao') . ' reference="' . $out['reference'] . '"');
     return $out;
 }
@@ -2245,10 +2248,11 @@ function server_release365_assign_orphans(array $pendRows, array $payments, stri
     return $assign;
 }
 function server_release365(): array {
-    $out = ['released' => [], 'checked' => 0, 'at' => time()];
+    $out = ['released' => [], 'checked' => 0, 'at' => time(), 'diagnostics' => [], 'payments_seen' => []];
     try {
         $since = time() - 7 * 86400;
         $payments = livepix_list_recent_payments(50);
+        foreach ($payments as $p362) $out['payments_seen'][] = ['id' => (string)$p362['id'], 'amount_cents' => $p362['amount_cents'], 'paid' => !empty($p362['paid']), 'status' => (string)($p362['status'] ?? ''), 'proof_present' => (($p362['proof'] ?? '') !== ''), 'reference' => (string)($p362['reference'] ?? ''), 'created_ts' => (int)($p362['created_ts'] ?? 0), 'created_br' => ((int)($p362['created_ts'] ?? 0) > 0 ? date('d/m H:i', (int)$p362['created_ts']) : ''), 'already_used' => livepix_payment_already_used((string)$p362['id'])];
         // ---- Assinaturas (orders) ----
         $st = db()->prepare("SELECT * FROM orders WHERE status='pending' AND created_at>? ORDER BY created_at ASC, id ASC");
         $st->execute([$since]); $pend = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -2265,6 +2269,7 @@ function server_release365(): array {
                     pay_log('nº 365 servidor: cobrança ' . $pid . ' do pedido ' . $order['uniq'] . ' já foi consumida por outro pedido pago — não libera de novo');
                 }
             }
+            $out['diagnostics'][] = ['type' => 'assinatura', 'uniq' => (string)$order['uniq'], 'amount_cents' => (int)$order['amount_cents'], 'provider_id' => $pid, 'created_br' => date('d/m H:i', (int)$order['created_at']), 'diag' => $diag === null ? null : ['http' => $diag['http'] ?? null, 'raw' => $diag['raw'] ?? '', 'amount_cents' => $diag['amount_cents'] ?? null, 'status' => (string)($diag['status'] ?? ''), 'proof_present' => (($diag['proof'] ?? '') !== ''), 'paid' => !empty($diag['paid']), 'reference' => (string)($diag['reference'] ?? '')], 'orphan_assigned' => isset($assign[(int)$order['id']]) ? (string)$assign[(int)$order['id']]['id'] : ''];
             if ($usedId === '' && isset($assign[(int)$order['id']])) {
                 $cand = $assign[(int)$order['id']];
                 $diag2 = livepix_diagnose_payment((string)$cand['id'], (string)$order['uniq']);
@@ -2301,6 +2306,7 @@ function server_release365(): array {
                 $diag = livepix_diagnose_payment($pid, (string)$buy['uniq']);
                 if ($diag !== null && !empty($diag['paid']) && ($diag['amount_cents'] === null || (int)$diag['amount_cents'] === (int)$buy['amount_cents']) && !livepix_payment_already_used($pid)) $usedId = $pid;
             }
+            $out['diagnostics'][] = ['type' => 'exclusivo', 'uniq' => (string)$buy['uniq'], 'amount_cents' => (int)$buy['amount_cents'], 'provider_id' => $pid, 'created_br' => date('d/m H:i', (int)$buy['created_at']), 'diag' => $diag === null ? null : ['http' => $diag['http'] ?? null, 'raw' => $diag['raw'] ?? '', 'amount_cents' => $diag['amount_cents'] ?? null, 'status' => (string)($diag['status'] ?? ''), 'proof_present' => (($diag['proof'] ?? '') !== ''), 'paid' => !empty($diag['paid']), 'reference' => (string)($diag['reference'] ?? '')], 'orphan_assigned' => isset($assignX[(int)$buy['id']]) ? (string)$assignX[(int)$buy['id']]['id'] : ''];
             if ($usedId === '' && isset($assignX[(int)$buy['id']])) {
                 $cand = $assignX[(int)$buy['id']];
                 $diag2 = livepix_diagnose_payment((string)$cand['id'], (string)$buy['uniq']);
