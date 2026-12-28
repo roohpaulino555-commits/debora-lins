@@ -75,12 +75,16 @@ if (!$o) {
        . '<script>(function(){'
        . 'var box=document.getElementById("pw-wait"),done=document.getElementById("pw-done");'
        . 'var el=document.getElementById("pw-elapsed"),cd=document.getElementById("pw-count"),fill=document.getElementById("pw-bar-fill");'
-       . 'var start=Date.now(),left=3;'
+       . 'var start=Date.now(),left=3,pollEvery=3;'
        . 'function fmt(s){return Math.floor(s/60)+":" + ("0"+(s%60)).slice(-2);}'
        . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(el)el.textContent=fmt(s);if(fill)fill.style.width=Math.min(92,8+s*2)+"%";},500);'
-       . 'setInterval(function(){left--;if(left<=0){left=3;check();}if(cd)cd.textContent=left;},1000);'
+       . 'setInterval(function(){left--;if(left<=0){left=pollEvery;check();}if(cd)cd.textContent=left;},1000);'
        . 'function check(){fetch(box.getAttribute("data-check"),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.json();}).then(function(j){if(j&&j.paid){box.hidden=true;done.hidden=false;window.scrollTo(0,0);}}).catch(function(){});}'
-       . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(s>=120){var sl=document.getElementById("pw-slow");if(sl)sl.hidden=false;left=Math.max(left,10);}},1000);'
+       // Nº 361: o código do nº 356 fazia left=Math.max(left,10) A CADA
+       // segundo depois dos 2 min — a contagem nunca chegava a zero e a
+       // página PARAVA de conferir pra sempre. Agora só desacelera o
+       // intervalo (pollEvery=10) e a conferência continua sem parar.
+       . 'setInterval(function(){var s=Math.floor((Date.now()-start)/1000);if(s>=120){var sl=document.getElementById("pw-slow");if(sl)sl.hidden=false;pollEvery=10;}},1000);'
        . 'check();'
        . '})();</script>';
 }

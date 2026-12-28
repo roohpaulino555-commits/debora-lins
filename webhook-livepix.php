@@ -92,9 +92,16 @@ function webhook_amount_ok(string $providerId, int $expectedCents, array $data):
     if ($providerId !== '') {
         $pay = livepix_get_payment($providerId);
         if ($pay !== null) {
-            if ($pay['amount_cents'] !== $expectedCents) return false;
-            if (!$webhookVerified && !livepix_is_paid_status((string)($pay['status'] ?? ''))) return false;
-            return true;
+            // Nº 361: valor só recusa se a API trouxer um e ele divergir.
+            if ($pay['amount_cents'] !== null && (int)$pay['amount_cents'] !== $expectedCents) return false;
+            // Nº 361 (causa raiz): a API v2 NÃO devolve status — o sinal
+            // de pago é o 'proof' (ver livepix_get_payment, que já
+            // deriva 'paid' de status OU proof OU carimbo de pagamento).
+            // A checagem antiga por status fazia o modo gatilho recusar
+            // TODA cobrança paga de verdade.
+            if (!empty($pay['paid'])) return true;
+            if (!$webhookVerified) return false;
+            return true; // segredo válido + valor confere na API: caminho normal (nº 319)
         }
     }
     if (!$webhookVerified) return false;
@@ -120,6 +127,18 @@ if ($providerRef !== '') {
     $buy = $st->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!$buy) {
         $st = db()->prepare("SELECT * FROM orders WHERE provider_id=?"); $st->execute([$providerRef]);
+        $order = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+}
+// Nº 361: a reference do payload também pode ser a referência DO
+// LIVPIX pra cobrança — que é exatamente o provider_id guardado no
+// pedido (a API v2 não aceita reference nossa na criação). Sem este
+// casamento, webhook que só traz a reference não achava pedido nenhum.
+if (!$buy && !$order && $payloadRef !== '') {
+    $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE provider_id=?"); $st->execute([$payloadRef]);
+    $buy = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$buy) {
+        $st = db()->prepare("SELECT * FROM orders WHERE provider_id=?"); $st->execute([$payloadRef]);
         $order = $st->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 }

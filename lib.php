@@ -1818,6 +1818,11 @@ function livepix_find_field(array $j, array $keys) {
 // ('reference') — sem ela, o webhook recebia o id da TRANSAÇÃO, que não
 // casava com provider_id de pedido nenhum, e nada liberava (202 sem
 // ativar). Com a reference, webhook e reconsulta casam pelo pedido.
+// Nº 361: na prática a API v2 ignora esse campo extra (o formato oficial
+// de criação é só amount/currency/redirectUrl, e o identificador que
+// ela devolve — e que vira o provider_id do pedido — é a reference
+// DELA). O campo segue enviado por compatibilidade, mas NENHUM caminho
+// de confirmação pode depender de a API devolver a NOSSA uniq.
 function livepix_create_payment(int $amountCents, string $redirectUrl, string $reference = ''): ?array {
     if ($amountCents <= 0) { pay_log('LivePix: valor inválido pra cobrança (' . $amountCents . ')'); return null; }
     $tok = livepix_access_token();
@@ -1842,8 +1847,40 @@ function livepix_create_payment(int $amountCents, string $redirectUrl, string $r
     pay_log('LivePix criar cobrança falhou (HTTP ' . $code . ', ' . $amountCents . ' centavos): ' . substr($res, 0, 300));
     return null;
 }
-// Consulta um pagamento na API (valor em centavos) — é a conferência de
-// valor do webhook, porque o evento do webhook NÃO traz o valor.
+// Nº 361 (URGENTE, dono 28/12): busca um campo em QUALQUER profundidade
+// da resposta da API (a busca do nº 356 parava em 2 níveis fixos).
+function livepix_find_deep($node, array $keys, int $depth = 0) {
+    if (!is_array($node) || $depth > 6) return null;
+    foreach ($keys as $k) {
+        if (isset($node[$k]) && $node[$k] !== '' && $node[$k] !== null && !is_array($node[$k])) return $node[$k];
+    }
+    foreach ($node as $v) {
+        if (is_array($v)) { $r = livepix_find_deep($v, $keys, $depth + 1); if ($r !== null) return $r; }
+    }
+    return null;
+}
+// Consulta um pagamento na API — é a conferência oficial usada pelo
+// webhook, pela página de confirmação e pela reconciliação.
+//
+// Nº 361 (URGENTE, dono 28/12): CAUSA RAIZ da confirmação infinita que o
+// nº 356 NÃO pegou. A resposta REAL do GET /v2/payments/{id} da API v2
+// do LivePix NÃO tem campo de status NENHUM (o formato dela é
+// {id, currency, amount, proof} — conferido na tipagem pública da API):
+// o sinal de que o Pix foi PAGO é o campo 'proof' (o comprovante/
+// EndToEndId da transação Pix), que só existe depois do pagamento.
+// A leitura anterior EXIGIA um status explícito de pago
+// (livepix_is_paid_status) e, sem status na resposta, recusava TODA
+// cobrança paga pra sempre: webhook em modo gatilho nunca ativava e a
+// reconciliação do confirmar.php/admin devolvia false em 100% das
+// consultas — a página ficava em 'Confirmando seu pagamento' girando
+// sem liberar, mesmo com o dinheiro já no LivePix (casos nº 356 e 361).
+// Correção: 'paid' passa a ser derivado do formato REAL da API —
+// (a) status explícito de pago, quando a API trouxer um; OU
+// (b) 'proof' presente e não vazio; OU (c) carimbo de pagamento
+// (paid_at/completed_at/settled_at). E a consulta NÃO morre mais
+// quando um campo some: valor ausente devolve amount_cents=null
+// (quem chama só recusa se o valor vier e DIVERGIR), porque a consulta
+// é autenticada e feita pelo id exato da cobrança daquele pedido.
 function livepix_get_payment(string $paymentId): ?array {
     $tok = livepix_access_token();
     if (!$tok || $paymentId === '') return null;
@@ -1854,24 +1891,30 @@ function livepix_get_payment(string $paymentId): ?array {
         if ($tok) [$code, $res] = livepix_http('GET', livepix_api_base() . '/v2/payments/' . urlencode($paymentId),
             ['Authorization: Bearer ' . $tok], null);
     }
-    $j = json_decode($res, true) ?: [];
-    // Nº 356: amount/status/reference podem vir aninhados (data/payment/
-    // resource) e o valor pode vir em reais decimais — a leitura antiga
-    // (só topo, só centavos inteiros) devolvia null/recusa pra cobrança
-    // PAGA e o confirmar.php girava pra sempre sem liberar.
-    $amtRaw = ($code >= 200 && $code < 300) ? livepix_find_field($j, ['amount', 'value', 'price', 'total']) : null;
-    $amtCents = $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null;
-    if ($code >= 200 && $code < 300 && $amtCents !== null) {
-        $status = strtolower((string)(livepix_find_field($j, ['status', 'payment_status', 'state']) ?? ''));
-        if ($status === '' && livepix_find_field($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at']) !== null) $status = 'paid';
-        $idRaw = livepix_find_field($j, ['id']);
-        $refRaw = livepix_find_field($j, ['reference', 'external_reference', 'externalReference']);
-        return ['id' => $idRaw !== null ? (string)$idRaw : $paymentId, 'amount_cents' => $amtCents,
-            'reference' => $refRaw !== null ? (string)$refRaw : '',
-            'status' => $status];
+    if (!($code >= 200 && $code < 300)) {
+        pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
+        return null;
     }
-    pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
-    return null;
+    $j = json_decode($res, true) ?: [];
+    if (!$j) {
+        pay_log('LivePix consultar pagamento: resposta sem JSON (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
+        return null;
+    }
+    $amtRaw = livepix_find_deep($j, ['amount', 'value', 'price', 'total']);
+    $amtCents = $amtRaw !== null ? livepix_amount_to_cents($amtRaw) : null;
+    $status = strtolower(trim((string)(livepix_find_deep($j, ['status', 'payment_status', 'state']) ?? '')));
+    $proofRaw = livepix_find_deep($j, ['proof']);
+    $proof = is_scalar($proofRaw) ? trim((string)$proofRaw) : '';
+    $paidAt = livepix_find_deep($j, ['paid_at', 'paidAt', 'completed_at', 'completedAt', 'settled_at', 'settledAt']);
+    $paid = false;
+    if ($status !== '') $paid = livepix_is_paid_status($status);
+    elseif ($proof !== '') $paid = true; // nº 361: sem status na API v2, o comprovante (proof) É o sinal de pago
+    elseif ($paidAt !== null && $paidAt !== '') $paid = true;
+    $idRaw = livepix_find_deep($j, ['id']);
+    $refRaw = livepix_find_deep($j, ['reference', 'external_reference', 'externalReference']);
+    return ['id' => $idRaw !== null ? (string)$idRaw : $paymentId, 'amount_cents' => $amtCents,
+        'reference' => $refRaw !== null ? (string)$refRaw : '',
+        'status' => $status, 'proof' => $proof, 'paid' => $paid];
 }
 // ---------- Nº 344 (dono, 27/12): TODA assinatura concluída APARECE no admin ----------
 // Regra firme: pagamento confirmado => pedido 'paid' + users.sub_until
@@ -1910,20 +1953,28 @@ function reconcile_pending_order(array $order): bool {
     if ($pid === '') return false;
     $pay = livepix_get_payment($pid);
     if ($pay === null) return false;
-    if ((int)$pay['amount_cents'] !== (int)$order['amount_cents']) {
+    // Nº 361: valor só recusa se a API TROUXER um valor e ele divergir —
+    // campo ausente não pode mais condenar uma cobrança paga.
+    if ($pay['amount_cents'] !== null && (int)$pay['amount_cents'] !== (int)$order['amount_cents']) {
         pay_log('nº 344: reconciliação recusada — valor da cobrança ' . $pid . ' (' . $pay['amount_cents'] . ') difere do pedido ' . $order['uniq'] . ' (' . $order['amount_cents'] . ')');
         return false;
     }
-    $stt = (string)($pay['status'] ?? '');
-    // Nº 356: se a API devolveu a reference, ela TEM que ser a uniq deste
-    // pedido — reference de outro pedido nunca ativa este.
+    // Nº 361 (corrige o nº 356): a 'reference' que a API devolve é a
+    // referência DO LIVPIX pra esta cobrança (= o próprio provider_id),
+    // NÃO a uniq do pedido — a API v2 nem aceita reference nossa na
+    // criação (só amount/currency/redirectUrl). Exigir ref == uniq
+    // recusava toda cobrança real. Agora: ref só recusa se for uma uniq
+    // DESTE site (dl…/dx…) de OUTRO pedido.
     $ref = (string)($pay['reference'] ?? '');
-    if ($ref !== '' && $ref !== (string)($order['uniq'] ?? '')) {
-        pay_log('nº 356: reconciliação recusada — reference da cobrança ' . $pid . ' (' . $ref . ') não é o pedido ' . ($order['uniq'] ?? '?'));
+    if ($ref !== '' && $ref !== (string)($order['uniq'] ?? '') && $ref !== $pid
+        && (str_starts_with($ref, 'dl') || str_starts_with($ref, 'dx'))) {
+        pay_log('nº 361: reconciliação recusada — reference da cobrança ' . $pid . ' (' . $ref . ') é de outro pedido, não do ' . ($order['uniq'] ?? '?'));
         return false;
     }
-    if (!livepix_is_paid_status($stt)) return false; // sem status explícito de pago (lista única nº 356): nada ativado sem confirmação
-    return activate_paid_order($order, $pid, 'reconciliação nº 344/356');
+    // Nº 361: pago pelo formato REAL da API (status pago OU proof —
+    // ver livepix_get_payment). Sem um dos dois, nada ativa.
+    if (empty($pay['paid'])) return false;
+    return activate_paid_order($order, $pid, 'reconciliação nº 344/356/361');
 }
 // ---------- Nº 345 (dono, 27/12): VENDIDO HOJE = LÍQUIDO, COM TESTE ----------
 // (1) LÍQUIDO: o 'Vendido hoje' do admin mostra quanto ficou pro dono,
@@ -1955,18 +2006,20 @@ function reconcile_pending_exclusive(array $buy): bool {
     if ($pid === '') return false;
     $pay = livepix_get_payment($pid);
     if ($pay === null) return false;
-    if ((int)$pay['amount_cents'] !== (int)$buy['amount_cents']) {
+    // Nº 361: idem assinatura — valor só recusa se vier e divergir;
+    // reference do LivePix (= provider_id) não é a uniq da compra.
+    if ($pay['amount_cents'] !== null && (int)$pay['amount_cents'] !== (int)$buy['amount_cents']) {
         pay_log('nº 345: reconciliação do Exclusivo recusada — valor da cobrança ' . $pid . ' (' . $pay['amount_cents'] . ') difere da compra ' . $buy['uniq'] . ' (' . $buy['amount_cents'] . ')');
         return false;
     }
-    $stt = (string)($pay['status'] ?? '');
     $ref = (string)($pay['reference'] ?? '');
-    if ($ref !== '' && $ref !== (string)($buy['uniq'] ?? '')) {
-        pay_log('nº 356: reconciliação do Exclusivo recusada — reference da cobrança ' . $pid . ' (' . $ref . ') não é a compra ' . ($buy['uniq'] ?? '?'));
+    if ($ref !== '' && $ref !== (string)($buy['uniq'] ?? '') && $ref !== $pid
+        && (str_starts_with($ref, 'dl') || str_starts_with($ref, 'dx'))) {
+        pay_log('nº 361: reconciliação do Exclusivo recusada — reference da cobrança ' . $pid . ' (' . $ref . ') é de outra compra, não da ' . ($buy['uniq'] ?? '?'));
         return false;
     }
-    if (!livepix_is_paid_status($stt)) return false;
-    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345/356');
+    if (empty($pay['paid'])) return false; // nº 361: pago = status pago OU proof (formato real da API)
+    return activate_paid_exclusive($buy, $pid, 'reconciliação nº 345/356/361');
 }
 function reconcile_recent_pending_sales(): void {
     try {
