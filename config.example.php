@@ -2,10 +2,12 @@
 // CONFIGURACAO UNICA DO SITE — copie para config.php NO SERVIDOR (nunca no GitHub).
 // O endereco do site vive SO aqui (site_url): links, canonical, sitemap e webhook derivam dele.
 return [
-    'site_url'         => 'https://debora-lins.hostingersite.com', // subdominio gratuito da Hostinger; trocar SO com ordem do dono
+    // Nº 360 (dono, 28/12): endereco DIRETO atual do site — e o link de
+    // divulgacao e sempre este endereco, sem encurtador (nada de l1nq).
+    'site_url'         => 'https://voyaging-blueviolet-mink-01.hostingersite.com', // subdominio gratuito da Hostinger; trocar SO com ordem do dono
     'site_name'        => 'Débora Lins',
     'owner_email'      => 'roohpaulino555@gmail.com', // conta do dono / admin (mesmo e-mail, sem grafia diferente)
-    'from_email'       => 'no-reply@debora-lins.hostingersite.com',
+    'from_email'       => 'no-reply@voyaging-blueviolet-mink-01.hostingersite.com',
     'gsc_verification' => '', // tag de verificacao do Google Search Console (espaco reservado)
     // Pagamento: modelo AVULSO LivePix (decisao do dono nº 270, 2026-12-26,
     // substitui a assinatura recorrente do nº 262/263): pagamento UNICO no

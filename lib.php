@@ -20,6 +20,17 @@ function cfg(): array {
 function site_url(string $path = ''): string {
     return rtrim(cfg()['site_url'], '/') . '/' . ltrim($path, '/');
 }
+// Nº 360 (dono, 28/12): LINK DE DIVULGAÇÃO É SEMPRE O ENDEREÇO DIRETO
+// DO SITE, SEM ENCURTADOR — o link que a Débora manda pras pessoas é
+// https://voyaging-blueviolet-mink-01.hostingersite.com/ (e, pras
+// páginas internas, esse mesmo domínio + o caminho da página, ex.:
+// /presentinho). NADA de l1nq nem qualquer outro encurtador
+// (bit.ly, tinyurl etc.) em nenhuma peça, botão, texto ou link gerado
+// ou sugerido pelo site/admin: encurtador esconde o destino da pessoa.
+// Todo link de divulgação SAI daqui (deriva só de site_url).
+function divulgacao_link(string $path = ''): string {
+    return site_url($path);
+}
 function e($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 
 function db(): PDO {

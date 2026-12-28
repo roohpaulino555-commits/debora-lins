@@ -1183,13 +1183,19 @@ $giftSlot = function (string $title, array $slot) {
     }
     return $html . '</div>';
 };
-$giftUrl = site_url('presentinho');
+$giftUrl = divulgacao_link('presentinho');
+$siteDivulgacaoUrl = divulgacao_link('');
 echo '<section data-panel="paginas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPage . '</span><h2>Páginas de funil</h2><span class="a296-pill a296-pill-r">1 página</span></div>'
-   . '<p class="hint">Páginas soltas do site, feitas pra receber quem chega de fora (Messenger, comentários) e levar pro perfil. Pegue o link de cada uma aqui.</p></div>'
+   . '<p class="hint">Páginas soltas do site, feitas pra receber quem chega de fora (Messenger, comentários) e levar pro perfil. Pegue o link de cada uma aqui.</p>'
+   . '<p class="hint"><strong>Link de divulgação do site (nº 360):</strong> é sempre o endereço <strong>direto</strong> do site, <strong>sem encurtador</strong> (nada de l1nq — ele escondia o destino da pessoa):</p>'
+   . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="siteLink360" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($siteDivulgacaoUrl) . '</code>'
+   . '<button type="button" class="a296-mini" id="siteCopy360">Copiar link</button>'
+   . '<a class="a296-mini" style="text-decoration:none" href="' . e($siteDivulgacaoUrl) . '" target="_blank" rel="noopener">Abrir site &rsaquo;</a></p>'
+   . '<script>(function(){var b=document.getElementById("siteCopy360"),c=document.getElementById("siteLink360");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script></div>'
    . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iGift . '</span><h2>Página Presentinho</h2><span class="a296-pill">' . $giftCount . ' de 2 fotos</span></div>'
    . '<p class="hint">A página abre com “Seu presentinho foi entregue” e as duas fotos borradas. A pessoa toca numa foto pra revelar, tem <strong>30 segundos</strong> pra olhar e as fotos borram e trancam de novo. Embaixo, o botão <strong>“Vem ver tudo agora”</strong> leva pro perfil dela, onde ela assina e paga pelo fluxo normal.</p>'
    . '<p class="hint"><strong>De onde vêm as fotos (regra nova, nº 358):</strong> as duas fotos são <strong>sempre as duas últimas imagens postadas na Página dela no Facebook (Débora Domingos)</strong>. Postou imagem nova na Página, o par atualiza junto, sozinho — você não escolhe nem envia foto aqui. Abaixo está o <strong>par atual sincronizado</strong>, só pra você acompanhar.</p>'
-   . '<p class="hint"><strong>Link pra mandar no Messenger:</strong></p>'
+   . '<p class="hint"><strong>Link pra mandar no Messenger:</strong> endereço <strong>direto</strong> desta página no domínio do site, <strong>sem encurtador</strong> (nº 360):</p>'
    . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="giftLink357" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($giftUrl) . '</code>'
    . '<button type="button" class="a296-mini" id="giftCopy357">Copiar link</button>'
    . '<a class="a296-mini" style="text-decoration:none" href="' . e($giftUrl) . '" target="_blank" rel="noopener">Abrir página &rsaquo;</a></p>'
