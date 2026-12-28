@@ -44,7 +44,7 @@ $fotoV2 = (int)($giftPair366[1]['v'] ?? $giftPair366[1]['date'] ?? 0);
 $avatarF = trim(setting('avatar_file', ''));
 if ($avatarF !== '' && !is_file(__DIR__ . '/uploads/' . basename($avatarF))) $avatarF = '';
 
-head('Seu presentinho foi entregue — Débora Lins', 'A Débora preparou um presentinho pra você: duas fotos pra ver por 30 segundos. Toque pra revelar.', 'presentinho.php');
+head('Seu presentinho foi entregue — Débora Lins', 'A Débora preparou um presentinho pra você: duas fotos pra ver por 30 segundos. Toque pra revelar.', 'presentinho.php', 'assets/debora-previa-link-presentinho.jpg');
 $eyeSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#d6006d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 $lockSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#8a6b76" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#8a6b76" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 $heartSvg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#e84393" d="M12 21s-7.5-4.9-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.4 5c3.4 0 5.3 3.6 3.6 6.7C19.5 16.1 12 21 12 21z" transform="scale(0.92) translate(1,0)"/></svg>';

@@ -2191,7 +2191,7 @@ function save_uploaded_image(array $f, string $destNoExt, int $maxW, int $maxH):
     return [null, $e !== '' ? $e : 'Arquivo de imagem inválido. Envie uma foto (jpg, png ou webp).'];
 }
 
-function head(string $title, string $desc, string $path = ''): void {
+function head(string $title, string $desc, string $path = '', string $ogImage = ''): void {
     $c = cfg(); $url = site_url($path);
     echo '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">';
@@ -2204,6 +2204,20 @@ function head(string $title, string $desc, string $path = ''): void {
     echo '<meta property="og:title" content="' . e($title) . '">';
     echo '<meta property="og:description" content="' . e($desc) . '">';
     echo '<meta property="og:url" content="' . e($url) . '">';
+    // Nº 374 (dono, 28/12): prévia do link (og:image/twitter:image) só
+    // quando a página passa uma imagem — no Presentinho é a foto que o
+    // dono mandou, hospedada no próprio site em assets/.
+    if ($ogImage !== '') {
+        $ogImgUrl = site_url($ogImage);
+        echo '<meta property="og:image" content="' . e($ogImgUrl) . '">';
+        echo '<meta property="og:image:type" content="image/jpeg">';
+        echo '<meta property="og:image:width" content="1290">';
+        echo '<meta property="og:image:height" content="1290">';
+        echo '<meta name="twitter:card" content="summary_large_image">';
+        echo '<meta name="twitter:title" content="' . e($title) . '">';
+        echo '<meta name="twitter:description" content="' . e($desc) . '">';
+        echo '<meta name="twitter:image" content="' . e($ogImgUrl) . '">';
+    }
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
     echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=352">';
