@@ -92,14 +92,13 @@ if (!$sub) {
     echo '<div class="counters"><div><strong>' . $fmtCount($nPhotos) . '</strong><span>fotos</span></div>'
        . '<div><strong>' . $fmtCount($nVideos) . '</strong><span>vídeos</span></div>'
        . '<div><strong>' . $fmtCount($nSubsPublic) . '</strong><span>assinantes</span></div></div>';
-    // Nº 347 (dono, 27/12): DOIS CAMINHOS convivem no perfil —
-    // (1) ASSINAR vai DIRETO pra compra (assinar.php), sem passar pela
-    // conversa; (2) 'Conversar comigo no WhatsApp', com a LOGO do
-    // WhatsApp, abre a conversa estilo WhatsApp (chat.php), onde a
-    // pessoa conversa e faz o cadastro (fluxo do nº 298).
+    // Nº 347 (dono, 27/12): ASSINAR vai DIRETO pra compra (assinar.php),
+    // sem passar pela conversa.
+    // Nº 359 (dono, 28/12): botão 'Conversar comigo no WhatsApp' REMOVIDO
+    // do perfil por completo. A página da conversa (chat.php) continua
+    // existindo; só o botão saiu do perfil. O botão Assinar segue igual.
     echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" href="' . e(site_url('assinar.php')) . '">Assinar' . ($priceTxt !== '' ? ' · ' . e($priceTxt) : '') . '</a>'
-       . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
-       . '<a class="btn-chat btn-whatsapp" href="' . e(site_url('chat.php')) . '" aria-label="Conversar comigo no WhatsApp">' . $icoWhatsApp . '<span>Conversar comigo no WhatsApp</span></a></div>';
+       . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p></div>';
 } else {
     // ASSINANTE — nº 283 (dono, 26/12): assinante NÃO tem chat. Sem botão
     // 'Conversar comigo no WhatsApp' (nº 347) nesta página (a regra falada do dono vale mais que
