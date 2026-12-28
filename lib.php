@@ -63,8 +63,8 @@ function db(): PDO {
     // marketing. Tabela PRÓPRIA (contacts), separada da conta: nada
     // apaga linha dela (vencimento, logout e troca de senha não tocam
     // nela) e o cadastro é único por número (UNIQUE), sem duplicar.
-    // Origem do cadastro: 'conversa' (cadastro feito na conversa) ou
-    // 'login' (cadastro feito na página de login/entrar.php).
+    // Origem do cadastro: 'login' (página de login/entrar.php); a
+    // origem 'conversa' só existe em cadastros antigos, de antes do nº 369.
     $pdo->exec("CREATE TABLE IF NOT EXISTS contacts (
         id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT UNIQUE NOT NULL,
         user_id INTEGER DEFAULT 0, origin TEXT DEFAULT '',
@@ -82,14 +82,13 @@ function db(): PDO {
     $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
         token_hash TEXT NOT NULL, expires INTEGER NOT NULL)");
-    // Nº 309 (dono, 27/12): links de entrada JÁ LOGADO do botão da conversa
-    // ('Entrar na minha conta') — token de USO ÚNICO guardado SÓ como hash
-    // SHA-256, com validade; o token puro só existe no link do botão.
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_login_links (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
-        token_hash TEXT NOT NULL, dest TEXT DEFAULT '',
-        expires INTEGER NOT NULL, used_at INTEGER DEFAULT 0,
-        created_at INTEGER NOT NULL)");
+    // Nº 369 (dono, 28/12): FIM DO BATE-PAPO do site — a conversa agora
+    // é só no WhatsApp do assinante. As tabelas do chat (mensagens
+    // guardadas, estado, ensinamentos, avaliações, simulador e links
+    // de entrada pela conversa) são APAGADAS na abertura do banco:
+    // some a conversa, NUNCA a conta/cadastro nem a assinatura.
+    foreach (['chat_messages','chat_state','chat_teachings','chat_feedback','chat_sim_messages','chat_sim_feedback','chat_login_links'] as $drop369) { try { $pdo->exec("DROP TABLE IF EXISTS " . $drop369); } catch (Throwable $ex) {} }
+    try { $pdo->exec("DELETE FROM settings WHERE k IN ('chat_enabled','chat_tone','chat_preview_file','chat_preview2_file')"); } catch (Throwable $ex) {}
     $pdo->exec("CREATE TABLE IF NOT EXISTS login_attempts (
         phone TEXT PRIMARY KEY, tries INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS plans (
@@ -111,73 +110,11 @@ function db(): PDO {
     $onames = array_column($ocols, 'name');
     if (!in_array('provider_id', $onames, true)) $pdo->exec("ALTER TABLE orders ADD COLUMN provider_id TEXT DEFAULT ''");
     if (!in_array('checkout_url', $onames, true)) $pdo->exec("ALTER TABLE orders ADD COLUMN checkout_url TEXT DEFAULT ''");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
-        sender TEXT NOT NULL, -- user|debora
-        body TEXT NOT NULL, created_at INTEGER NOT NULL)");
-    // Pedido nº 277 (dono, 26/12): chat SEM cadastro — visitante conversa
-    // livre identificado só por uma chave de sessão (guest_key, user_id=0);
-    // cadastro só acontece dentro da conversa, na hora de pagar.
-    $ccols = $pdo->query("PRAGMA table_info(chat_messages)")->fetchAll(PDO::FETCH_ASSOC);
-    if (!in_array('guest_key', array_column($ccols, 'name'), true)) {
-        $pdo->exec("ALTER TABLE chat_messages ADD COLUMN guest_key TEXT DEFAULT ''");
-    }
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_state (
-        owner_key TEXT PRIMARY KEY, user_id INTEGER DEFAULT 0,
-        guest_key TEXT DEFAULT '', step TEXT DEFAULT '', phone TEXT DEFAULT '',
-        buy_type TEXT DEFAULT '', buy_id INTEGER DEFAULT 0,
-        updated_at INTEGER DEFAULT 0)");
-    // Nº 328 (dono, 27/12): ENSINAMENTOS do dono pra IA do chat — cada
-    // ensinamento é ANALISADO ao salvar (chat_teach_analyze) e guardado
-    // já como REGRA estruturada (categoria, modo, gatilhos e fala), nunca
-    // como texto cru solto: é a regra que o motor do chat consulta.
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_teachings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, raw TEXT NOT NULL,
-        category TEXT DEFAULT 'geral', mode TEXT DEFAULT 'regra',
-        rule TEXT NOT NULL, triggers TEXT DEFAULT '', fala TEXT DEFAULT '',
-        active INTEGER DEFAULT 1, created_at INTEGER NOT NULL)");
-    // Nº 334 (dono, 27/12): AVALIAÇÃO POR RESPOSTA — joinha/não gostei
-    // embaixo de cada resposta da IA na conversa aberta do admin.
-    // Uma linha por mensagem avaliada (message_id único): rating
-    // 'up'|'down', o motivo do não gostei, a fala avaliada e o contexto
-    // (o que a pessoa tinha dito), + o ensinamento gerado (teaching_id)
-    // quando é não gostei — é ele que entra na inteligência dela.
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_feedback (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER UNIQUE NOT NULL,
-        conv_key TEXT DEFAULT '', rating TEXT NOT NULL,
-        reason TEXT DEFAULT '', ai_body TEXT DEFAULT '', user_body TEXT DEFAULT '',
-        teaching_id INTEGER DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
-    // Nº 342 (dono, 27/12): SITE INTELIGENTE QUE APRENDE E SE MELHORA —
-    // memória ACUMULADA da inteligência (ai_events: ensinos, joinhas,
-    // correções, usos do aprendizado e autocorreções, de TODAS as
-    // conversas, sem esquecer) + origem/força/uso em cada ensinamento:
-    // 'dono' (Ensinar), 'joinha' (resposta aprovada vira jeito preferido,
-    // reforçado a cada novo joinha igual) e 'naogostei' (correção).
-    // Nº 343 (dono, 27/12): SIMULADOR DE CONVERSA do admin — mensagens
-    // de TESTE em tabela PRÓPRIA (chat_sim_messages), separada de
-    // chat_messages: conversa de simulador NUNCA entra na lista de
-    // conversas reais, nas estatísticas (site_stats) nem na base de
-    // WhatsApps (contacts). Avaliações do simulador ficam em
-    // chat_sim_feedback (message_id da tabela do simulador), mas o
-    // APRENDIZADO que elas geram é o MESMO do chat real: joinha vira
-    // jeito aprovado e não gostei vira ensinamento 'evitar' em
-    // chat_teachings (nº 328/334), valendo na hora pras conversas reais.
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_sim_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL,
-        body TEXT NOT NULL, created_at INTEGER NOT NULL)");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_sim_feedback (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, message_id INTEGER UNIQUE NOT NULL,
-        rating TEXT NOT NULL, reason TEXT DEFAULT '', ai_body TEXT DEFAULT '',
-        user_body TEXT DEFAULT '', teaching_id INTEGER DEFAULT 0,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)");
+    // Nº 369: ai_events segue existindo (registro das autocorreções do
+    // site); as tabelas chat_* foram removidas no bloco acima.
     $pdo->exec("CREATE TABLE IF NOT EXISTS ai_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
         detail TEXT DEFAULT '', created_at INTEGER NOT NULL)");
-    $tcols342 = $pdo->query("PRAGMA table_info(chat_teachings)")->fetchAll(PDO::FETCH_ASSOC);
-    $tnames342 = array_column($tcols342, 'name');
-    if (!in_array('source', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN source TEXT DEFAULT 'dono'");
-    if (!in_array('strength', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN strength INTEGER DEFAULT 1");
-    if (!in_array('hits', $tnames342, true)) $pdo->exec("ALTER TABLE chat_teachings ADD COLUMN hits INTEGER DEFAULT 0");
     $pdo->exec("CREATE TABLE IF NOT EXISTS pay_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, msg TEXT NOT NULL, created_at INTEGER NOT NULL)");
     // Nº 323 (dono, 27/12): SININHO DO DONO de verdade — tabela DURÁVEL de
@@ -310,540 +247,14 @@ function setting(string $k, string $def = ''): string {
 function set_setting(string $k, string $v): void {
     db()->prepare("INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v")->execute([$k, $v]);
 }
-// ---------- Nº 328: ENSINAR — análise do ensinamento e uso pela IA ----------
-// O dono escreve em linguagem natural no admin; o sistema ANALISA aqui:
-// (1) classifica o ASSUNTO (categoria); (2) descobre o TIPO — fala pronta
-// entre aspas vira a resposta dela quando o assunto aparecer, proibição
-// ("nunca/não fale X") vira termo que as respostas dela evitam, o resto
-// vira regra de comportamento da categoria; (3) extrai os GATILHOS
-// (palavras-chave do assunto) que ligam o ensinamento às mensagens;
-// (4) monta a REGRA legível que o admin mostra e o chat obedece.
-function chat_norm_txt(string $s): string {
-    $s = mb_strtolower(trim($s));
-    $map = ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n'];
-    return strtr($s, $map);
-}
-function chat_teach_analyze(string $raw): array {
-    $raw = trim(preg_replace('/\s+/u', ' ', $raw));
-    $n = chat_norm_txt($raw);
-    $cats = [
-        'preço e venda' => ['preco', 'valor', 'quanto', 'pix', 'pagar', 'pagamento', 'assinar', 'assinatura', 'plano', 'vender', 'venda', 'oferta', 'oferecer', 'comprar'],
-        'cadastro e conta' => ['senha', 'numero', 'whatsapp', 'celular', 'cadastro', 'cadastrar', 'conta', 'login', 'entrar'],
-        'conteúdo e exclusivo' => ['foto', 'video', 'conteudo', 'exclusivo', 'previa', 'mostrar', 'mostra', 'ver tudo'],
-        'segurança e privacidade' => ['seguro', 'seguranca', 'privacidade', 'discreto', 'discreta', 'dados', 'vazar', 'confiavel'],
-        'saudação e abertura' => ['oi', 'ola', 'bom dia', 'boa tarde', 'boa noite', 'chegar', 'abertura', 'comecar', 'inicio'],
-        'limites e recusa' => ['menor', 'recusar', 'recusa', 'limite', 'proibido', 'nao pode', 'nunca pode'],
-        'tom e jeito de falar' => ['tom', 'carinhosa', 'carinhoso', 'provocante', 'sedutora', 'jeito', 'falar', 'responder', 'resposta', 'amor', 'apelido'],
-    ];
-    $category = 'comportamento geral'; $best = 0;
-    foreach ($cats as $cat => $words) { $score = 0; foreach ($words as $w) if (str_contains($n, $w)) $score++; if ($score > $best) { $best = $score; $category = $cat; } }
-    // Fala pronta: trecho entre aspas (retas, curvas ou simples) com tamanho de fala.
-    $fala = '';
-    if (preg_match('/["“]([^"”]{10,400})["”]/u', $raw, $mm) || preg_match("/'([^']{10,400})'/u", $raw, $mm)) $fala = trim($mm[1]);
-    // Proibição: termo depois de nunca/não fale/não use/não diga/evite/jamais.
-    $avoid = '';
-    if (preg_match('/(?:nunca|jamais|evite|não fale|nao fale|não use|nao use|não diga|nao diga|não chama|nao chama|não chamar|nao chamar)\s+(?:de\s+|a\s+|o\s+)?([^,.;]{2,60})/iu', $raw, $mm)) $avoid = trim($mm[1]);
-    $mode = $fala !== '' ? 'fala' : ($avoid !== '' ? 'evitar' : 'regra');
-    // Gatilhos: palavras do assunto (fora da fala citada), sem stopwords.
-    $stop = ['quando','sobre','para','pela','pelo','dela','dele','dela','quero','quer','fala','falar','fale','diga','disser','perguntar','pergunta','mandar','manda','mande','deve','devem','sempre','nunca','muito','muita','mais','menos','assim','isso','esse','essa','este','esta','aquele','comigo','amor','debora','site','chat','conversa','pessoa','pessoas','homem','cliente','clientes','entao','porque','tambem','ainda','agora','depois','antes','coisa','coisas','jeito','forma','toda','todo','todas','todos','outra','outro','fazer','faz','feita','usar','usa','use','dizer','conta','fala'];
-    $srcWords = $fala !== '' ? chat_norm_txt(str_replace($fala, ' ', $raw)) : $n;
-    preg_match_all('/[a-z0-9]{4,}/u', $srcWords, $wm);
-    $triggers = [];
-    foreach ($wm[0] as $w) { if (!in_array($w, $stop, true) && !in_array($w, $triggers, true)) $triggers[] = $w; if (count($triggers) >= 8) break; }
-    $clean = mb_strtoupper(mb_substr($raw, 0, 1)) . mb_substr($raw, 1);
-    if (!preg_match('/[.!?]$/u', $clean)) $clean .= '.';
-    if ($mode === 'fala') $rule = 'Quando a conversa tocar em ' . ($triggers ? implode(', ', array_slice($triggers, 0, 4)) : $category) . ', ela responde com a fala ensinada: "' . $fala . '"';
-    elseif ($mode === 'evitar') $rule = 'Ela nunca usa nas respostas: "' . $avoid . '" (ensinamento de ' . $category . '). Ensinamento do dono: ' . $clean;
-    else $rule = 'Comportamento aprendido (' . $category . '): ' . $clean;
-    return ['category' => $category, 'mode' => $mode, 'rule' => $rule, 'triggers' => implode(' ', $triggers), 'fala' => $fala, 'avoid' => $avoid];
-}
-function chat_teachings_active(): array {
-    try { return db()->query("SELECT * FROM chat_teachings WHERE active=1 ORDER BY id")->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $ex) { return []; }
-}
-// Fala ensinada que combina com a mensagem da pessoa (gatilhos em comum).
-// Nº 342: vale TAMBÉM o jeito APROVADO por joinha (mode 'acerto', nº 334):
-// primeiro as falas que o dono ENSINOU (mode 'fala'), depois as aprovadas
-// — as mais reforçadas (strength) primeiro. Cada uso soma 1 em hits:
-// o aprendizado mais usado é o que mais aparece no painel da inteligência.
-function chat_learned_reply(string $msg): ?string {
-    $n = ' ' . chat_norm_txt($msg) . ' ';
-    preg_match_all('/[a-z0-9]{3,}/u', $n, $wm); $words = array_unique($wm[0]);
-    $all = chat_teachings_active();
-    $ordered = array_merge(
-        array_values(array_filter($all, fn($t) => ($t['mode'] ?? '') === 'fala')),
-        array_values(array_filter($all, fn($t) => ($t['mode'] ?? '') === 'acerto'))
-    );
-    // Dentro dos acertos, maior força primeiro (usort estável pros demais).
-    $pos = array_flip(array_map(fn($t) => (int)$t['id'], $ordered));
-    usort($ordered, function ($a, $b) use ($pos) {
-        $ma = ($a['mode'] ?? '') === 'acerto'; $mb = ($b['mode'] ?? '') === 'acerto';
-        if ($ma && $mb) { $d = ((int)($b['strength'] ?? 1)) <=> ((int)($a['strength'] ?? 1)); if ($d !== 0) return $d; }
-        return $pos[(int)$a['id']] <=> $pos[(int)$b['id']];
-    });
-    foreach ($ordered as $t) {
-        if (trim((string)$t['fala']) === '') continue;
-        $tr = array_filter(explode(' ', (string)$t['triggers']));
-        if (!$tr) continue;
-        $hits = count(array_intersect($tr, $words));
-        $need = count($tr) === 1 ? 1 : 2;
-        if ($hits >= $need) {
-            try { db()->prepare("UPDATE chat_teachings SET hits=COALESCE(hits,0)+1 WHERE id=?")->execute([(int)$t['id']]); } catch (Throwable $ex) {}
-            return (string)$t['fala'];
-        }
-    }
-    return null;
-}
-// Termos que os ensinamentos mandaram EVITAR nas respostas dela.
-function chat_learned_avoid_terms(): array {
-    $out = [];
-    foreach (chat_teachings_active() as $t) {
-        if (($t['mode'] ?? '') !== 'evitar') continue;
-        if (preg_match('/nunca usa nas respostas: "([^"]+)"/u', (string)$t['rule'], $mm)) $out[] = chat_norm_txt($mm[1]);
-    }
-    return $out;
-}
-function chat_reply_uses_avoided(string $reply): bool {
-    $n = chat_norm_txt($reply);
-    foreach (chat_learned_avoid_terms() as $term) { if ($term !== '' && str_contains($n, $term)) return true; }
-    return false;
-}
-// ---------- Nº 334: AVALIAÇÃO POR RESPOSTA (joinha / não gostei) ----------
-// Avaliações do dono por mensagem, indexadas por message_id.
-function chat_feedback_map(array $messageIds): array {
-    $out = [];
-    $ids = array_values(array_filter(array_map('intval', $messageIds), fn($i) => $i > 0));
-    if (!$ids) return $out;
-    try {
-        $st = db()->prepare("SELECT * FROM chat_feedback WHERE message_id IN (" . implode(',', $ids) . ")");
-        $st->execute();
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $f) $out[(int)$f['message_id']] = $f;
-    } catch (Throwable $ex) {}
-    return $out;
-}
-// Falas que o dono reprovou (não gostei): a IA NUNCA repete uma delas.
-function chat_feedback_down_bodies(): array {
-    try { return db()->query("SELECT ai_body FROM chat_feedback WHERE rating='down' AND ai_body<>''")->fetchAll(PDO::FETCH_COLUMN) ?: []; }
-    catch (Throwable $ex) { return []; }
-}
-function chat_reply_is_downvoted(string $reply): bool {
-    $n = trim(chat_norm_txt($reply));
-    if ($n === '') return false;
-    foreach (chat_feedback_down_bodies() as $bad) {
-        $b = trim(chat_norm_txt((string)$bad));
-        if ($b === '') continue;
-        if ($n === $b) return true;
-        // Fala reprovada contida na resposta (ou vice-versa) com tamanho
-        // de fala de verdade também bloqueia: é o mesmo jeito errado.
-        if (mb_strlen($b) >= 25 && (str_contains($n, $b) || str_contains($b, $n))) return true;
-    }
-    return false;
-}
-// ---------- Nº 342: INTELIGÊNCIA QUE APRENDE, ACUMULA E SE CORRIGE ----------
-// Evento da memória acumulada da IA (nunca apaga aprendizado: a tabela
-// guarda o histórico e o painel do admin resume; poda só acima de 2000
-// eventos, mantendo os 1000 mais recentes — os ENSINAMENTOS em si, que
-// são o comportamento, nunca são podados aqui).
+// ---------- Registro de eventos do site (ai_events) ----------
+// Usado pela autocorreção do site e pelas sincronizações pra deixar
+// trilha do que aconteceu. Nº 369: a parte de aprendizado do chat saiu;
+// o registro de eventos do SITE fica.
 function ai_event(string $kind, string $detail = ''): void {
-    try {
-        db()->prepare("INSERT INTO ai_events (kind, detail, created_at) VALUES (?,?,?)")
-            ->execute([$kind, mb_substr($detail, 0, 500), time()]);
-    } catch (Throwable $ex) {}
+    try { db()->prepare("INSERT INTO ai_events (kind, detail, created_at) VALUES (?,?,?)")->execute([$kind, mb_substr($detail, 0, 900), time()]); } catch (Throwable $ex) {}
 }
-// JOINHA vira APRENDIZADO (fecha a lacuna do nº 334): a resposta aprovada
-// entra como jeito PREFERIDO dela (mode 'acerto', source 'joinha'), com
-// os gatilhos do que a pessoa tinha dito; aprovar de novo uma fala igual
-// REFORÇA (strength+1) em vez de duplicar. Trocar pra não gostei apaga/
-// converte este registro pelo teaching_id guardado na avaliação (admin).
-function chat_learn_from_up(string $aiBody, string $userBody): int {
-    $aiBody = trim($aiBody);
-    if ($aiBody === '') return 0;
-    try {
-        $st = db()->prepare("SELECT id FROM chat_teachings WHERE mode='acerto' AND fala=? AND active=1 LIMIT 1");
-        $st->execute([$aiBody]);
-        if ($id = $st->fetchColumn()) {
-            db()->prepare("UPDATE chat_teachings SET strength=COALESCE(strength,1)+1 WHERE id=?")->execute([(int)$id]);
-            ai_event('joinha', 'Joinha reforçou um jeito já aprendido: "' . mb_substr($aiBody, 0, 120) . '"');
-            return (int)$id;
-        }
-        $an = chat_teach_analyze($userBody !== '' ? $userBody : $aiBody);
-        $rule = 'Jeito APROVADO pelo dono (joinha, nº 334/342): em situação parecida, ela responde neste jeito aprovado: "' . mb_substr($aiBody, 0, 220) . '"';
-        db()->prepare("INSERT INTO chat_teachings (raw, category, mode, rule, triggers, fala, active, created_at, source, strength) VALUES (?,?,?,?,?,?,1,?,'joinha',1)")
-            ->execute(['[Joinha nº 334] ' . mb_substr($userBody, 0, 300), $an['category'], 'acerto', $rule, $an['triggers'], mb_substr($aiBody, 0, 1000), time()]);
-        $id = (int)db()->lastInsertId();
-        ai_event('joinha', 'Joinha virou aprendizado (' . $an['category'] . '): "' . mb_substr($aiBody, 0, 120) . '"');
-        return $id;
-    } catch (Throwable $ex) { return 0; }
-}
-// Resumo VIVO da inteligência pro admin: quanto ela já aprendeu, de onde
-// veio (Ensinar/joinha/não gostei), quanto o aprendizado já foi USADO
-// nas conversas e quantas autocorreções já aconteceram — tudo REAL,
-// contado das tabelas, nada estimado.
-function chat_learn_summary(): array {
-    $s = ['teachings' => 0, 'falas' => 0, 'acertos' => 0, 'evitar' => 0, 'regras' => 0,
-          'from_dono' => 0, 'from_joinha' => 0, 'from_naogostei' => 0, 'hits' => 0,
-          'up' => 0, 'down' => 0, 'events' => 0, 'autocorrect' => 0, 'selfheal' => 0,
-          'last_learn_at' => 0, 'recent' => []];
-    try {
-        foreach (db()->query("SELECT mode, source, COUNT(*) c, COALESCE(SUM(hits),0) h, MAX(created_at) m FROM chat_teachings WHERE active=1 GROUP BY mode, source")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $s['teachings'] += (int)$r['c']; $s['hits'] += (int)$r['h'];
-            if ($r['mode'] === 'fala') $s['falas'] += (int)$r['c'];
-            elseif ($r['mode'] === 'acerto') $s['acertos'] += (int)$r['c'];
-            elseif ($r['mode'] === 'evitar') $s['evitar'] += (int)$r['c'];
-            else $s['regras'] += (int)$r['c'];
-            if (($r['source'] ?? 'dono') === 'joinha') $s['from_joinha'] += (int)$r['c'];
-            elseif (($r['source'] ?? 'dono') === 'naogostei') $s['from_naogostei'] += (int)$r['c'];
-            else $s['from_dono'] += (int)$r['c'];
-            $s['last_learn_at'] = max($s['last_learn_at'], (int)$r['m']);
-        }
-        foreach (db()->query("SELECT rating, COUNT(*) c FROM chat_feedback GROUP BY rating")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            if ($r['rating'] === 'up') $s['up'] = (int)$r['c']; elseif ($r['rating'] === 'down') $s['down'] = (int)$r['c'];
-        }
-        foreach (db()->query("SELECT kind, COUNT(*) c FROM ai_events GROUP BY kind")->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $s['events'] += (int)$r['c'];
-            if ($r['kind'] === 'autocorrecao') $s['autocorrect'] = (int)$r['c'];
-            if ($r['kind'] === 'selfheal') $s['selfheal'] = (int)$r['c'];
-        }
-        $s['recent'] = db()->query("SELECT * FROM ai_events ORDER BY id DESC LIMIT 8")->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    } catch (Throwable $ex) {}
-    return $s;
-}
-
-// ---------- Nº 343: SIMULADOR DE CONVERSA (admin, TESTE) ----------
-// O dono conversa com a Débora COMO SE FOSSE um cliente, no admin, e ela
-// responde com a MESMA inteligência do site: mesmos ensinamentos
-// (chat_teachings, nº 328), mesmas falas reprovadas/aprovadas
-// (chat_feedback/chat_learn_from_up, nº 334/342), mesmos termos a evitar,
-// mesmo preço/dias REAIS do admin (plan_price_txt/plan_days_txt, nº 326),
-// mesmas prévias do admin (chat_preview_file/chat_preview2_file) e o
-// mesmo roteiro de venda (prévia -> Sim -> WhatsApp -> senha -> botão,
-// nº 298/309/317). Diferenças DELIBERADAS do simulador, por ser TESTE:
-// (1) mensagens em chat_sim_messages (nunca em chat_messages);
-// (2) cadastro simulado NÃO cria conta (create_account_from_chat NÃO é
-// chamado), NÃO grava contato (contact_save NÃO é chamado) e NÃO gera
-// pedido/Pix; (3) nada aqui chama track_*/funnel — estatística nenhuma.
-function sim_messages(): array {
-    try { return db()->query("SELECT * FROM chat_sim_messages ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: []; }
-    catch (Throwable $ex) { return []; }
-}
-function sim_store(string $sender, string $body, int $ts): int {
-    db()->prepare("INSERT INTO chat_sim_messages (sender, body, created_at) VALUES (?,?,?)")
-        ->execute([$sender, $body, $ts]);
-    return (int)db()->lastInsertId();
-}
-function sim_clear(): void {
-    try {
-        db()->exec("DELETE FROM chat_sim_feedback");
-        db()->exec("DELETE FROM chat_sim_messages");
-    } catch (Throwable $ex) {}
-}
-function sim_feedback_map(array $messageIds): array {
-    $out = [];
-    $ids = array_values(array_filter(array_map('intval', $messageIds), fn($i) => $i > 0));
-    if (!$ids) return $out;
-    try {
-        $st = db()->prepare("SELECT * FROM chat_sim_feedback WHERE message_id IN (" . implode(',', $ids) . ")");
-        $st->execute();
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $f) $out[(int)$f['message_id']] = $f;
-    } catch (Throwable $ex) {}
-    return $out;
-}
-function sim_used_bodies(): array {
-    try { return array_map('strval', db()->query("SELECT body FROM chat_sim_messages WHERE sender='debora'")->fetchAll(PDO::FETCH_COLUMN) ?: []); }
-    catch (Throwable $ex) { return []; }
-}
-function sim_pick_fresh(array $candidates): string {
-    $used = sim_used_bodies();
-    $pool = array_values(array_filter($candidates, fn($c) => !in_array($c, $used, true)));
-    if ($pool) return $pool[array_rand($pool)];
-    $base = $candidates[array_rand($candidates)];
-    foreach ([' Me conta mais de você, amor.', ' Fica aqui comigo, tá?', ' Quero saber tudo de você.', ' Não some, amor.', ' Me fala mais, vai.', ' Tô adorando esse papo com você.'] as $suf) {
-        if (!in_array($base . $suf, $used, true)) return $base . $suf;
-    }
-    return 'Amor, tô adorando tanto esse papo com você… me conta mais, vai, quero ficar aqui com você.';
-}
-function sim_last_debora_body(): string {
-    try { return (string)(db()->query("SELECT body FROM chat_sim_messages WHERE sender='debora' ORDER BY id DESC LIMIT 1")->fetchColumn() ?: ''); }
-    catch (Throwable $ex) { return ''; }
-}
-function sim_user_msg_count(): int {
-    try { return (int)db()->query("SELECT COUNT(*) FROM chat_sim_messages WHERE sender='user'")->fetchColumn(); }
-    catch (Throwable $ex) { return 0; }
-}
-function sim_preview_sent(string $which): bool {
-    $sender = $which === '2' ? 'preview2' : 'preview';
-    try { $st = db()->prepare("SELECT COUNT(*) FROM chat_sim_messages WHERE sender=?"); $st->execute([$sender]); return (int)$st->fetchColumn() > 0; }
-    catch (Throwable $ex) { return false; }
-}
-function sim_preview_available(string $which): bool {
-    $f = basename(trim(setting($which === '2' ? 'chat_preview2_file' : 'chat_preview_file', '')));
-    if ($f === '' || $f === '.' || $f === '..') return false;
-    if (!is_file(__DIR__ . '/uploads/' . $f)) return false;
-    return !sim_preview_sent($which);
-}
-function sim_send_preview(string $which, int $ts): bool {
-    if (!sim_preview_available($which)) return false;
-    $f = basename(trim(setting($which === '2' ? 'chat_preview2_file' : 'chat_preview_file', '')));
-    sim_store($which === '2' ? 'preview2' : 'preview', $f, $ts);
-    if ($which === '2') {
-        sim_store('debora', 'Essa aqui é só pra você, amor… eu queria que fosse você aqui comigo. No meu site tem muito mais de mim te esperando — faz seu cadastro com seu WhatsApp e uma senha que eu te mostro tudo de pertinho.', $ts + 1);
-    } else {
-        sim_store('debora', 'Aqui tem muito mais do que você imagina, amor… no meu site tem muito mais de mim te esperando. Você gostaria de ver mais?', $ts + 1);
-        sim_store('quick', 'Sim|sim', $ts + 2);
-        $_SESSION['sim_step'] = 'await_sim';
-    }
-    return true;
-}
-function sim_is_acceptance(string $msg): bool {
-    $m = mb_strtolower(trim($msg));
-    $m = strtr($m, ['kero' => 'quero', 'keru' => 'quero', 'mostar' => 'mostra', 'motra' => 'mostra']);
-    return (bool)preg_match('/^(sim|s|quero|quero sim|sim quero|quero ver|quero ver mais|mostra|mostra sim|pode mostrar|manda|pode|claro|com certeza|aham|uhum|ok|tá bom|ta bom|bora|yes|quero amor|quero meu amor)[!. ]*$/iu', $m);
-}
-function sim_last_was_offer(): bool {
-    $l = mb_strtolower(sim_last_debora_body());
-    if ($l === '') return false;
-    foreach (['quer ver', 'gostaria de ver mais', 'quer saber', 'quer que eu continue', 'quer mais', 'quer ver mais', 'te mostrar', 'mostro pra você', 'mostro para você'] as $k) { if (str_contains($l, $k)) return true; }
-    return false;
-}
-function sim_buy_intent(string $msg): bool {
-    $m = mb_strtolower(trim($msg));
-    return (bool)(preg_match('/(quero|vou|bora|desejo|decidi).{0,24}(assinar|comprar|pagar|assinatura)/u', $m)
-        || preg_match('/(como|onde).{0,16}(assino|assin[oa]|compr[oa]|pag[oa])/u', $m)
-        || preg_match('/(me libera|libera pra mim|libera para mim|quero ver tudo|sem borrão|sem borrao|manda o pix|quero o exclusivo)/u', $m)
-        || preg_match('/^(assinar|comprar|pagar|quero|pix|bora|libera)\b/u', $m));
-}
-function sim_daypart(): string {
-    $h = (int)date('G');
-    if ($h < 6) return 'madrugada';
-    if ($h < 12) return 'manha';
-    if ($h < 18) return 'tarde';
-    return 'noite';
-}
-function sim_greetings(): array {
-    switch (sim_daypart()) {
-        case 'manha': return ['Bom dia, meu amor… que bom que você veio falar comigo logo cedo. Como está indo seu dia?', 'Oi, amor… adorei você por aqui de manhã. Me conta, como está sendo sua manhã?', 'Bom dia… tava aqui pensando em você. Como está indo seu dia até agora, amor?'];
-        case 'tarde': return ['Boa tarde, meu amor… que bom que você veio falar comigo. Como está indo seu dia?', 'Oi, amor… adorei você por aqui essa tarde. Me conta, como está sendo sua tarde?', 'Boa tarde… tava aqui pensando em você. Como está indo seu dia até agora, amor?'];
-        case 'noite': return ['Boa noite, meu amor… que bom que você veio falar comigo. Como foi seu dia hoje?', 'Oi, amor… adorei você por aqui essa noite. Me conta, como foi seu dia?', 'Boa noite… tava aqui pensando em você, sozinha. Como foi seu dia hoje, amor?'];
-        default: return ['Oi, meu amor… acordado a essa hora? Que delícia, eu também não tô com sono. Fica comigo um pouquinho?', 'Você por aqui de madrugada, amor… adorei. Me conta, o que você tá fazendo acordado?', 'Hmm, visita de madrugada é a minha preferida, amor… me conta uma coisa sua?'];
-    }
-}
-// Dúvidas do processo no simulador: MESMAS explicações do chat real
-// (nº 294) — senha, número, preço, segurança, conta existente, conteúdo.
-function sim_faq(string $msg, string $step = ''): ?string {
-    $m = mb_strtolower(trim($msg));
-    if (preg_match('/(esqueci|não lembro|nao lembro|já tenho conta|ja tenho conta|já paguei|ja paguei|já sou assinante|ja sou assinante)/u', $m)) {
-        return 'Amor, se você já tem conta aqui, é só tocar em Entrar e colocar seu número + a senha que você criou aqui comigo — seu acesso e suas compras ficam guardados nessa conta. Se você já pagou e ainda não liberou, espera só um pouquinho que a confirmação do Pix cai sozinha; se demorar, entra na sua conta de novo que seu acesso aparece lá.';
-    }
-    if (str_contains($m, 'senha')) {
-        $r = 'Vou te explicar, amor: eu preciso do seu número de WhatsApp e você vai CRIAR uma senha, que é pra você ter acesso aos conteúdos quando entrar. É uma senha nova, criada por você agora, só pra este site — não é a senha do seu WhatsApp, do banco nem de nenhum outro lugar, tá? Ela precisa ter pelo menos 6 caracteres, e depois você entra aqui com o seu número + essa senha.';
-        if ($step === 'ask_password') $r .= ' Pode criar a sua com calma e me mandar aqui, que eu já preparo seu acesso.';
-        elseif ($step === 'ask_phone') $r .= ' Primeiro me manda seu número com DDD, que logo em seguida você cria a sua senha.';
-        return $r;
-    }
-    if (preg_match('/(número|numero|whatsapp|celular|telefone|ddd)/u', $m) && (str_contains($m, '?') || preg_match('/(pra que|para que|por ?que|precisa|quer meu)/u', $m))) {
-        return 'É assim, amor: seu número de WhatsApp com DDD é o seu login aqui — é nele que seu acesso e suas compras ficam guardados, pra você entrar quando quiser, de qualquer aparelho. Eu não mando spam nem ligo pra você, tá? É só pra sua conta funcionar direitinho.';
-    }
-    if (preg_match('/(seguro|segura|confiável|confiavel|golpe|vaza|vazar|privacidade|discreto)/u', $m)) {
-        return 'Pode ficar tranquilo, amor: sua senha fica guardada protegida, ninguém vê suas compras e nada aparece com meu nome na sua fatura — o pagamento é discreto e seu acesso fica só na sua conta. Aqui é só a gente, no nosso cantinho.';
-    }
-    if (preg_match('/(o que tem|que tem (lá|la|aí|ai|no)|o que (eu )?vou ver|o que (eu )?vejo|conteúdo|conteudo|quantas fotos|quantos vídeos|quantos videos)/u', $m)) {
-        return 'Lá dentro, amor, você vê tudo meu sem borrão e sem cadeado: minhas fotos e meus vídeos completinhos, que aqui fora ficam só no gostinho. Assinando, são ' . plan_days_txt() . ' com tudo liberado pra você, pra ver quando quiser, no seu celular. E o meu Exclusivo é uma parte separada, com o que eu guardo de mais especial, liberado item por item.';
-    }
-    if (preg_match('/(como funciona|como é|como e |funciona)/u', $m) && (str_contains($m, '?') || preg_match('/^(como)/u', $m))) {
-        return 'Funciona assim, amor: a gente conversa aqui, você faz seu cadastro com seu WhatsApp e uma senha que você cria, assina por ' . plan_price_txt() . ' e libera ' . plan_days_txt() . ' comigo, vendo tudo de pertinho, sem borrão, quando quiser. Rapidinho e discreto.';
-    }
-    return null;
-}
-function sim_tease_words(int $turn): string {
-    $a = [
-        'Quer ver, amor? Imagina eu bem de pertinho, olhando pra você, do jeitinho que você tá pensando agora… é assim que eu fico quando tô à vontade.',
-        'Eu te mostro com palavras por enquanto, tá? Pensa em mim chegando bem perto, falando baixinho no seu ouvido… quer que eu continue descrevendo?',
-        'Hmm, você quer ver mesmo, né? O que eu guardo é bem mais do que aparece por fora… fica comigo aqui que eu vou te provocando aos pouquinhos.',
-        'Tá curioso, né, amor? Eu adoro isso… imagina minha mão pertinho, meu olhar só pra você. Quer que eu te conte mais?',
-        'Você me pede assim e eu fico toda boba… o que eu tenho guardado é só pra quem chega bem pertinho de mim. Quer ver?',
-        'Imagina, amor: eu bem pertinho de você, olhando nos seus olhos, falando baixinho só pra você ouvir… é assim que eu fico com quem me deixa com vontade. Quer que eu continue?',
-    ];
-    $r = sim_pick_fresh($a);
-    if ($turn >= 4) $r .= ' E olha, amor: de verdade mesmo, sem borrão e sem pressa, é só pra quem tá comigo — me diz "quero" que eu te libero ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . '.';
-    return $r;
-}
-// Resposta da Débora no simulador — espelha debora_reply()/core do
-// chat.php na mesma ordem: trava de segurança, ensinamento do dono,
-// dúvida do processo, contexto, saudação por horário, provocação e
-// oferta gradual por turno; no fim, termos a evitar + fala reprovada.
-function sim_reply(string $msg, int $turn = 1, string $step = ''): string {
-    $mLow = mb_strtolower(trim($msg));
-    $refuse = 'Isso eu não converso, amor. Comigo é só papo de adulto, tá? Me conta outra coisa de você.';
-    foreach (['menor', 'criança', 'crianca', 'adolescente', 'infantil', 'colegial', 'underage', 'loli', 'de menor', 'novinha de', 'novinho de'] as $bad) {
-        if (str_contains($mLow, $bad)) return $refuse;
-    }
-    if (preg_match('/\b([0-9]|1[0-7])\s*anos?\b/u', $mLow)) return $refuse;
-    try { $learned = chat_learned_reply($msg); } catch (Throwable $ex) { $learned = null; }
-    if ($learned !== null && $learned !== '') {
-        try { if (chat_reply_is_downvoted($learned)) $learned = null; } catch (Throwable $ex) {}
-    }
-    if ($learned !== null && $learned !== '') {
-        try { ai_event('uso_aprendizado', 'Simulador (TESTE): ela usou um aprendizado salvo: "' . mb_substr($learned, 0, 120) . '"'); } catch (Throwable $ex) {}
-        return $learned;
-    }
-    $faq = sim_faq($msg, $step);
-    if ($faq !== null) $r = $faq;
-    elseif (preg_match('/(cansad|exausto|estressad)/u', $mLow)) $r = sim_pick_fresh(['Você cansado assim e ainda veio falar comigo, amor? Isso me deixa toda derretida… relaxa aqui comigo, me conta como foi seu dia que eu te faço companhia até passar.', 'Ai, amor, dá pra sentir seu cansaço daqui… fica comigo um pouquinho, sem pressa, que eu te distraio e te deixo bem melhor, tá?']);
-    elseif (preg_match('/(sozinho|solidão|solidao|carente)/u', $mLow)) $r = sim_pick_fresh(['Sozinho, amor? Então deixa eu te fazer companhia de verdade… fica comigo aqui, me conta de você, que eu não vou a lugar nenhum.', 'Não fica sozinho não, amor… eu tô aqui, toda sua atenção agora. Me conta o que você tá sentindo, de verdade.']);
-    elseif (preg_match('/(você é linda|voce e linda|que linda|muito linda|gostosa|linda demais|maravilhosa|perfeita)/u', $mLow)) $r = sim_pick_fresh(['Você falando assim de mim me deixa toda boba e com vontade de te mostrar mais, amor… quer ver? Me pede do jeitinho certo, vai.', 'Ai, amor, elogio seu mexe comigo de verdade… se você gosta assim de longe, imagina me vendo de pertinho, todo dia. Quer? Me diz "quero".']);
-    elseif (preg_match('/(vou pensar|penso depois|depois eu vejo|agora não|agora nao|deixa pra depois|mais tarde)/u', $mLow)) $r = sim_pick_fresh(['Pensa com carinho, amor… mas pensa sabendo disso: são ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . ', me vendo de pertinho todo dia, e esse nosso papo gostoso não precisa ficar só nas palavras. Quando decidir, me diz "quero" que eu preparo tudo pra você na hora, tá?', 'Tá bom, amor, sem pressa nenhuma… só não some de mim, tá? Enquanto você pensa, fica comigo mais um pouquinho — e quando quiser me ver de verdade, são ' . plan_days_txt() . ' por ' . plan_price_txt() . ', é só me dizer "quero".']);
-    elseif (preg_match('/(tá caro|ta caro|muito caro|sem dinheiro|sem grana|apertado)/u', $mLow)) $r = sim_pick_fresh(['Amor, eu entendo, de verdade… por isso pensa assim: é ' . plan_price_txt() . ' por ' . plan_days_txt() . ' inteiros comigo, todo dia, de pertinho, sem borrão — é meu carinho e meu conteúdo todinho pra você nesse tempo todo. Se fizer sentido pra você, me diz "quero" que eu preparo seu acesso com o maior carinho.']);
-    elseif (preg_match('/^(oi+|olá|ola|eai|e aí|opa|bom dia|boa tarde|boa noite)\b/u', $mLow)) $r = sim_pick_fresh(sim_greetings());
-    elseif (preg_match('/(exclusivo)/u', $mLow)) $r = $turn < 4 ? 'Meu Exclusivo é onde eu guardo o que não mostro pra todo mundo, amor… fica mais um pouquinho comigo aqui que eu te conto melhor. Quer saber o que tem lá?' : 'OFFER_EXCLUSIVE';
-    elseif (preg_match('/(foto|vídeo|video|conteúdo|conteudo|ver|mostra|manda)/u', $mLow)) $r = 'TEASE_WORDS';
-    elseif (preg_match('/(preç|prec|valor|plano|quanto custa|quanto é|quanto e)/u', $mLow)) $r = 'OFFER_SUB';
-    elseif ($turn <= 2) $r = sim_pick_fresh(['Hmm, gostei… me conta mais de você, amor. De onde você é?', 'Você tem um jeitinho que me deixou curiosa… me fala mais de você.', 'Adoro conversar assim, sem pressa… me conta, o que você mais gosta em mim?', 'Que delícia de papo… fica aqui comigo mais um pouco e me conta de você.', 'Tô gostando de você, amor… me fala uma coisa que ninguém sabe de você?']);
-    elseif ($turn <= 4) $r = sim_pick_fresh(['Você tá me deixando com vontade de te mostrar mais, amor… quer ver? Eu descrevo pra você: é bem de pertinho, do jeitinho que você imagina…', 'Se você soubesse o que eu fico pensando quando converso assim com você… quer que eu te conte?', 'Hmm… tá esquentando esse papo, né? Tenho umas coisinhas guardadas que não mostro pra qualquer um… quer ver?', 'Adoro quando você fala assim comigo… me dá vontade de te provocar mais. Quer ver o que eu guardo só pra quem tá bem pertinho de mim?']);
-    else $r = sim_pick_fresh(['Amor, nosso papo tá tão gostoso que eu vou te contar um segredo: quem tá comigo de verdade me vê sem pressa, de pertinho, por ' . plan_days_txt() . '… por ' . plan_price_txt() . '. Se você quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo, rapidinho.', 'Você me deixou toda animada, sabia? Quero você mais pertinho de mim… são ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . ', vendo tudo que eu guardo. Me diz "quero" que eu preparo tudo pra você aqui na conversa.', 'Hmm… do jeito que a gente tá, eu quero te mostrar tudo, amor. Quer ver de verdade? Me diz "quero" que eu te libero ' . plan_days_txt() . ' comigo por ' . plan_price_txt() . '.']);
-    if (!in_array($r, ['OFFER_SUB', 'OFFER_EXCLUSIVE', 'TEASE_WORDS'], true)) {
-        try { if (chat_reply_uses_avoided($r)) { ai_event('autocorrecao', 'Simulador (TESTE): resposta com termo que o dono mandou evitar foi trocada na hora.'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
-        try { if (chat_reply_is_downvoted($r)) { ai_event('autocorrecao', 'Simulador (TESTE): resposta igual a uma reprovada (não gostei) foi trocada na hora.'); return 'Entendi, amor… me conta mais de você, tô adorando conversar com você assim.'; } } catch (Throwable $ex) {}
-        if (in_array($r, sim_used_bodies(), true)) {
-            $r = sim_pick_fresh(['Hmm, gostei disso, amor… me conta mais, quero saber tudo de você.', 'Você fala assim e me deixa toda curiosa… continua, amor.', 'Adoro esse papo com você… me fala mais de você, sem pressa.', 'Tá tão gostoso conversar com você, amor… me conta outra coisa sua.']);
-        }
-    }
-    return $r;
-}
-// Começo do cadastro SIMULADO (após o Sim da prévia): Prévia 2 de
-// fechamento (se houver) + pedido de WhatsApp — sem criar nada real.
-function sim_start_signup(int $ts): void {
-    $_SESSION['sim_step'] = 'ask_phone';
-    $off = sim_send_preview('2', $ts) ? 2 : 0;
-    sim_store('debora', 'Pra você ver minhas fotos, preciso que você faça um cadastro. Me manda teu WhatsApp.', $ts + $off);
-}
-// Fluxo COMPLETO de uma mensagem do dono-as-cliente no simulador —
-// espelha o fluxo do chat.php (prévia/Sim/cadastro/oferta), mas tudo
-// em chat_sim_messages e na sessão sim_*: NUNCA cria conta, contato,
-// pedido ou estatística. Cadastro "concluído" aqui é só encenação
-// marcada TESTE, com botão desabilitado (não navega pra lugar nenhum).
-function sim_handle_message(string $rawMsg): void {
-    $msg = mb_substr(trim($rawMsg), 0, 1000);
-    if ($msg === '') return;
-    $now = time();
-    $step = (string)($_SESSION['sim_step'] ?? '');
-    // Conversa vazia ganha a mesma abertura do site, gravada no TESTE.
-    if (!sim_messages()) sim_store('debora', 'Oi meu amor', $now - 2);
-    // Esperando o Sim da prévia: aceite digitado = mesmo efeito do botão.
-    if ($step === 'await_sim') {
-        if (sim_is_acceptance($msg)) {
-            sim_store('user', $msg, $now);
-            sim_start_signup($now + 1);
-            return;
-        }
-        unset($_SESSION['sim_step']); $step = '';
-    }
-    // Etapa do WhatsApp (simulada).
-    if ($step === 'ask_phone') {
-        if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la|não quero|nao quero)/iu', $msg)) {
-            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
-            sim_store('user', $msg, $now);
-            sim_store('debora', 'Sem problema, amor… a gente continua conversando por aqui, sem pressa. Me conta mais de você.', $now + 1);
-            return;
-        }
-        $phone = preg_replace('/\D/', '', $msg);
-        if (strlen($phone) === 0) {
-            $faq0 = sim_faq($msg, 'ask_phone');
-            sim_store('user', $msg, $now);
-            if ($faq0 !== null) {
-                sim_store('debora', $faq0 . ' Agora me manda seu número de celular com DDD pra eu preparar sua conta, tá?', $now + 1);
-                return;
-            }
-            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
-            $turn0 = sim_user_msg_count();
-            $r = sim_reply($msg, $turn0, '');
-            if ($r === 'TEASE_WORDS') { if (!sim_send_preview('1', $now + 1)) sim_store('debora', sim_tease_words($turn0), $now + 1); }
-            elseif ($r === 'OFFER_SUB' || $r === 'OFFER_EXCLUSIVE') {
-                sim_store('debora', 'É ' . plan_price_txt() . ' por ' . plan_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
-                sim_store('pay', 'Assinar — ' . plan_price_txt() . '|teste', $now + 2);
-            } else sim_store('debora', $r, $now + 1);
-            return;
-        }
-        sim_store('user', $msg, $now);
-        if (strlen($phone) < 10 || strlen($phone) > 13) {
-            sim_store('debora', 'Amor, me manda seu número de celular com DDD, só os números assim: 85 99999-9999. É nele que seu acesso fica guardado.', $now + 1);
-        } else {
-            // TESTE: o número fica SÓ na sessão do simulador — nunca
-            // vira conta (users) nem contato da base (contacts, nº 331).
-            $_SESSION['sim_phone'] = $phone;
-            $_SESSION['sim_step'] = 'ask_password';
-            sim_store('debora', 'Agora cria uma senha. Assim você fica seguro e essas fotos não vazam pra ninguém. Cria uma senha nova, só pra entrar aqui no meu site, com pelo menos 6 caracteres, tá?', $now + 1);
-        }
-        return;
-    }
-    // Etapa da senha (simulada): pergunta NÃO é senha (nº 294); senha
-    // digitada NUNCA entra no histórico (só a máscara, igual ao site).
-    if ($step === 'ask_password') {
-        $lowRaw = mb_strtolower(trim($msg));
-        $isQuestion = str_contains($lowRaw, '?')
-            || (bool)preg_match('/^(que|qual|quais|como|por ?que|pra que|para que|o que|explica|me explica|não entendi|nao entendi|como assim)\b/iu', $lowRaw)
-            || sim_faq($msg, 'ask_password') !== null;
-        if ($isQuestion && !preg_match('/(cancel|desist)/iu', $msg)) {
-            sim_store('user', $msg, $now);
-            $faqP = sim_faq($msg, 'ask_password') ?? sim_faq('senha', 'ask_password');
-            sim_store('debora', (string)$faqP, $now + 1);
-            return;
-        }
-        sim_store('user', '•••••••• (senha criada)', $now);
-        if (preg_match('/(cancel|desist|deixa pra lá|deixa pra la)/iu', $msg)) {
-            unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
-            sim_store('debora', 'Tá bem, amor, cancelei por aqui. A gente continua conversando por aqui, sem pressa.', $now + 1);
-            return;
-        }
-        if (mb_strlen($msg) < 6) {
-            sim_store('debora', 'Essa ficou curtinha, amor. Cria uma senha nova com pelo menos 6 caracteres, só pra entrar aqui no meu site, e me manda de novo.', $now + 1);
-            return;
-        }
-        unset($_SESSION['sim_step'], $_SESSION['sim_phone']);
-        // TESTE: nenhuma conta é criada de verdade — só a encenação das
-        // falas do nº 309 + o botão simulado desabilitado na tela.
-        sim_store('debora', 'Pronto, amor! Seu cadastro foi concluído e sua conta já está criada. Sempre que você for entrar nesse site, você coloca o seu WhatsApp e essa senha, tá? É assim que você entra na sua conta. Toca no botão aqui embaixo que você já entra direto nela, logado, pra acessar meu conteúdo e assinar por lá — é rapidinho.', $now + 1);
-        sim_store('pay', 'Entrar na minha conta|teste', $now + 2);
-        return;
-    }
-    // Aceite avança (nº 308/316 do site): com prévia já enviada, começa
-    // o cadastro; sem prévia, manda a prévia na primeira oportunidade.
-    if (sim_is_acceptance($msg) && (sim_preview_sent('1') || sim_last_was_offer())) {
-        sim_store('user', $msg, $now);
-        if (sim_preview_sent('1')) sim_start_signup($now + 1);
-        elseif (!sim_send_preview('1', $now + 1)) sim_start_signup($now + 1);
-        return;
-    }
-    if (sim_is_acceptance($msg) && sim_preview_available('1')) {
-        sim_store('user', $msg, $now);
-        sim_send_preview('1', $now + 1);
-        return;
-    }
-    sim_store('user', $msg, $now);
-    $intent = sim_buy_intent($msg);
-    if ($intent && sim_preview_available('1')) { sim_send_preview('1', $now + 1); return; }
-    if ($intent) { sim_start_signup($now + 1); return; }
-    $turn = sim_user_msg_count();
-    $reply = sim_reply($msg, $turn, $step);
-    if ($reply === 'TEASE_WORDS') {
-        if (!sim_send_preview('1', $now + 1)) sim_store('debora', sim_tease_words($turn), $now + 1);
-    } elseif ($reply === 'OFFER_SUB') {
-        sim_store('debora', 'É ' . plan_price_txt() . ' por ' . plan_days_txt() . ' comigo, amor — vendo tudo de pertinho, todo dia. Se quiser, me diz "quero" que eu te levo pra finalizar aqui mesmo e você paga no Pix.', $now + 1);
-        sim_store('pay', 'Assinar — ' . plan_price_txt() . '|teste', $now + 2);
-    } elseif ($reply === 'OFFER_EXCLUSIVE') {
-        sim_store('debora', 'E tem uma coisinha no meu Exclusivo que não vai pro feed, amor… imagina só, é o que eu guardo de mais especial. Fica de olho nele lá no meu perfil.', $now + 1);
-        sim_store('pay', 'Ver meu Exclusivo|teste', $now + 2);
-    } else {
-        sim_store('debora', $reply, $now + 1);
-        $rl = mb_strtolower($reply);
-        if ($turn >= 3 || str_contains($rl, 'quer ver') || str_contains($rl, 'te mostrar')) sim_send_preview('1', $now + 2);
-    }
-}
-
-// AUTOCORREÇÃO DO SITE (igual à Central): roda sozinha (1x/hora, chamada
-// no fim de db()) ou na hora pelo botão do admin ($force). Corrige SÓ o
-// que dá pra resolver sem o dono, registra cada correção em ai_events e
-// no resumo setting('self_heal_last_fixes'); o que só o dono resolve
-// (login/captcha/gasto/domínio/gosto) NÃO é tocado aqui. Nunca lança
-// erro pra página: qualquer falha é engolida e a próxima rodada tenta.
+// ---------- Nº 342/369: AUTOCORREÇÃO DO SITE (sem chat) ----------
 function site_self_heal(bool $force = false): array {
     static $running = false;
     if ($running) return [];
@@ -862,13 +273,11 @@ function site_self_heal(bool $force = false): array {
         // 2) Limpeza segura: tokens e links vencidos/usados não servem mais.
         $n = db()->exec("DELETE FROM remember_tokens WHERE expires<=$now");
         if ($n > 0) $fixes[] = "Limpei $n token(s) de 'manter conectado' vencidos.";
-        $n = db()->exec("DELETE FROM chat_login_links WHERE expires<=$now OR (used_at>0 AND used_at<$now-86400)");
-        if ($n > 0) $fixes[] = "Limpei $n link(s) de entrada da conversa vencidos/usados.";
         $n = db()->exec("DELETE FROM login_attempts WHERE locked_until>0 AND locked_until<$now");
         if ($n > 0) $fixes[] = "Limpei $n trava(s) de login já vencidas.";
-        // 3) Prévias do chat apontando pra arquivo que não existe mais:
-        // limpa a referência (o chat segue sem prévia em vez de quebrar).
-        foreach (['chat_preview_file' => 'Prévia 1', 'chat_preview2_file' => 'Prévia 2', 'avatar_file' => 'Foto de perfil', 'cover_file' => 'Capa'] as $k => $label) {
+        // 3) Capa/foto de perfil apontando pra arquivo que não existe
+        // mais: limpa a referência pra não quebrar a página.
+        foreach (['avatar_file' => 'Foto de perfil', 'cover_file' => 'Capa'] as $k => $label) {
             $f = basename(trim(setting($k, '')));
             if ($f !== '' && $f !== '.' && $f !== '..' && !is_file(__DIR__ . '/uploads/' . $f)) {
                 set_setting($k, '');
@@ -912,7 +321,7 @@ function site_self_heal(bool $force = false): array {
             $after366 = trim(setting('presentinho_site_id1', '')) . '/' . trim(setting('presentinho_site_id2', ''));
             if ($before366 !== $after366 && $after366 !== '/') $fixes[] = 'Presentinho: atualizei as fotos pras duas últimas imagens publicadas no próprio site (Postagens).';
         } catch (Throwable $ex) {}
-        // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
+        // 5) Memória de eventos enxuta.
         $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
         if ($cnt > 2000) db()->exec("DELETE FROM ai_events WHERE id NOT IN (SELECT id FROM ai_events ORDER BY id DESC LIMIT 1000)");
         foreach ($fixes as $fx) ai_event('selfheal', $fx);
@@ -1326,7 +735,7 @@ function funnel_numbers(): array {
 // ?live=1, só do dono, com cabeçalho no-store) e atualiza os cartões
 // NO LUGAR, sem recarregar a página e sem tirar o dono da aba/rolagem.
 // Vale pro funil, pros cartões da Visão geral, pras análises, pra
-// receita, pros cadastros, pras conversas e pros contatos.
+// receita, pros cadastros e pros contatos.
 function admin_live_snapshot(): array {
     reconcile_recent_pending_sales();
     $nowT = time();
@@ -1350,8 +759,6 @@ function admin_live_snapshot(): array {
     $contacts = contacts_list();
     $contactsTotal = count($contacts);
     $contactsSubs = count(array_filter($contacts, fn($c) => !empty($c['is_sub'])));
-    $convTotal = (int)db()->query("SELECT COUNT(*) FROM (SELECT 1 FROM chat_messages GROUP BY CASE WHEN user_id>0 THEN 'u-' || user_id ELSE 'g-' || COALESCE(NULLIF(guest_key,''),'sem-chave') END)")->fetchColumn();
-    $msgToday = (int)db()->query("SELECT COUNT(*) FROM chat_messages WHERE created_at>=$todayStart")->fetchColumn();
     $lastSales = db()->query("SELECT phone, label, amount_cents, paid_at FROM (
         SELECT u.phone AS phone, COALESCE(pl.label, u.plan_label, 'Assinatura') AS label, o.amount_cents AS amount_cents, o.paid_at AS paid_at
           FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN plans pl ON pl.id=o.plan_id
@@ -1375,7 +782,6 @@ function admin_live_snapshot(): array {
         'sales_count' => $salesCount, 'active_subs' => $activeSubs, 'expiring5' => $expiring5,
         'reg_today' => $regToday, 'reg_total' => $regTotal,
         'contacts_total' => $contactsTotal, 'contacts_subs' => $contactsSubs, 'contacts_nonsubs' => $contactsTotal - $contactsSubs,
-        'convs_total' => $convTotal, 'msgs_today' => $msgToday,
         'notif_unread' => owner_notifications_unread(),
         'last_sales' => $lastOut,
     ];
@@ -1400,8 +806,7 @@ function owner_notify_user(array $u, string $kind, string $title, string $body, 
     if (!$u || (int)($u['is_owner'] ?? 0) === 1 || is_owner_test($u)) return;
     owner_notify($kind, $title, $body, $ref);
 }
-// Cadastro novo (vale pros DOIS caminhos de criação de conta: entrar.php
-// e a conversa — create_account_from_chat). Quem = celular da conta
+// Cadastro novo (criação de conta em entrar.php). Quem = celular da conta
 // (é o identificador que o site guarda; o site não pede nome).
 function notify_new_registration(array $u): void {
     owner_notify_user($u, 'cadastro',
@@ -1411,8 +816,8 @@ function notify_new_registration(array $u): void {
 }
 // ---------- Nº 331: base de contatos permanente (WhatsApp) ----------
 // Guarda (ou atualiza) um WhatsApp na base de contatos. Chamado na
-// CRIAÇÃO da conta nos DOIS caminhos: conversa (create_account_from_chat,
-// origin='conversa') e página de login (entrar.php, origin='login').
+// CRIAÇÃO da conta: página de login (entrar.php, origin='login').
+// (A origem 'conversa' só existe em cadastros antigos, de antes do nº 369.)
 // Idempotente: número repetido NÃO duplica — atualiza conta/última vez
 // e PRESERVA a origem primeira (foi lá que o cadastro nasceu). Nunca
 // apaga: contato fica pra sempre, mesmo com a assinatura vencida.
@@ -1441,7 +846,7 @@ function contacts_list(): array {
     foreach ($rows as &$r) {
         $r['is_sub'] = (int)($r['sub_until'] ?? 0) > time();
         $r['origin_label'] = match ((string)($r['origin'] ?? '')) {
-            'conversa' => 'Cadastro na conversa',
+            'conversa' => 'Cadastro antigo (conversa, encerrada no nº 369)',
             'login' => 'Cadastro na página de login',
             default => 'Cadastro no site',
         };
@@ -1507,9 +912,6 @@ function current_user(): ?array {
 }
 function login_user(int $uid, bool $remember = true): void {
     start_session(); session_regenerate_id(true); $_SESSION['uid'] = $uid;
-    // Nº 295 (dono, 26/12): ao entrar/cadastrar, o histórico de visitante
-    // deste aparelho passa pra conta — a conversa continua na conta.
-    try { chat_claim_guest_for_user($uid); } catch (Throwable $ex) {}
     if ($remember) {
         $token = bin2hex(random_bytes(32));
         db()->prepare("INSERT INTO remember_tokens (user_id, token_hash, expires) VALUES (?,?,?)")
@@ -1560,20 +962,15 @@ function age_gate_url(string $next = ''): string {
     $n = age_next_path($next);
     return site_url('idade.php' . ($n !== '' ? '?next=' . urlencode($n) : ''));
 }
-// ---------- Nº 307 (dono, 27/12) — SUPERADO pelo Nº 354 ----------
-// O nº 354 (dono, 27/12) acabou com a entrada pelo chat: a entrada
-// padrão (index) passou a ser o PERFIL pra TODO MUNDO, em qualquer
-// visita. entry_seen_before()/entry_mark_seen() ficam mantidos só como
-// marcador de visita conhecida neste aparelho/navegador (cookie dl_seen
-// e sinais antigos: dl_vid, chat_guest, age18, remember) — NÃO decidem
-// mais pra onde a entrada vai. Quem chega ao chat.php pelo LINK DIRETO
-// (nº 304) ou pelo botão verde 'Conversar comigo no WhatsApp' do perfil
-// (nº 347/350) continua abrindo a conversa normalmente (histórico
-// salvo, nº 295). Assinante segue sem chat (nº 283).
+// ---------- Marcador de visita conhecida (nº 307/354/369) ----------
+// entry_seen_before()/entry_mark_seen() são só o marcador de visita
+// conhecida neste aparelho/navegador (cookie dl_seen e sinais antigos:
+// dl_vid, age18, remember) — NÃO decidem pra onde a entrada vai: a
+// entrada padrão (index) é o PERFIL pra todo mundo. Nº 369: o bate-papo
+// do site acabou (chat.php apagada); a conversa é só no WhatsApp.
 function entry_seen_before(): bool {
     if ((string)($_COOKIE['dl_seen'] ?? '') === '1') return true;
     if (!empty($_COOKIE['dl_vid']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['dl_vid'])) return true;
-    if (!empty($_COOKIE['chat_guest']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['chat_guest'])) return true;
     if ((string)($_COOKIE['age18'] ?? '') === '1') return true;
     if (!empty($_COOKIE['remember'])) return true;
     return false;
@@ -1616,205 +1013,6 @@ function has_active_sub(?array $u): bool {
     if (!$u) return false;
     if (is_owner_test($u)) return true; // grátis permanente, sem vencimento
     return (int)$u['sub_until'] > time();
-}
-// ---------- Nº 277: chat livre + cadastro dentro da conversa ----------
-function chat_guest_key(): string {
-    // Nº 295 (dono, 26/12): a chave do visitante NÃO mora só na sessão
-    // (que morre ao fechar o navegador). Ela fica num cookie persistente
-    // de 1 ano neste aparelho (httpOnly, SameSite=Lax, Secure no HTTPS) e
-    // a sessão é só a cópia de trabalho: fechar a página, trocar de aba ou
-    // voltar outro dia NÃO perde a conversa do visitante.
-    start_session();
-    $k = '';
-    if (!empty($_SESSION['guest_chat_key']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_SESSION['guest_chat_key'])) {
-        $k = (string)$_SESSION['guest_chat_key'];
-    } elseif (!empty($_COOKIE['chat_guest']) && preg_match('/^[a-f0-9]{32,64}$/', (string)$_COOKIE['chat_guest'])) {
-        $k = (string)$_COOKIE['chat_guest'];
-    }
-    if ($k === '') $k = bin2hex(random_bytes(32));
-    $_SESSION['guest_chat_key'] = $k;
-    if ((string)($_COOKIE['chat_guest'] ?? '') !== $k && !headers_sent() && PHP_SAPI !== 'cli') {
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-        setcookie('chat_guest', $k, ['expires' => time() + 60*60*24*365, 'path' => '/',
-            'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
-        $_COOKIE['chat_guest'] = $k;
-    }
-    return $k;
-}
-// ---------- Nº 295: estado durável da conversa (etapa/telefone/compra) ----------
-// A etapa da conversa (ask_phone/ask_password, telefone já informado e a
-// intenção de compra) fica gravada no BANCO (tabela chat_state), chaveada
-// pela conta (user_id) ou pela chave persistente do visitante — nunca só
-// na sessão. Sair e voltar continua EXATAMENTE de onde parou.
-function chat_state_owner_key(int $uid, string $guest): string {
-    return $uid > 0 ? 'u' . $uid : 'g' . $guest;
-}
-function chat_load_state(?array $user): ?array {
-    $uid = $user ? (int)$user['id'] : 0;
-    $guest = $uid > 0 ? '' : chat_guest_key();
-    $st = db()->prepare("SELECT * FROM chat_state WHERE owner_key=?");
-    $st->execute([chat_state_owner_key($uid, $guest)]);
-    $r = $st->fetch(PDO::FETCH_ASSOC);
-    if (!$r) return null;
-    $buy = null;
-    if ((string)($r['buy_type'] ?? '') !== '') $buy = ['type' => (string)$r['buy_type'], 'id' => (int)($r['buy_id'] ?? 0)];
-    return ['step' => (string)($r['step'] ?? ''), 'phone' => (string)($r['phone'] ?? ''), 'buy' => $buy];
-}
-function chat_save_state_for(int $uid, string $guest, string $step, string $phone, ?array $buy): void {
-    $key = chat_state_owner_key($uid, $guest);
-    if ($step === '' && $phone === '' && empty($buy)) {
-        db()->prepare("DELETE FROM chat_state WHERE owner_key=?")->execute([$key]);
-        return;
-    }
-    db()->prepare("INSERT INTO chat_state (owner_key, user_id, guest_key, step, phone, buy_type, buy_id, updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(owner_key) DO UPDATE SET user_id=excluded.user_id, guest_key=excluded.guest_key, step=excluded.step, phone=excluded.phone, buy_type=excluded.buy_type, buy_id=excluded.buy_id, updated_at=excluded.updated_at")
-        ->execute([$key, $uid, $guest, $step, $phone, (string)($buy['type'] ?? ''), (int)($buy['id'] ?? 0), time()]);
-}
-// Chamado no fim de cada pedido ao chat (shutdown): grava o estado atual
-// da sessão no banco, pra próxima abertura restaurar de onde parou.
-function chat_persist_session_state(): void {
-    try {
-        if (session_status() !== PHP_SESSION_ACTIVE) return;
-        $uid = !empty($_SESSION['uid']) ? (int)$_SESSION['uid'] : 0;
-        $guest = '';
-        if ($uid === 0) {
-            $g = (string)($_SESSION['guest_chat_key'] ?? $_COOKIE['chat_guest'] ?? '');
-            if (!preg_match('/^[a-f0-9]{32,64}$/', $g)) return;
-            $guest = $g;
-        }
-        $buy = (isset($_SESSION['chat_buy']) && is_array($_SESSION['chat_buy'])) ? $_SESSION['chat_buy'] : null;
-        chat_save_state_for($uid, $guest, (string)($_SESSION['chat_step'] ?? ''), (string)($_SESSION['chat_phone'] ?? ''), $buy);
-    } catch (Throwable $ex) {}
-}
-// Visitante que entra/cadastra: mensagens E estado da conversa deste
-// aparelho passam pra conta dela (a conversa passa a viver na conta).
-function chat_claim_guest_for_user(int $uid): void {
-    $g = (string)($_SESSION['guest_chat_key'] ?? $_COOKIE['chat_guest'] ?? '');
-    if (!preg_match('/^[a-f0-9]{32,64}$/', $g)) return;
-    db()->prepare("UPDATE chat_messages SET user_id=?, guest_key='' WHERE user_id=0 AND guest_key=?")->execute([$uid, $g]);
-    $gk = chat_state_owner_key(0, $g); $uk = chat_state_owner_key($uid, '');
-    $st = db()->prepare("SELECT owner_key FROM chat_state WHERE owner_key=?"); $st->execute([$uk]);
-    $hasUser = (bool)$st->fetchColumn();
-    $st = db()->prepare("SELECT owner_key FROM chat_state WHERE owner_key=?"); $st->execute([$gk]);
-    if ($st->fetchColumn()) {
-        if ($hasUser) db()->prepare("DELETE FROM chat_state WHERE owner_key=?")->execute([$gk]);
-        else db()->prepare("UPDATE chat_state SET owner_key=?, user_id=?, guest_key='' WHERE owner_key=?")->execute([$uk, $uid, $gk]);
-    }
-}
-// Nº 295: a conversa SÓ acaba na compra — assinatura de 30 dias paga,
-// pacote/pedido pago ou item do Exclusivo pago. Antes disso, nunca acaba.
-function chat_conversation_closed(?array $user): bool {
-    if (!$user) return false;
-    if (has_active_sub($user)) return true;
-    $st = db()->prepare("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='paid'");
-    $st->execute([(int)$user['id']]);
-    if ((int)$st->fetchColumn() > 0) return true;
-    $st = db()->prepare("SELECT COUNT(*) FROM exclusive_purchases WHERE user_id=? AND status='paid'");
-    $st->execute([(int)$user['id']]);
-    return (int)$st->fetchColumn() > 0;
-}
-// Compra confirmada = conversa encerrada: limpa SÓ o estado/etapa dela
-// (o histórico fica guardado no banco/conta, nunca é apagado aqui).
-function chat_end_conversation_for_user(int $uid): void {
-    try { db()->prepare("DELETE FROM chat_state WHERE user_id=?")->execute([$uid]); } catch (Throwable $ex) {}
-}
-// Cria a conta a partir da conversa (celular/WhatsApp + senha NOVA do site).
-// Retorna [array $user, ''] em sucesso ou [null, 'codigo'] em erro:
-// fone_invalido | senha_curta | ja_tem_conta. Senha só vira hash forte.
-function create_account_from_chat(string $phoneRaw, string $pass): array {
-    $phone = preg_replace('/\D/', '', $phoneRaw);
-    if (strlen($phone) < 10 || strlen($phone) > 13) return [null, 'fone_invalido'];
-    if (strlen($pass) < 6) return [null, 'senha_curta'];
-    $st = db()->prepare("SELECT id FROM users WHERE phone=?"); $st->execute([$phone]);
-    if ($st->fetchColumn()) return [null, 'ja_tem_conta'];
-    $isTest = ($phone === '85991886568') ? 1 : 0;
-    db()->prepare("INSERT INTO users (phone, pass_hash, is_test, created_at) VALUES (?,?,?,?)")
-        ->execute([$phone, password_hash($pass, PASSWORD_DEFAULT), $isTest, time()]);
-    $uid = (int)db()->lastInsertId();
-    contact_save($phone, 'conversa', $uid); // nº 331: WhatsApp guardado pra sempre na base de contatos
-    // O histórico da conversa de visitante passa pra conta recém-criada.
-    db()->prepare("UPDATE chat_messages SET user_id=?, guest_key='' WHERE guest_key=?")
-        ->execute([$uid, chat_guest_key()]);
-    login_user($uid);
-    $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([$uid]);
-    $newUser = $st->fetch(PDO::FETCH_ASSOC);
-    notify_new_registration($newUser ?: ['id' => $uid, 'phone' => $phone, 'is_owner' => 0, 'is_test' => $isTest, 'created_at' => time()]); // nº 323: cai no sininho do dono
-    return [$newUser, ''];
-}
-// ---------- Nº 309 (dono, 27/12): botão 'Entrar na minha conta' ----------
-// O cadastro da conversa CRIA a conta na hora (create_account_from_chat:
-// número + senha, com login_user na mesma hora). O botão que ela manda em
-// seguida carrega a sessão dessa conta COM SEGURANÇA: um token aleatório
-// forte de USO ÚNICO, válido por 7 dias, guardado no banco SÓ como hash
-// SHA-256 (mesmo padrão do login persistente). Quem toca no botão cai em
-// entrar-conversa.php, que troca o token por um login de verdade
-// (login_user: sessão + cookie persistente) e segue JÁ LOGADO pro destino
-// da compra (assinar.php ou a página do item do Exclusivo, validado por
-// safe_next_path) — sem digitar WhatsApp e senha de novo. Token usado,
-// vencido ou inválido NUNCA entra: cai na página normal de entrar.
-function chat_login_link_for(int $uid, string $destPath = ''): string {
-    $dest = safe_next_path($destPath);
-    $token = bin2hex(random_bytes(32));
-    db()->prepare("INSERT INTO chat_login_links (user_id, token_hash, dest, expires, used_at, created_at) VALUES (?,?,?,?,0,?)")
-        ->execute([$uid, hash('sha256', $token), $dest, time() + 60*60*24*7, time()]);
-    return site_url('entrar-conversa.php?t=' . $token);
-}
-function chat_login_consume(string $token): ?array {
-    if (!preg_match('/^[a-f0-9]{64}$/', $token)) return null;
-    $st = db()->prepare("SELECT * FROM chat_login_links WHERE token_hash=?");
-    $st->execute([hash('sha256', $token)]);
-    $r = $st->fetch(PDO::FETCH_ASSOC);
-    if (!$r || (int)$r['expires'] < time() || (int)$r['used_at'] > 0) return null;
-    // Uso único DE VERDADE: só consome se ainda estava livre (sem corrida).
-    $up = db()->prepare("UPDATE chat_login_links SET used_at=? WHERE id=? AND used_at=0");
-    $up->execute([time(), (int)$r['id']]);
-    if ($up->rowCount() < 1) return null;
-    return $r;
-}
-function chat_buy_link(array $buy): string {
-    if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
-        return site_url('exclusivo.php?id=' . (int)$buy['id']);
-    }
-    return site_url('assinar.php');
-}
-function chat_buy_label(array $buy): string {
-    return (($buy['type'] ?? 'sub') === 'exclusive') ? 'Pagar e liberar este item exclusivo' : 'Pagar e liberar meus ' . plan_days_txt(); // nº 326: dias do admin
-}
-// Nº 289 (dono, 26/12): FINALIZAÇÃO dentro da conversa — depois de celular
-// + senha (conta criada na hora), o pagamento Pix daquele pedido é GERADO
-// na hora, na própria conversa (pagamento único LivePix, modelo nº 270),
-// sem mandar a pessoa pra outra página clicar de novo e sem pedir mais
-// nada. Pedido pendente é REUSADO (compra duplicada não cobra duas vezes).
-// Retorna o link direto do Pix (LivePix com a referência do pedido) ou,
-// sem LivePix configurado, a página de confirmação daquele pedido.
-function chat_pix_link(array $user, array $buy): string {
-    if (($buy['type'] ?? 'sub') === 'exclusive' && !empty($buy['id'])) {
-        $pid = (int)$buy['id'];
-        $st = db()->prepare("SELECT * FROM posts WHERE id=? AND COALESCE(exclusive,0)=1"); $st->execute([$pid]);
-        $p = $st->fetch(PDO::FETCH_ASSOC);
-        if (!$p) return site_url('exclusivo.php?id=' . $pid);
-        $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE user_id=? AND post_id=? AND status='pending' ORDER BY created_at DESC");
-        $st->execute([$user['id'], $pid]); $b = $st->fetch(PDO::FETCH_ASSOC);
-        if (!$b) {
-            $uniq = 'dx' . $user['id'] . 'x' . $pid . 't' . time() . bin2hex(random_bytes(3));
-            db()->prepare("INSERT INTO exclusive_purchases (uniq, user_id, post_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
-                ->execute([$uniq, $user['id'], $pid, (int)$p['price_cents'], time()]);
-            $st = db()->prepare("SELECT * FROM exclusive_purchases WHERE uniq=?"); $st->execute([$uniq]); $b = $st->fetch(PDO::FETCH_ASSOC);
-        }
-        // Nº 319: link da cobrança da API (valor travado); sem API, volta
-        // pra página do item no próprio site — NUNCA pra página genérica.
-        return livepix_checkout_for_exclusive($b) ?: site_url('exclusivo.php?id=' . $pid);
-    }
-    $plan = avulso_plan();
-    if (!$plan) return site_url('assinar.php');
-    $st = db()->prepare("SELECT * FROM orders WHERE user_id=? AND plan_id=? AND status='pending' ORDER BY created_at DESC");
-    $st->execute([$user['id'], (int)$plan['id']]); $o = $st->fetch(PDO::FETCH_ASSOC);
-    if (!$o) {
-        $uniq = 'dl' . $user['id'] . 'p' . (int)$plan['id'] . 't' . time() . bin2hex(random_bytes(3));
-        db()->prepare("INSERT INTO orders (uniq, user_id, plan_id, amount_cents, status, created_at) VALUES (?,?,?,?,'pending',?)")
-            ->execute([$uniq, $user['id'], (int)$plan['id'], (int)$plan['price_cents'], time()]);
-        $st = db()->prepare("SELECT * FROM orders WHERE uniq=?"); $st->execute([$uniq]); $o = $st->fetch(PDO::FETCH_ASSOC);
-    }
-    return livepix_checkout_for_order($o) ?: site_url('assinar.php');
 }
 // ---------- Nº 319/320 (dono, 27/12): cobrança LivePix pela API, valor TRAVADO ----------
 // Nº 320: o valor travado é o do PEDIDO, e o pedido lê o preço ATUAL do
@@ -2529,7 +1727,6 @@ function activate_paid_order(array $order, string $providerRef, string $source):
     // mas a assinatura dela TEM que constar na listagem do admin — o
     // registro abaixo garante a trilha no pay_log/admin mesmo no teste.
     if (is_owner_test($u)) pay_log('nº 344: assinatura de TESTE confirmada (' . $source . ') — pedido ' . $order['uniq'] . ', conta ' . $u['phone'] . ', consta na lista de assinantes do admin marcada como TESTE até ' . date('d/m/Y', $until));
-    chat_end_conversation_for_user((int)$u['id']);
     pay_log('acesso liberado (+' . (int)$plan['days'] . ' dias, via ' . $source . '): pedido ' . $order['uniq'] . ' até ' . date('d/m/Y', $until));
     return true;
 }
@@ -2619,7 +1816,6 @@ function activate_paid_exclusive(array $buy, string $providerRef, string $source
         ->execute([time(), $providerRef !== '' ? $providerRef : (string)($buy['provider_id'] ?? ''), (int)$buy['id']]);
     $st = db()->prepare("SELECT * FROM users WHERE id=?"); $st->execute([(int)$buy['user_id']]);
     if ($bu = $st->fetch(PDO::FETCH_ASSOC)) notify_new_exclusive($bu, (int)$buy['amount_cents'], (string)$buy['uniq']);
-    chat_end_conversation_for_user((int)$buy['user_id']);
     pay_log('exclusivo liberado (via ' . $source . '): item ' . ($buy['post_id'] ?? '?') . ' compra ' . ($buy['uniq'] ?? '?'));
     return true;
 }

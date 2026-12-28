@@ -4,10 +4,10 @@
 // botão Assinar). O nº 354 absorveu o nº 346: o endereço PRINCIPAL do
 // site (index) também passou a ser o perfil, pra todo mundo. Quem abre
 // /perfil (reescrito pra esta página pelo .htaccess) ou perfil.php cai
-// SEMPRE no perfil, nunca no chat e nunca direto no checkout
-// (assinar.php) — a compra continua sendo pelo botão Assinar desta
-// página, e o chat se alcança pelo botão WhatsApp do perfil ou pelo
-// link direto chat.php.
+// SEMPRE no perfil, nunca direto no checkout (assinar.php) — a
+// compra continua sendo pelo botão Assinar desta página. Nº 369: o
+// bate-papo do site acabou; a conversa é só pelo botão WhatsApp do
+// perfil (assinante ativo abre o WhatsApp dela, nº 367).
 // A confirmação de idade 18+ continua na porta do conteúdo: sem ela,
 // a pessoa passa por idade.php e volta pra cá (perfil.php entra na
 // lista fechada de destinos de age_next_path(), em lib.php).

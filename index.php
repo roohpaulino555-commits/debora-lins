@@ -6,12 +6,11 @@ start_session();
 // DIRETO na página do PERFIL dela (esta página: capa, foto do perfil,
 // contadores, botão de assinar com o preço do admin e as fotos
 // borradas embaixo), em QUALQUER visita, de QUALQUER aparelho.
-// Acabou a regra de cair no chat na primeira vez: NENHUMA visita é
-// desviada pro chat pela entrada. O chat NÃO some: continua existindo
-// e se chega nele pelo botão verde 'Conversar comigo no WhatsApp' do
-// perfil (nº 347/350, em perfil-comum.php) e pelo link direto da
-// conversa chat.php (nº 304). O endereço principal do site passa a ser
-// o próprio perfil (nº 346 absorvido).
+// Nº 369 (dono, 28/12): o BATE-PAPO do site ACABOU — a página da
+// conversa (chat.php) foi desativada e apagada, e nenhuma entrada
+// leva pra ela. A conversa agora é só no WhatsApp: pelo botão verde
+// 'Conversar comigo no WhatsApp' do perfil (nº 347/367, em
+// perfil-comum.php). O endereço principal do site é o próprio perfil.
 // A confirmação de +18, que NÃO some do site, continua na PORTA DO
 // CONTEÚDO (idade.php), antes de ver o perfil e a grade.
 entry_mark_seen(); // visita conhecida (marcador mantido; não decide mais a entrada)
