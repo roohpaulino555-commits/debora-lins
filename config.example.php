@@ -19,6 +19,15 @@ return [
     // cobrança pela API com o valor TRAVADO do pedido (preço atual do plano
     // no admin / preço do item do Exclusivo), nunca pra página de valor livre.
     // client_id/client_secret vivem SÓ neste config.php do servidor.
+    // Nº 358: Presentinho sincronizado com a Página dela no Facebook
+    // (Página "Débora Domingos"): as 2 fotos da isca são SEMPRE as 2
+    // últimas imagens postadas na Página. fb_page_id é o identificador
+    // PÚBLICO da Página; fb_page_token é SEGREDO (token de acesso da
+    // Página, permissão de leitura do conteúdo) e vive SÓ no servidor:
+    // neste config.php OU no admin (Páginas > Página Presentinho, nº 358
+    // — fica só no banco do servidor), nunca no GitHub nem no chat.
+    'fb_page_id' => '1547709505092778', // Página Débora Domingos
+    'fb_page_token' => '', // dono cola no config.php do servidor OU no admin (Páginas), nunca por chat
     'livepix_client_id' => '', // dono cola no config.php do servidor OU no admin (Configurações, nº 325 — fica só no banco do servidor), nunca por chat
     'livepix_client_secret' => '', // idem; o site lê daqui primeiro e, vazio aqui, lê do que o dono salvou no admin
     'db_name' => '', 'db_host' => 'localhost', 'db_user' => '', 'db_pass' => '', // vazio = SQLite em data/ (fora do deploy)

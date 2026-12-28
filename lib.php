@@ -881,6 +881,18 @@ function site_self_heal(bool $force = false): array {
             $pendX = db()->query("SELECT * FROM exclusive_purchases WHERE status='pending' AND provider_id<>'' AND created_at>" . ($now - 7 * 86400) . " ORDER BY id DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($pendX as $px) if (reconcile_pending_exclusive($px)) $fixes[] = 'Compra do Exclusivo ' . $px['uniq'] . ' estava paga mas não tinha liberado (webhook não chegou); confirmei na API e liberei — já conta no Vendido hoje do admin.';
         } catch (Throwable $ex) {}
+        // 4c) Nº 358: Presentinho sincronizado com o Facebook — a
+        // autocorreção horária também atualiza o par de fotos (as 2
+        // últimas imagens da Página Débora Domingos), pra postagem nova
+        // entrar sozinha mesmo sem ninguém abrir a página na hora.
+        try {
+            if (fb_configured()) {
+                $before358 = trim(setting('presentinho_fb_id1', '')) . '/' . trim(setting('presentinho_fb_id2', ''));
+                gift_fb_sync(true);
+                $after358 = trim(setting('presentinho_fb_id1', '')) . '/' . trim(setting('presentinho_fb_id2', ''));
+                if ($before358 !== $after358 && $after358 !== '/') $fixes[] = 'Presentinho: atualizei as fotos pras duas últimas imagens postadas na Página do Facebook.';
+            }
+        } catch (Throwable $ex) {}
         // 5) Memória de eventos enxuta (aprendizado em chat_teachings fica).
         $cnt = (int)db()->query("SELECT COUNT(*) FROM ai_events")->fetchColumn();
         if ($cnt > 2000) db()->exec("DELETE FROM ai_events WHERE id NOT IN (SELECT id FROM ai_events ORDER BY id DESC LIMIT 1000)");
@@ -901,6 +913,144 @@ function format_enabled(string $kind): bool {
     if ($kind === 'video') return setting('format_video_enabled', '1') !== '0';
     if ($kind === 'photo') return setting('format_photo_enabled', '1') !== '0';
     return true;
+}
+// ---------- Nº 358: PRESENTINHO SINCRONIZADO COM O FACEBOOK ----------
+// Regra do dono (28/12, ajusta o nº 357): as DUAS fotos da isca do
+// Presentinho NÃO são mais fotos fixas escolhidas no admin. Elas são
+// SEMPRE as DUAS ÚLTIMAS IMAGENS POSTADAS na Página dela no Facebook
+// (Página "Débora Domingos"). Postou imagem nova na Página, o par do
+// presentinho atualiza junto, sozinho, sem o dono mexer em nada.
+// Como funciona: o site consulta a API oficial do Facebook (Graph API,
+// endpoint de fotos enviadas da Página), pega as 2 fotos mais recentes,
+// baixa e otimiza as duas pra uploads/ (fora do deploy, como capa/avatar)
+// e guarda o par em settings (presentinho_fb_foto1/2 + id e data de cada
+// postagem). A sincronização roda sozinha: na abertura da página do
+// presentinho e do admin (com trava de 10 min entre consultas) e na
+// autocorreção horária do site (site_self_heal). Se a consulta falhar
+// (sem internet, token vencido), o par anterior CONTINUA valendo — a
+// página nunca fica sem foto por causa de uma falha de sincronização.
+// Antes da PRIMEIRA sincronização dar certo, valem as fotos antigas do
+// nº 357 (presentinho_foto1/2), se existirem, só como reserva.
+// O TOKEN da Página é segredo: vive SÓ no servidor — no config.php
+// (fb_page_token) OU no banco do servidor, salvo pelo dono no admin
+// (Páginas > Página Presentinho) — nunca no GitHub nem no chat, no
+// mesmo padrão das chaves do LivePix (nº 325/327, mascarado em tela).
+function fb_page_id(): string {
+    $v = trim((string)(cfg()['fb_page_id'] ?? ''));
+    if ($v === '') $v = trim(setting('fb_page_id', ''));
+    // Página "Débora Domingos" (identificador PÚBLICO da Página).
+    return $v !== '' ? $v : '1547709505092778';
+}
+function fb_page_token(): string {
+    $v = trim((string)(cfg()['fb_page_token'] ?? ''));
+    return $v !== '' ? $v : trim(setting('fb_page_token', ''));
+}
+function fb_configured(): bool { return fb_page_token() !== ''; }
+function fb_http_get(string $url): array {
+    // Devolve [codigoHttp, corpo]. Mesmo transporte do livepix_http.
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+            CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3,
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; DeboraLinsSite/1.0)']);
+        $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+        return [$code, $res === false ? '' : (string)$res];
+    }
+    $ctx = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 20, 'ignore_errors' => true,
+        'header' => "User-Agent: Mozilla/5.0 (compatible; DeboraLinsSite/1.0)\r\n"]]);
+    $res = @file_get_contents($url, false, $ctx); $code = 0;
+    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $mm)) $code = (int)$mm[1];
+    return [$code, $res === false ? '' : (string)$res];
+}
+// Par EFETIVO do presentinho (já sincronizado), sem disparar consulta:
+// [['file'=>..., 'date'=>ts, 'id'=>...], [...]] — slot vazio vem com
+// file '' e, sem sincronização ainda, cai pra foto antiga do nº 357.
+function gift_fb_pair(): array {
+    $out = [];
+    foreach ([1, 2] as $i) {
+        $f = trim(setting('presentinho_fb_foto' . $i, ''));
+        if ($f !== '' && !is_file(__DIR__ . '/uploads/' . basename($f))) $f = '';
+        if ($f === '') { // reserva pré-primeira-sincronização (nº 357)
+            $old = trim(setting('presentinho_foto' . $i, ''));
+            if ($old !== '' && is_file(__DIR__ . '/uploads/' . basename($old))) {
+                $out[] = ['file' => basename($old), 'date' => (int)@filemtime(__DIR__ . '/uploads/' . basename($old)), 'id' => '', 'fb' => false];
+                continue;
+            }
+        }
+        $out[] = ['file' => $f !== '' ? basename($f) : '', 'date' => (int)setting('presentinho_fb_date' . $i, '0'),
+                  'id' => trim(setting('presentinho_fb_id' . $i, '')), 'fb' => $f !== ''];
+    }
+    return $out;
+}
+// Sincroniza o par com as 2 últimas imagens da Página. $force ignora a
+// trava de 10 min (botão "Sincronizar agora" do admin). Nunca lança
+// erro: devolve o par efetivo e registra o resultado em settings
+// (presentinho_fb_status / _error / _last_sync) pro admin acompanhar.
+function gift_fb_sync(bool $force = false): array {
+    try {
+        $last = (int)setting('presentinho_fb_last_try', '0');
+        if (!$force && $last > 0 && time() - $last < 600) return gift_fb_pair();
+        if (!fb_configured()) {
+            set_setting('presentinho_fb_status', 'sem_token');
+            return gift_fb_pair();
+        }
+        set_setting('presentinho_fb_last_try', (string)time());
+        $url = 'https://graph.facebook.com/v21.0/' . rawurlencode(fb_page_id())
+             . '/photos?type=uploaded&fields=id,created_time,images&limit=10&access_token='
+             . rawurlencode(fb_page_token());
+        [$code, $body] = fb_http_get($url);
+        $j = json_decode($body, true);
+        if ($code !== 200 || !is_array($j) || !isset($j['data']) || !is_array($j['data'])) {
+            $err = is_array($j) && isset($j['error']['message']) ? (string)$j['error']['message'] : ('HTTP ' . $code);
+            set_setting('presentinho_fb_status', 'erro');
+            set_setting('presentinho_fb_error', mb_substr($err, 0, 300));
+            ai_event('presentinho_fb', 'Sincronização com o Facebook falhou (' . $err . '); o par anterior continua valendo.');
+            return gift_fb_pair();
+        }
+        $photos = $j['data'];
+        // Mais recente primeiro, SEMPRE pela data da postagem.
+        usort($photos, fn($a, $b) => strcmp((string)($b['created_time'] ?? ''), (string)($a['created_time'] ?? '')));
+        $photos = array_slice($photos, 0, 2);
+        if (count($photos) < 2) {
+            set_setting('presentinho_fb_status', 'poucas_fotos');
+            set_setting('presentinho_fb_error', 'A Página tem ' . count($photos) . ' imagem(ns) postada(s) — o presentinho precisa de 2.');
+            return gift_fb_pair();
+        }
+        if (!is_dir(__DIR__ . '/uploads')) @mkdir(__DIR__ . '/uploads', 0775, true);
+        foreach ($photos as $idx => $ph) {
+            $i = $idx + 1;
+            $pid = (string)($ph['id'] ?? '');
+            $ts = isset($ph['created_time']) ? (int)strtotime((string)$ph['created_time']) : 0;
+            $curFile = trim(setting('presentinho_fb_foto' . $i, ''));
+            if ($pid !== '' && $pid === trim(setting('presentinho_fb_id' . $i, '')) && $curFile !== '' && is_file(__DIR__ . '/uploads/' . basename($curFile))) {
+                if ($ts > 0) set_setting('presentinho_fb_date' . $i, (string)$ts);
+                continue; // já é essa foto: nada pra baixar de novo
+            }
+            // Maior versão da imagem (a original postada).
+            $src = ''; $best = -1;
+            foreach ((array)($ph['images'] ?? []) as $im) {
+                $w = (int)($im['width'] ?? 0);
+                if (!empty($im['source']) && $w >= $best) { $best = $w; $src = (string)$im['source']; }
+            }
+            if ($src === '') continue;
+            [$dcode, $bin] = fb_http_get($src);
+            if ($dcode !== 200 || $bin === '' || strlen($bin) > 20 * 1024 * 1024) continue;
+            $tmp = tempnam(__DIR__ . '/data', 'fbgift');
+            if ($tmp === false) continue;
+            file_put_contents($tmp, $bin);
+            $saved = optimize_image($tmp, __DIR__ . '/uploads/presentinho-fb-' . $i, 900, 1200);
+            @unlink($tmp);
+            if ($saved && is_file(__DIR__ . '/uploads/' . basename($saved))) {
+                set_setting('presentinho_fb_foto' . $i, basename($saved));
+                set_setting('presentinho_fb_id' . $i, $pid);
+                if ($ts > 0) set_setting('presentinho_fb_date' . $i, (string)$ts);
+            }
+        }
+        set_setting('presentinho_fb_status', 'ok');
+        set_setting('presentinho_fb_error', '');
+        set_setting('presentinho_fb_last_sync', (string)time());
+    } catch (Throwable $ex) {}
+    return gift_fb_pair();
 }
 // ---------- Nº 305: visitas e cliques no botão de comprar (REAIS) ----------
 // Visita = 1 por visitante (cookie persistente dl_vid) por DIA, contada

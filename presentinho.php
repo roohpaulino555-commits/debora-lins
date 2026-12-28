@@ -11,9 +11,14 @@
 // o gatilho 'E de onde essas vieram, tem muito mais...' e o botão
 // 'Vem ver tudo agora', que leva pro PERFIL dela (de lá a pessoa
 // assina e paga pelo fluxo normal — esta página NÃO vende nada).
-// As duas fotos da isca são definidas pelo dono no admin, área
-// PÁGINAS (settings presentinho_foto1 / presentinho_foto2, arquivos em
-// uploads/ como capa/avatar — fora do deploy). Página pública de funil:
+// Nº 358 (dono, 28/12, ajusta este nº 357): as duas fotos da isca NÃO
+// são mais definidas no admin. Elas são SEMPRE as DUAS ÚLTIMAS IMAGENS
+// POSTADAS NA PÁGINA DELA NO FACEBOOK (Página Débora Domingos): a
+// página sincroniza sozinha (gift_fb_sync, lib.php — trava de 10 min
+// entre consultas + autocorreção horária) e usa esse par sincronizado
+// (settings presentinho_fb_foto1/2, arquivos em uploads/ — fora do
+// deploy). No admin, área PÁGINAS, ele só ACOMPANHA o par atual.
+// Página pública de funil:
 // NÃO passa pelo portão de idade (quem chega do Messenger cai direto
 // no presentinho; o portão 18+ continua na porta do perfil, destino do
 // botão). Sem AdSense (site adulto, regra da ficha).
@@ -21,10 +26,11 @@ require __DIR__ . '/lib.php';
 start_session();
 entry_mark_seen();
 track_visit();
-$foto1 = trim(setting('presentinho_foto1', ''));
-$foto2 = trim(setting('presentinho_foto2', ''));
-if ($foto1 !== '' && !is_file(__DIR__ . '/uploads/' . basename($foto1))) $foto1 = '';
-if ($foto2 !== '' && !is_file(__DIR__ . '/uploads/' . basename($foto2))) $foto2 = '';
+$giftPair358 = gift_fb_sync(); // nº 358: par sincronizado com o Facebook (ou o anterior, se a consulta falhar)
+$foto1 = (string)($giftPair358[0]['file'] ?? '');
+$foto2 = (string)($giftPair358[1]['file'] ?? '');
+$fotoV1 = (int)($giftPair358[0]['date'] ?? 0); // carimbo pra foto nova não ficar presa no cache do navegador
+$fotoV2 = (int)($giftPair358[1]['date'] ?? 0);
 $avatarF = trim(setting('avatar_file', ''));
 if ($avatarF !== '' && !is_file(__DIR__ . '/uploads/' . basename($avatarF))) $avatarF = '';
 
@@ -36,10 +42,10 @@ $giftSvg = '<svg viewBox="0 0 24 24" width="64" height="64" aria-hidden="true"><
 $checkSvg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1e9be0"/><path d="M8 12.6l2.7 2.7L16.4 9.4" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 $clockSvg = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#d6006d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6V12l3 2"/></svg>';
 
-$card = function (string $foto, string $n) use ($eyeSvg) {
+$card = function (string $foto, string $n, int $v = 0) use ($eyeSvg) {
     if ($foto !== '') {
         return '<button type="button" class="p357-photo" data-photo aria-label="Toque pra revelar a foto ' . $n . '">'
-            . '<img src="' . e(site_url('uploads/' . $foto)) . '" alt="Foto da Débora" width="450" height="600" loading="eager" draggable="false">'
+            . '<img src="' . e(site_url('uploads/' . $foto) . ($v > 0 ? '?v=' . $v : '')) . '" alt="Foto da Débora" width="450" height="600" loading="eager" draggable="false">'
             . '<span class="p357-pill">' . $eyeSvg . '<span data-pill-txt>Toque pra revelar</span></span></button>';
     }
     return '<div class="p357-photo p357-empty" aria-hidden="true"><span class="p357-pill">' . $eyeSvg . '<span>Foto chegando</span></span></div>';
@@ -83,8 +89,8 @@ $card = function (string $foto, string $n) use ($eyeSvg) {
   <h1 class="p357-title"><span class="p357-gift"><?php echo $giftSvg; ?></span>Seu <span class="pk">presentinho</span> foi entregue</h1>
   <p class="p357-sub">Toque nas fotos pra ver, <strong>meu amor</strong> <?php echo $heartSvg; ?></p>
   <div class="p357-photos">
-    <?php echo $card($foto1, '1'); ?>
-    <?php echo $card($foto2, '2'); ?>
+    <?php echo $card($foto1, '1', $fotoV1); ?>
+    <?php echo $card($foto2, '2', $fotoV2); ?>
   </div>
   <div class="p357-clock"><?php echo $clockSvg; ?><p id="p357-clock-txt">Depois de abrir, você tem <strong>30 segundos</strong> pra olhar</p></div>
   <p class="p357-more">E de onde essas vieram,<br>tem muito mais...</p>
