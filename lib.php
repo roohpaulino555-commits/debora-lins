@@ -2046,6 +2046,23 @@ function livepix_get_payment(string $paymentId): ?array {
     }
     if (!($code >= 200 && $code < 300)) {
         pay_log('LivePix consultar pagamento falhou (HTTP ' . $code . ', id ' . $paymentId . '): ' . substr($res, 0, 200));
+        // Nº 365 (CAUSA RAIZ, provada no servidor em 28/12): a consulta
+        // individual /v2/payments/{id} devolve HTTP 400
+        // {"message":"Invalid request","errors":{"paymentId":"Required"}}
+        // pra QUALQUER id — esse formato nunca funcionou, e era ele que
+        // a reconciliação/webhook usavam pra confirmar a cobrança do
+        // pedido. A LISTAGEM (/v2/payments) funciona (HTTP 200) e cada
+        // item pago traz 'reference' = id da cobrança paga. Reserva:
+        // procura na listagem o item com id == $paymentId OU
+        // reference == $paymentId e devolve ele normalizado.
+        foreach (livepix_list_recent_payments(50) as $lp365) {
+            if ((string)$lp365['id'] === $paymentId || (string)($lp365['reference'] ?? '') === $paymentId) {
+                pay_log('nº 365: consulta individual falhou (HTTP ' . $code . '), mas a listagem da conta trouxe o pagamento da cobrança ' . $paymentId . ' (pagamento ' . $lp365['id'] . ', pago=' . (!empty($lp365['paid']) ? 'sim' : 'nao') . ') — usando a listagem como fonte');
+                return ['id' => (string)$lp365['id'], 'amount_cents' => $lp365['amount_cents'],
+                    'reference' => (string)($lp365['reference'] ?? ''), 'status' => (string)($lp365['status'] ?? ''),
+                    'proof' => (string)($lp365['proof'] ?? ''), 'paid' => !empty($lp365['paid'])];
+            }
+        }
         return null;
     }
     $j = json_decode($res, true) ?: [];
