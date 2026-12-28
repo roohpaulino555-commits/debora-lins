@@ -123,6 +123,18 @@ if (!$sub) {
     // Nº 313: as abas Fotos/Vídeos do assinante passam a viver DENTRO da
     // seção Mídias (abaixo), não mais soltas acima das Postagens.
 }
+// Nº 375 (dono, 28/12): NAVEGAÇÃO TAMBÉM NO TOPO — a MESMA fileira de
+// ícones do rodapé (Postagens · Mídias · Exclusivo, com o destaque da
+// página atual e os MESMOS destinos da barra de baixo) aparece TAMBÉM
+// logo ABAIXO do botão do WhatsApp, pra pessoa navegar por cima sem
+// precisar ir até o fim da página. A barra do rodapé
+// (perfil-rodape.php) continua como está.
+$abaTop375 = $paginaAtual ?? 'postagens';
+echo '<nav class="bottomtabs toptabs" aria-label="Navegação do perfil">'
+   . '<a' . ($abaTop375 === 'postagens' ? ' class="on"' : '') . ' href="' . e(site_url('')) . '"><span class="bt-ico">' . $icoFeed . '</span><span class="bt-label">Postagens</span>' . ($abaTop375 === 'postagens' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaTop375 === 'midias' ? ' class="on"' : '') . ' href="' . e(site_url('midias.php')) . '"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaTop375 === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '<a' . ($abaTop375 === 'exclusivo' ? ' class="on"' : '') . ' href="' . e(site_url('exclusivo-lista.php')) . '"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaTop375 === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
+   . '</nav>';
 $renderPost313 = function ($p) use ($sub, $icoLock, $icoPlay) {
     // Visitante: mídia TODA borrada, cadeado circular no canto (mockup).
     $locked = !$sub;
