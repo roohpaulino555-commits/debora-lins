@@ -2350,7 +2350,7 @@ function head(string $title, string $desc, string $path = '', string $ogImage = 
     }
     echo '<meta name="rating" content="adult">';
     if (!empty($c['gsc_verification'])) echo $c['gsc_verification'];
-    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=352">';
+    echo '<link rel="stylesheet" href="' . e(site_url('assets/style.css')) . '?v=388">';
     echo '</head><body>';
 }
 function foot(): void {

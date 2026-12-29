@@ -43,7 +43,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
 }
 head('Conteúdo exclusivo — Débora Lins', 'Conteúdo exclusivo vendido separadamente, por item.');
 echo '<main class="plans"><h1>Conteúdo exclusivo</h1>'
-   . '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo" width="400" height="400" loading="lazy"><span class="lock">&#128274; Exclusivo</span></div>'
+   // Nº 388 (dono, 29/12): sai o texto apagado no canto inferior
+   // (barrinha .lock antiga) — a foto borrada ganha a MESMA pílula
+   // rosa central do desenho aprovado, com cadeado ABERTO branco e
+   // 'Desbloquear a foto' em branco e negrito, levando ao checkout.
+   . '<div class="media locked blur-light"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Conteúdo exclusivo" width="400" height="400" loading="lazy"><span class="lockcenter"><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '"><span class="btn-unlock-ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 7.83-1.17"/><circle cx="12" cy="15" r="1.6" fill="#e3006a" stroke="none"/></svg></span>Desbloquear a foto</a></span></div>'
    . ($p['caption'] ? '<p>' . e($p['caption']) . '</p>' : '')
    . '<p class="price-big">' . money((int)$p['price_cents']) . '</p>'
    . '<p>Pagamento avulso só deste item. Ele libera só pra sua conta e fica seu — a assinatura não inclui este conteúdo.</p>'

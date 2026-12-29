@@ -19,7 +19,7 @@ a{color:#b03060}
 .post{background:#fff;border-radius:14px;overflow:hidden;border:1px solid #f0e4e8}
 .media img,.media video{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;display:block}
 .media.locked{position:relative}.media.locked img{filter:blur(2px)}
-.lock{position:absolute;inset:auto 0 10px 0;text-align:center;background:rgba(36,26,30,.75);color:#fff;padding:6px;font-weight:700}
+/* nº 388: a barrinha .lock de texto no canto inferior foi APAGADA de vez — foto borrada só com a pílula rosa central .btn-unlock-img */
 .caption{padding:8px 10px;margin:0}.post .btn-small{margin:0 10px 12px}
 .agegate{max-width:420px;margin:60px auto;padding:0 16px}
 .age-card{background:#fff;border-radius:18px;padding:28px;text-align:center;border:1px solid #f0e4e8}
@@ -843,7 +843,13 @@ body:has(.loginpage) .foot{display:none}
    pílula compacta bem no MEIO da imagem, MENOR que o botão principal
    do perfil (.btn-subscribe: 19px, padding 17px 20px), com um
    cadeadozinho e o texto 'Desbloquear a foto'. Um em cada foto,
-   sempre no centro. O círculo grande de cadeado do nº 386 saiu. */
+   sempre no centro. O círculo grande de cadeado do nº 386 saiu.
+   Nº 388 (dono, 29/12, CORREÇÃO com desenho aprovado): o cadeado da
+   pílula é ABERTO (argola levantada do lado direito, sem fechar no
+   corpo — ver $icoLock em perfil-comum.php); a versão desta folha
+   subiu pra ?v=388 no lib.php e as regras da pílula também vão
+   embutidas na página (perfil-comum.php), pra nenhum cache antigo
+   esconder o botão de novo. */
 .lockcenter{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;line-height:1.3;text-align:center;pointer-events:none}
 .btn-unlock-img{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;background:#e3006a;color:#fff;font-weight:800;font-size:12.5px;line-height:1.2;text-decoration:none;padding:7px 12px;border-radius:999px;box-shadow:0 3px 10px rgba(0,0,0,.28);max-width:92%;white-space:nowrap}
 .btn-unlock-ico{display:inline-flex;align-items:center;line-height:0;flex:none}
