@@ -48,6 +48,8 @@ $icoBack = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="
 $icoWhatsApp = '<svg class="wa-logo" viewBox="0 0 24 24" width="22" height="22" fill="#fff" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>';
 $icoBadge = '<svg class="verified" viewBox="-2 -2 28 28" width="22" height="22" aria-label="Perfil verificado" overflow="visible"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
 $icoLock = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+// Nº 386 (dono, 29/12): cadeado MAIOR, central, do borrado do não assinante.
+$icoLockBig = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 $icoPlay = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#fff" d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l10-6.2c.6-.4.6-1.4 0-1.8l-10-6.2c-.7-.4-1.6.1-1.6.9z"/></svg>';
 $icoFeed = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8L19 8.5v12H6z"/><path d="M13.5 3.5v5.5H19"/><path d="M9 13h6M9 16.5h6"/></svg>';
 $icoMedia = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5.2-5.2a1.8 1.8 0 0 1 2.6 0L17 18"/></svg>';
@@ -144,9 +146,17 @@ echo '<nav class="bottomtabs toptabs" aria-label="Navegação do perfil">'
    . '<a' . ($abaTop375 === 'midias' ? ' class="on"' : '') . ' data-track="nav_midias" href="' . e(site_url('midias.php')) . '\"><span class="bt-ico">' . $icoMedia . '</span><span class="bt-label">Mídias</span>' . ($abaTop375 === 'midias' ? '<span class="bt-dot"></span>' : '') . '</a>'
    . '<a' . ($abaTop375 === 'exclusivo' ? ' class="on"' : '') . ' data-track="nav_exclusivo" href="' . e(site_url('exclusivo-lista.php')) . '\"><span class="bt-ico bt-star">' . $icoStar . '<i class="bt-spark"></i></span><span class="bt-label">Exclusivo</span>' . ($abaTop375 === 'exclusivo' ? '<span class="bt-dot"></span>' : '') . '</a>'
    . '</nav>';
-$renderPost313 = function ($p) use ($sub, $icoLock, $icoPlay) {
-    // Visitante: mídia TODA borrada, cadeado circular no canto (mockup).
+$renderPost313 = function ($p) use ($sub, $icoLock, $icoLockBig, $icoPlay) {
+    // Nº 386 (dono, 29/12): NÃO assinante/deslogado — TODA imagem do
+    // conteúdo BORRADA, com CADEADO e botão 'Desbloquear a imagem'
+    // BEM NO MEIO (o botão leva pro checkout assinar.php). Assinante
+    // ativo: sem borrado, sem cadeado, sem botão, imagem limpa.
+    // A foto borrada também ABRE em tela cheia (lightbox), mas lá
+    // continua borrada, com o mesmo cadeado + botão no meio — o
+    // original nunca é servido (media.php só entrega o thumb
+    // borrado pra quem não assina; data-full do bloqueado = thumb).
     $locked = !$sub;
+    $lockCenter386 = $locked ? '<span class="lockcenter"><span class="lockcenter-ico">' . $icoLockBig . '</span><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Desbloquear a imagem</a></span>' : '';
     // Nº 296: selo do CARROSSEL (1/N) na grade pública
     $exF296 = json_decode((string)($p['extra_files'] ?? ''), true);
     $carBadge296 = (is_array($exF296) && $exF296) ? '<span class="car-count">1/' . (count($exF296) + 1) . '</span>' : '';
@@ -154,13 +164,13 @@ $renderPost313 = function ($p) use ($sub, $icoLock, $icoPlay) {
     $h = '<article class="post">';
     if ($p['kind'] === 'photo') {
         if ($locked) {
-            $h .= '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span>' . $carBadge296 . '</div>';
+            $h .= '<div class="media locked media-openable media-locked-openable" role="button" tabindex="0" aria-label="Abrir foto bloqueada em tela cheia" data-type="photo" data-locked="1" data-full="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Publicação exclusiva para assinantes" width="400" height="400" loading="lazy">' . $lockCenter386 . $carBadge296 . '</div>';
         } else {
             $h .= '<div class="media media-openable" role="button" tabindex="0" aria-label="Abrir foto em tela cheia" data-type="photo" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="' . $carTotal296 . '" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'])) . '" alt="' . e($p['caption'] ?: 'Foto da Débora Lins') . '" width="400" height="400" loading="lazy">' . $carBadge296 . '</div>';
         }
     } else {
         if ($locked) {
-            $h .= '<div class="media locked"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy"><span class="lockbadge">' . $icoLock . '</span></div>';
+            $h .= '<div class="media locked media-openable media-locked-openable" role="button" tabindex="0" aria-label="Abrir vídeo bloqueado em tela cheia" data-type="photo" data-locked="1" data-full="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><img src="' . e(site_url('media.php?id=' . $p['id'] . '&thumb=1')) . '" alt="Vídeo exclusivo para assinantes" width="400" height="400" loading="lazy">' . $lockCenter386 . '</div>';
         } else {
             $h .= '<div class="media media-video media-openable" role="button" tabindex="0" aria-label="Abrir vídeo em tela cheia" data-type="video" data-full="' . e(site_url('media.php?id=' . $p['id'])) . '" data-count="1" data-caption="' . e($p['caption'] ?: '') . '"><video preload="metadata" src="' . e(site_url('media.php?id=' . $p['id'])) . '" width="400" height="300"></video><span class="playbadge">' . $icoPlay . '</span></div>';
         }

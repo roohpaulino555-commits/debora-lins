@@ -833,3 +833,20 @@ body:has(.loginpage) .foot{display:none}
    do WhatsApp — mesma cara da barra do rodapé (.bottomtabs), mas no fluxo
    normal da página (não flutua, não fixa embaixo). */
 .profile .bottomtabs.toptabs{position:static;left:auto;right:auto;bottom:auto;z-index:auto;margin:18px 0 2px;padding:8px 4px;background:#fff;border:1px solid #f0dde6;border-radius:14px;box-shadow:none}
+
+/* Nº 386 (dono, 29/12): NÃO assinante — cadeado + botão 'Desbloquear a
+   imagem' BEM NO MEIO de toda imagem do conteúdo (Postagens e Mídias),
+   sobre a imagem já borrada (.media.locked img). Assinante não recebe
+   esta marcação, então não vê nada disto. Exclusivo mantém a trava
+   própria e não usa .lockcenter. */
+.lockcenter{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;box-sizing:border-box;line-height:1.3;text-align:center;pointer-events:none}
+.lockcenter-ico,.lb-lock-ico{display:flex;align-items:center;justify-content:center;width:58px;height:58px;border-radius:50%;background:rgba(35,22,28,.62);line-height:0;flex:none}
+.btn-unlock-img{pointer-events:auto;display:inline-block;background:#e3006a;color:#fff;font-weight:800;font-size:14.5px;line-height:1.25;text-decoration:none;padding:10px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.28);max-width:92%}
+.btn-unlock-img:active{background:#c4005c}
+.profile .media-locked-openable{cursor:pointer}
+/* Tela cheia (lightbox) do item bloqueado: thumb continua borrado e o
+   cadeado + botão ficam no meio da tela/imagem. */
+.lightbox .lb-stage{position:relative}
+.lightbox img.lb-blurred{filter:blur(22px) saturate(1.15);transform:scale(1.08)}
+.lb-lock{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;box-sizing:border-box;text-align:center}
+.lb-lock[hidden]{display:none}
