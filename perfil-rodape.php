@@ -28,7 +28,7 @@ echo '<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true"
    . '<button type="button" class="lb-btn lb-close" id="lbClose" aria-label="Fechar">&times;</button>'
    . '<button type="button" class="lb-btn lb-prev" id="lbPrev" aria-label="Anterior">&#8249;</button>'
    . '<figure class="lb-stage"><img id="lbImg" alt="" hidden><video id="lbVideo" controls playsinline hidden></video>'
-   . '<span class="lb-lock" id="lbLock" hidden><span class="lb-lock-ico">' . ($icoLockBig ?? $icoLock ?? '') . '</span><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Desbloquear a imagem</a></span>'
+   . '<span class="lb-lock" id="lbLock" hidden><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '"><span class="btn-unlock-ico">' . ($icoLock ?? '') . '</span>Desbloquear a foto</a></span>'
    . '<figcaption class="lb-meta"><span class="lb-count" id="lbCount"></span><span class="lb-caption" id="lbCaption"></span></figcaption></figure>'
    . '<button type="button" class="lb-btn lb-next" id="lbNext" aria-label="Próxima">&#8250;</button>'
    . '</div>';

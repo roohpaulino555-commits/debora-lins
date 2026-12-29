@@ -49,6 +49,10 @@ $icoWhatsApp = '<svg class="wa-logo" viewBox="0 0 24 24" width="22" height="22" 
 $icoBadge = '<svg class="verified" viewBox="-2 -2 28 28" width="22" height="22" aria-label="Perfil verificado" overflow="visible"><path fill="#ec1163" d="M12 1.8l2.4 2 3.1-.3 1 3 3 1-.3 3.1 2 2.4-2 2.4.3 3.1-3 1-1 3-3.1-.3-2.4 2-2.4-2-3.1.3-1-3-3-1 .3-3.1z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8.4 12.3l2.4 2.4 4.8-5"/></svg>';
 $icoLock = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 // Nº 386 (dono, 29/12): cadeado MAIOR, central, do borrado do não assinante.
+// Nº 387 (dono, 29/12): cadeado GRANDE aposentado — vale só o
+// cadeadozinho PEQUENO dentro da pílula 'Desbloquear a foto'
+// (.btn-unlock-img, ver CSS). $icoLockBig segue definido porque o
+// lightbox (perfil-rodape.php) ainda o referencia como reserva.
 $icoLockBig = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="#fff" stroke="none"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 $icoPlay = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#fff" d="M8.5 5.8v12.4c0 .8.9 1.3 1.6.9l10-6.2c.6-.4.6-1.4 0-1.8l-10-6.2c-.7-.4-1.6.1-1.6.9z"/></svg>';
 $icoFeed = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h8L19 8.5v12H6z"/><path d="M13.5 3.5v5.5H19"/><path d="M9 13h6M9 16.5h6"/></svg>';
@@ -148,15 +152,20 @@ echo '<nav class="bottomtabs toptabs" aria-label="Navegação do perfil">'
    . '</nav>';
 $renderPost313 = function ($p) use ($sub, $icoLock, $icoLockBig, $icoPlay) {
     // Nº 386 (dono, 29/12): NÃO assinante/deslogado — TODA imagem do
-    // conteúdo BORRADA, com CADEADO e botão 'Desbloquear a imagem'
-    // BEM NO MEIO (o botão leva pro checkout assinar.php). Assinante
-    // ativo: sem borrado, sem cadeado, sem botão, imagem limpa.
+    // conteúdo BORRADA, com CADEADO e botão BEM NO MEIO (o botão leva
+    // pro checkout assinar.php). Assinante ativo: sem borrado, sem
+    // cadeado, sem botão, imagem limpa.
+    // Nº 387 (dono, 29/12, AJUSTE do nº 386): o botão sobre a foto é
+    // PEQUENO — uma pílula compacta bem no MEIO da imagem, menor que
+    // o botão 'Ver fotos por R$ 19,90' do perfil, com um cadeadozinho
+    // ($icoLock, 16px) e o texto 'Desbloquear a foto'. Um em CADA
+    // foto, sempre no centro. Sem o círculo grande do nº 386.
     // A foto borrada também ABRE em tela cheia (lightbox), mas lá
-    // continua borrada, com o mesmo cadeado + botão no meio — o
-    // original nunca é servido (media.php só entrega o thumb
-    // borrado pra quem não assina; data-full do bloqueado = thumb).
+    // continua borrada, com a mesma pílula no meio — o original nunca
+    // é servido (media.php só entrega o thumb borrado pra quem não
+    // assina; data-full do bloqueado = thumb).
     $locked = !$sub;
-    $lockCenter386 = $locked ? '<span class="lockcenter"><span class="lockcenter-ico">' . $icoLockBig . '</span><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Desbloquear a imagem</a></span>' : '';
+    $lockCenter386 = $locked ? '<span class="lockcenter"><a class="btn-unlock-img" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '"><span class="btn-unlock-ico">' . $icoLock . '</span>Desbloquear a foto</a></span>' : '';
     // Nº 296: selo do CARROSSEL (1/N) na grade pública
     $exF296 = json_decode((string)($p['extra_files'] ?? ''), true);
     $carBadge296 = (is_array($exF296) && $exF296) ? '<span class="car-count">1/' . (count($exF296) + 1) . '</span>' : '';
