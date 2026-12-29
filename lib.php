@@ -2333,8 +2333,9 @@ function head(string $title, string $desc, string $path = '', string $ogImage = 
     // dono mandou, hospedada no próprio site em assets/.
     if ($ogImage !== '') {
         $ogImgUrl = site_url($ogImage);
-        // Nº 384: largura/altura REAIS do arquivo no disco (a foto do
-        // perfil é 1290x573; a do Presentinho, 1290x1290, segue igual).
+        // Nº 384/385: largura/altura REAIS do arquivo no disco (o banner
+        // do WhatsApp do perfil é 1290x355; a do Presentinho, 1290x1290,
+        // segue igual).
         $ogW = 1290; $ogH = 1290;
         $ogSize = @getimagesize(__DIR__ . '/' . $ogImage);
         if (is_array($ogSize) && !empty($ogSize[0]) && !empty($ogSize[1])) { $ogW = (int)$ogSize[0]; $ogH = (int)$ogSize[1]; }
