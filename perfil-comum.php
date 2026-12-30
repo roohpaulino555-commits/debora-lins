@@ -73,14 +73,15 @@ $titulos324 = [
   'exclusivo' => ['Exclusivo — Débora Lins', 'Conteúdos exclusivos da Débora Lins, vendidos separadamente por item.', 'exclusivo-lista.php'],
 ];
 [$titulo324, $desc324, $path324] = $titulos324[$paginaAtual] ?? $titulos324['postagens'];
-// Nº 385 (dono, 29/12): prévia do link do PERFIL — TROCA a foto do
-// nº 384 pelo banner com o logotipo do WhatsApp que o dono mandou.
+// Nº 437 (dono, 30/12): prévia do link do PERFIL — TROCA a imagem do
+// nº 385 (banner com a palavra WhatsApp) pelo símbolo do WhatsApp
+// (balão verde com telefone branco sobre fundo verde) que o dono mandou.
 // Só a página do perfil (Postagens: index e /perfil, que são a mesma
 // vitrine) passa essa imagem como og:image/twitter:image, hospedada
 // no próprio site em assets/, igual ao Presentinho (nº 374). Título
 // e descrição seguem os neutros de sempre (nº 314); Mídias e
 // Exclusivo não ganham a prévia e a prévia do Presentinho não muda.
-$ogImage384 = ($paginaAtual === 'postagens') ? 'assets/debora-previa-perfil-whatsapp.jpg' : '';
+$ogImage384 = ($paginaAtual === 'postagens') ? 'assets/debora-previa-perfil-simbolo-whatsapp.jpg' : '';
 head($titulo324, $desc324, $path324, $ogImage384);
 // Nº 388 (dono, 29/12, CORREÇÃO com desenho aprovado): estilo CRÍTICO
 // da pílula embutido na própria página. Nos nº 386/387 a pílula só
