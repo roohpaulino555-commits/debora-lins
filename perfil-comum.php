@@ -143,7 +143,12 @@ if (!$sub) {
     // NÃO é assinante (ou está deslogado) clica e vai pro CHECKOUT
     // (assinar.php) — nunca pro WhatsApp de verdade.
     // Nº 380 (dono, 28/12): TESTE DE CONVERSÃO provisório — texto do botão principal vira 'Ver fotos por <preço do admin>'; preço continua vindo de plan_price_txt() (nº 326), nunca fixo. Mesmo botão/contador (data-track="assinar", data-buy=1); 'Pagar com Pix' do checkout não muda. Reverter = voltar este texto para 'Assinar'.
-    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">Ver fotos' . ($priceTxt !== '' ? ' por ' . e($priceTxt) : '') . '</a>'
+    // Nº 438 (dono, 30/12): o texto agora vem do ADMIN (Configurações >
+    // 'Texto do botão de assinatura', subscribe_button_text() em lib.php),
+    // lido do banco a cada abertura, sem cache (nº 353); {preco} no texto
+    // vira o preço atual do admin. Mesmo destino (assinar.php) e mesma
+    // contagem (data-track="assinar", data-buy=1).
+    echo '<div class="cta-stack"><a class="btn-subscribe" data-buy="1" data-track="assinar" href="' . e(site_url('assinar.php')) . '">' . e(subscribe_button_text()) . '</a>'
        . '<p class="cta-note">Acesso a ' . e($daysTxt) . ' de conteúdos diários</p>'
        . '<a class="btn-chat btn-whatsapp" data-track="whatsapp" href="' . e(site_url('assinar.php')) . '">' . $icoWhatsApp . 'Conversar comigo no WhatsApp</a></div>';
 } else {

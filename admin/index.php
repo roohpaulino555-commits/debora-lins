@@ -249,6 +249,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_ok()) {
         // perfil SÓ pra assinante ativo. Salvo como digitado (o perfil
         // valida o destino antes de abrir qualquer coisa externa).
         set_setting('debora_whatsapp_link', mb_substr(trim((string)($_POST['debora_whatsapp_link'] ?? '')), 0, 500));
+        // Nº 438: texto do botão principal de assinatura do perfil.
+        // Vazio volta ao padrão 'Ver fotos por {preco}'.
+        $btn438 = mb_substr(trim((string)($_POST['subscribe_btn_text'] ?? '')), 0, 120);
+        set_setting('subscribe_btn_text', $btn438 !== '' ? $btn438 : 'Ver fotos por {preco}');
         $msg = 'Configurações salvas.';
     } elseif ($a === 'manual_reconcile364') {
         // Nº 364: liberação MANUAL desta compra pelo dono — diagnostica
@@ -690,6 +694,9 @@ echo '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">
    . '<p class="hint">O app precisa ter permissão de pagamentos (ler e criar cobranças). Se a cobrança falhar, o motivo exato da API fica no “Registro de pagamentos” aqui embaixo. Trocar as chaves vale na hora: o token antigo é apagado e a próxima compra já usa as novas.</p>'
    . '<p class="hint">A página genérica do LivePix (valor livre) não é mais usada pra vender. Só o pagamento confirmado DAQUELA cobrança e DAQUELE valor libera o período do plano atual; outro valor não libera nada. Evento de assinatura do LivePix é ignorado pelo webhook.</p>'
    . '<p class="hint">Endereço do aviso automático (webhook), para cadastrar no provedor: <code>' . e(site_url('webhook-livepix.php')) . '</code></p>'
+   . '<h3>Botão de assinatura do perfil (nº 438)</h3>'
+   . '<label>Texto do botão de assinatura<input type="text" name="subscribe_btn_text" maxlength="120" value="' . e(function_exists('subscribe_btn_template') ? subscribe_btn_template() : setting('subscribe_btn_text', 'Ver fotos por {preco}')) . '"></label>'
+   . '<p class="hint">É o texto do botão principal de assinar do perfil. Use {preco} pra mostrar o preço atual automaticamente (ex.: Ver fotos por {preco}). Salvou, aparece na hora no perfil.</p>'
    . '<h3>WhatsApp da Débora (botão do perfil, nº 367)</h3>'
    . '<label>Link do WhatsApp da Débora<input type="url" name="debora_whatsapp_link" value="' . e(setting('debora_whatsapp_link', '')) . '" placeholder="https://wa.me/55..."></label>'
    . '<p class="hint">É o destino do botão verde “Conversar comigo no WhatsApp” do perfil, SÓ pra quem é assinante ativo: assinante clica e abre esse WhatsApp. Quem não é assinante (ou está deslogado) clica no mesmo botão e vai pro checkout (assinar), nunca pra cá. Cole aqui o link wa.me quando o número novo estiver pronto; enquanto estiver vazio, o botão do assinante não abre nada externo.</p>'

@@ -2147,6 +2147,26 @@ function avulso_plan(): ?array {
 // Sem plano ativo, o preco NAO e inventado: volta '' e a tela omite o valor.
 function plan_price_cents(): ?int { $p = avulso_plan(); return $p ? (int)$p['price_cents'] : null; }
 function plan_price_txt(): string { $c = plan_price_cents(); return $c === null ? '' : money($c); }
+// Nº 438 (dono, 30/12): TEXTO DO BOTÃO DE ASSINATURA editável no admin
+// (Configurações, setting 'subscribe_btn_text'). Valor inicial/padrão:
+// 'Ver fotos por {preco}' — o texto atual do botão (nº 380). O perfil lê
+// o setting do banco A CADA requisição (sem cache, regra do nº 353), então
+// salvou no admin, mudou na hora. Se o texto contiver {preco}, ele é
+// substituído pelo preço ATUAL do admin (plan_price_txt(), nº 320/326);
+// sem plano/preço, o {preco} sai vazio e os espaços sobrando são limpos.
+// Texto salvo vazio volta ao padrão. Vale SÓ pro botão principal do
+// perfil (assinar.php); o 'Pagar com Pix' do checkout não usa isto.
+function subscribe_btn_template(): string {
+    $t = trim((string)setting('subscribe_btn_text', ''));
+    return $t !== '' ? $t : 'Ver fotos por {preco}';
+}
+function subscribe_button_text(): string {
+    $t = subscribe_btn_template();
+    $price = plan_price_txt();
+    $t = str_replace('{preco}', $price, $t);
+    if ($price === '') $t = trim(preg_replace('/\s+/', ' ', $t));
+    return $t !== '' ? $t : 'Assinar';
+}
 function plan_days(): int { $p = avulso_plan(); return $p ? max(0, (int)$p['days']) : 0; }
 function plan_days_txt(): string { $d = plan_days(); return $d > 0 ? $d . ' dias' : 'o periodo do plano'; }
 function plan_per_day_txt(): string {
