@@ -635,8 +635,9 @@ $giftSlot = function (string $title, array $slot) {
     return $html . '</div>';
 };
 $giftUrl = divulgacao_link('presentinho');
+$messengerUrl439 = divulgacao_link('messenger');
 $siteDivulgacaoUrl = divulgacao_link('');
-echo '<section data-panel="paginas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPage . '</span><h2>Páginas de funil</h2><span class="a296-pill a296-pill-r">1 página</span></div>'
+echo '<section data-panel="paginas"><div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPage . '</span><h2>Páginas de funil</h2><span class="a296-pill a296-pill-r">2 páginas</span></div>'
    . '<p class="hint">Páginas soltas do site, feitas pra receber quem chega de fora (Messenger, comentários) e levar pro perfil. Pegue o link de cada uma aqui.</p>'
    . '<p class="hint"><strong>Link de divulgação do site (nº 360):</strong> é sempre o endereço <strong>direto</strong> do site, <strong>sem encurtador</strong> (nada de l1nq — ele escondia o destino da pessoa):</p>'
    . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="siteLink360" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($siteDivulgacaoUrl) . '</code>'
@@ -664,6 +665,13 @@ if ($giftSiteStatus === 'ok') {
 echo '<form method="post" style="margin-top:10px"><input type="hidden" name="csrf" value="' . e(csrf()) . '"><input type="hidden" name="action" value="funnel_site_sync"><button class="a296-bigbtn">Atualizar agora com as fotos do site</button></form>'
    . '</div>'
    . '<script>(function(){var b=document.getElementById("giftCopy357"),c=document.getElementById("giftLink357");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script>'
+   . '<div class="a296-card"><div class="a296-cardhead"><span class="a296-hico">' . $iPage . '</span><h2>Link do Messenger</h2></div>'
+   . '<p class="hint">Link <strong>exclusivo pro Messenger</strong> (nº 439): quem abre cai direto no <strong>perfil</strong> dela, e a visita conta como visita ao perfil. A diferença é só a <strong>prévia</strong>: quando o link é colado no Messenger ou em outra rede, a foto que aparece é a foto própria deste link — não a prévia do perfil nem a do Presentinho, que continuam como estavam.</p>'
+   . '<p class="hint"><strong>Link pra mandar no Messenger:</strong> endereço <strong>direto</strong> desta página no domínio do site, <strong>sem encurtador</strong> (nº 360):</p>'
+   . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 10px"><code id="messengerLink439" style="font-size:15px;word-break:break-all;background:#fff0f6;border:1px solid #f8bbd0;border-radius:10px;padding:9px 12px">' . e($messengerUrl439) . '</code>'
+   . '<button type="button" class="a296-mini" id="messengerCopy439">Copiar link</button>'
+   . '<a class="a296-mini" style="text-decoration:none" href="' . e($messengerUrl439) . '" target="_blank" rel="noopener">Abrir página &rsaquo;</a></p></div>'
+   . '<script>(function(){var b=document.getElementById("messengerCopy439"),c=document.getElementById("messengerLink439");if(!b||!c)return;b.addEventListener("click",function(){var t=c.textContent.trim();function done(){b.textContent="Link copiado!";setTimeout(function(){b.textContent="Copiar link"},2000);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){done();});}else{var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}ta.remove();done();}});})();</script>'
    . '</section>';
 
 // ---------- ABA PERFIL (mesma identidade) ----------
